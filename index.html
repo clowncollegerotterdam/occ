@@ -11,6 +11,7 @@
      so proxied requests never leak the local path (CWE-200). -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: https://smokeping-nl1.servperso.net https://smokeping-de1.servperso.net; connect-src 'self' https://raw.githubusercontent.com https://api.pdok.nl https://stat.ripe.net https://www.odido.nl https://cors-anywhere.herokuapp.com https://reef-proxy.onrender.com https://api.allorigins.win https://api.codetabs.com https://api.cors.lol https://cors.eu.org https://test.cors.workers.dev https://r.jina.ai https://everyorigin.jwvbremen.nl https://whateverorigin.org; base-uri 'none'; form-action 'none'; object-src 'none'; frame-src 'none'; upgrade-insecure-requests">
 <title>Odido Community Monitor &middot; for L1 agents</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%239A4600'/%3E%3Ccircle cx='16' cy='16' r='6.5' fill='%23FFDCC4'/%3E%3Ccircle cx='16' cy='16' r='2.4' fill='%239A4600'/%3E%3C/svg%3E">
 <meta name="description" content="Single-file community monitor for Odido L1 agents: outages, firmware updates, regions and solutions.">
 <script>
 /* Theme bootstrap: runs before first paint so the scheme never flashes.
@@ -3363,213 +3364,224 @@ async function refreshAll(force) {
     const snap = await loadHostedData().catch(()=>null);
     fetching = false; btn.disabled = false; btn.textContent = 'Refresh now';
     if (snap) {
-      hydrateFromSnapshot(snap);
-      const gen = snap.generatedMs || Date.parse(snap.generatedAt||'') || 0;
-      const age = Date.now()-gen;
-      setStatus(age < 30*60e3 ? 'live' : 'stale',
-          'GitHub Actions data · updated '+(gen?relTime(gen):'just now')+' · next sync ~5 min');
-      logLine('hosted data refreshed: '+(snap.topics||[]).length+' topics from data/state.json');
+      try {
+        hydrateFromSnapshot(snap);
+        const gen = snap.generatedMs || Date.parse(snap.generatedAt||'') || 0;
+        const age = Date.now()-gen;
+        setStatus(age < 30*60e3 ? 'live' : 'stale',
+            'GitHub Actions data · updated '+(gen?relTime(gen):'just now')+' · next sync ~5 min');
+        logLine('hosted data refreshed: '+(snap.topics||[]).length+' topics from data/state.json');
+        banner(null);
+      } catch (e) {
+        /* hydrate errors previously surfaced nowhere and looked like a dead button */
+        HOSTED.on = false;
+        logLine('snapshot hydrate failed ('+(e&&e.message||e)+') - next refresh falls back to the proxy engine');
+      }
       return;
     }
     if (!force) {
-      logLine('hosted refresh failed once - keeping current snapshot'); return;
+      logLine('hosted refresh failed once ('+(HOSTED.err||'snapshot unreachable')+') - keeping current snapshot'); return;
     }
-    logLine('no hosted snapshot reachable - falling back to the proxy engine');
+    logLine('no hosted snapshot reachable ('+(HOSTED.err||'unknown')+') - falling back to the proxy engine');
+    if (location.protocol==='http:'||location.protocol==='https:') banner('amber', hostedMissMsg());
   }
   if (fetching) return;
   fetching = true;
   const btn = $('#refreshBtn'); btn.disabled = true; btn.textContent = 'Fetching…';
-  const cooling = coolingList();
-  const t0 = Date.now();
-  setStatus('stale', 'parallel sync · '+(force? 'all' : activePool().length)+' routes…'+(cooling.length?' ('+cooling.length+' cooling)':''));
-  let budget = BUDGET_PER_CYCLE;
-  const ticket = ()=> budget>0 ? (budget--, true) : false;
-  SYNC.req = 0; SYNC.ok = 0; SYNC.fail = 0; SYNC.lanes = {};
-  let got = 0; let ok = false;
-  // named lane wrapper: never rejects, records lane state for the live progress line
-  const lane = (name, fn)=> Promise.resolve().then(fn)
-      .then(()=>{
-        SYNC.lanes[name] = 'ok';
-      }, (e)=>{
-        SYNC.lanes[name] = 'fail'; logLine('lane '+name+' error: '+(e&&e.message||e));
-      });
-  const lanes = [];
-  // lane 1: community activity feeds (parallel, highest priority)
-  lanes.push(lane('feeds', async ()=>{
-    await runPool(cycleUrls().map((u)=>async ()=>{
-      if (!ticket()) return;
-      try {
-        const txt = await fetchVia(u, {force: force});
-        const doc = docFrom(txt);
-        const arr = parseFeedDoc(doc, {unanswered: /unanswered/.test(u)});
-        if (arr.length) {
-          ingest(arr); got += arr.length; ok = true; renderSoon();
+  try {
+    const cooling = coolingList();
+    const t0 = Date.now();
+    setStatus('stale', 'parallel sync · '+(force? 'all' : activePool().length)+' routes…'+(cooling.length?' ('+cooling.length+' cooling)':''));
+    let budget = BUDGET_PER_CYCLE;
+    const ticket = ()=> budget>0 ? (budget--, true) : false;
+    SYNC.req = 0; SYNC.ok = 0; SYNC.fail = 0; SYNC.lanes = {};
+    let got = 0; let ok = false;
+    // named lane wrapper: never rejects, records lane state for the live progress line
+    const lane = (name, fn)=> Promise.resolve().then(fn)
+        .then(()=>{
+          SYNC.lanes[name] = 'ok';
+        }, (e)=>{
+          SYNC.lanes[name] = 'fail'; logLine('lane '+name+' error: '+(e&&e.message||e));
+        });
+    const lanes = [];
+    // lane 1: community activity feeds (parallel, highest priority)
+    lanes.push(lane('feeds', async ()=>{
+      await runPool(cycleUrls().map((u)=>async ()=>{
+        if (!ticket()) return;
+        try {
+          const txt = await fetchVia(u, {force: force});
+          const doc = docFrom(txt);
+          const arr = parseFeedDoc(doc, {unanswered: /unanswered/.test(u)});
+          if (arr.length) {
+            ingest(arr); got += arr.length; ok = true; renderSoon();
+          }
+        } catch (e) {
+          logLine('skip '+u.replace(BASE, '').slice(0, 60)+' ('+e.message+')');
         }
-      } catch (e) {
-        logLine('skip '+u.replace(BASE, '').slice(0, 60)+' ('+e.message+')');
-      }
-    }), 3);
-  }));
-  // lane 2: BOTH official outage megathreads, every cycle (they sink fast in the
-  // recent feed; polling both in parallel keeps outage tracking gap-free).
-  // NEWEST-FIRST: page 1 then carries the latest posts, so the activity signature,
-  // last-activity timestamp and inline replies all reflect CURRENT chatter, and
-  // region mining extracts today's zipcodes/streets instead of years-old ones.
-  lanes.push(lane('megathreads', async ()=>{
-    await runPool(MEGA_URLS.map((mega)=>async ()=>{
+      }), 3);
+    }));
+    // lane 2: BOTH official outage megathreads, every cycle (they sink fast in the
+    // recent feed; polling both in parallel keeps outage tracking gap-free).
+    // NEWEST-FIRST: page 1 then carries the latest posts, so the activity signature,
+    // last-activity timestamp and inline replies all reflect CURRENT chatter, and
+    // region mining extracts today's zipcodes/streets instead of years-old ones.
+    lanes.push(lane('megathreads', async ()=>{
+      await runPool(MEGA_URLS.map((mega)=>async ()=>{
+        if (!ticket()) return;
+        try {
+          const megaUrl = sortedTopicUrl(mega.url);
+          const txt = await fetchVia(megaUrl, {});
+          const res = parseTopicDoc(docFrom(txt), megaUrl);
+          ingestMega(mega, res);
+          logLine('megathread '+mega.id+': '+res.nPosts+' latest posts scanned for regions/symptoms');
+        } catch (e) {
+          logLine('megathread '+mega.id+' skip ('+e.message+')');
+        }
+      }), 2);
+    }));
+    // lane 3: power grid (netbeheerders) - ALL operators in parallel + parallel place-
+    // detail pass (Liander/Stedin JSON + Enexis SSR + Coteq/Rendo best-effort, per-
+    // operator remembered route, sticky-only, never races, never poisons proxy health).
+    // Diffs land in the outage event log (start/clear + 30-day repeat counting); zip,
+    // street and place data feeds region hotspots, card badges and the address check.
+    lanes.push(lane('power-grid', async ()=>{
+      await gridLane(ticket);
+    }));
+    // lane 4: official odido.nl software-update page = THE authoritative changelog
+    // (TV menu / Mediabox / TV apps), polled EVERY cycle
+    lanes.push(lane('official-updates', async ()=>{
       if (!ticket()) return;
       try {
-        const megaUrl = sortedTopicUrl(mega.url);
-        const txt = await fetchVia(megaUrl, {});
-        const res = parseTopicDoc(docFrom(txt), megaUrl);
-        ingestMega(mega, res);
-        logLine('megathread '+mega.id+': '+res.nPosts+' latest posts scanned for regions/symptoms');
+        const txt = await fetchVia(OFFICIAL_UPDATE_URL, {raw: true});
+        const entries = parseOfficialUpdates(txt);
+        if (entries.length) {
+          const ev = processOfficialUpdates(entries);
+          OFF = {entries: entries.slice(0, 20), when: Date.now()}; saveOff();
+          logLine('official software-update page: '+entries.length+' entr(ies)'+(ev?', '+ev+' new version event(s)':''));
+        } else logLine('official software-update page: no entries recognized');
       } catch (e) {
-        logLine('megathread '+mega.id+' skip ('+e.message+')');
+        logLine('official updates skip ('+e.message+')');
       }
-    }), 2);
-  }));
-  // lane 3: power grid (netbeheerders) - ALL operators in parallel + parallel place-
-  // detail pass (Liander/Stedin JSON + Enexis SSR + Coteq/Rendo best-effort, per-
-  // operator remembered route, sticky-only, never races, never poisons proxy health).
-  // Diffs land in the outage event log (start/clear + 30-day repeat counting); zip,
-  // street and place data feeds region hotspots, card badges and the address check.
-  lanes.push(lane('power-grid', async ()=>{
-    await gridLane(ticket);
-  }));
-  // lane 4: official odido.nl software-update page = THE authoritative changelog
-  // (TV menu / Mediabox / TV apps), polled EVERY cycle
-  lanes.push(lane('official-updates', async ()=>{
-    if (!ticket()) return;
-    try {
-      const txt = await fetchVia(OFFICIAL_UPDATE_URL, {raw: true});
-      const entries = parseOfficialUpdates(txt);
-      if (entries.length) {
-        const ev = processOfficialUpdates(entries);
-        OFF = {entries: entries.slice(0, 20), when: Date.now()}; saveOff();
-        logLine('official software-update page: '+entries.length+' entr(ies)'+(ev?', '+ev+' new version event(s)':''));
-      } else logLine('official software-update page: no entries recognized');
-    } catch (e) {
-      logLine('official updates skip ('+e.message+')');
+    }));
+    // lane 5: ALL external outage trackers every cycle (odido.nl storingen page +
+    // allestoringen + downdetector) - previously two per cycle, full sweep now = one cycle
+    lanes.push(lane('trackers', async ()=>{
+      await runPool(EXT_SOURCES.map((src)=>async ()=>{
+        if (!ticket()) return;
+        try {
+          const prevState = EXT[src.id] && EXT[src.id].state;
+          const txt = await fetchVia(src.url, {raw: true});
+          const r = parseExternal(txt);
+          r.when = Date.now(); r.url = src.url;
+          EXT[src.id] = r;
+          saveExt();
+          if (prevState && r.state && r.state!==prevState && r.state!=='challenge' && prevState!=='challenge') {
+            ologPush({src: 'tracker', kind: r.state==='issues' ? 'start' : 'clear', region: src.name,
+              txt: src.name+': '+prevState+' -> '+r.state+(r.note?' ('+r.note+')':' ')});
+          }
+          logLine('external '+src.id+': '+r.state+' - '+r.note);
+        } catch (e) {
+          EXT[src.id] = {state: 'challenge', note: 'could not fetch ('+e.message+')', when: Date.now(), url: src.url};
+          saveExt();
+          logLine('external '+src.id+' fail: '+e.message);
+        }
+      }), 3);
+    }));
+    // lane 6: ALL wholesale fiber (KPN WBA/ODF/Reggefiber) + energy-supplier trackers
+    // every cycle - previously ONE per cycle, so a full sweep took five cycles; the
+    // whole group now lands together. Same parseExternal + diff -> outage-log logic
+    // (state flips logged with the provider name as region).
+    lanes.push(lane('suppliers', async ()=>{
+      await runPool(EXT2_SOURCES.map((src)=>async ()=>{
+        if (!ticket()) return;
+        try {
+          const prevState = EXT2[src.id] && EXT2[src.id].state;
+          const txt = await fetchVia(src.url, {raw: true});
+          const r = parseExternal(txt);
+          r.when = Date.now(); r.url = src.url;
+          EXT2[src.id] = r;
+          saveExt2();
+          if (prevState && r.state && r.state!==prevState && r.state!=='challenge' && prevState!=='challenge') {
+            ologPush({src: 'tracker', kind: r.state==='issues' ? 'start' : 'clear', region: src.name,
+              txt: src.name+': '+prevState+' -> '+r.state+(r.note?' ('+r.note+')':' ')});
+          }
+          logLine('ext2 '+src.id+': '+r.state+' - '+r.note);
+        } catch (e) {
+          EXT2[src.id] = {state: 'challenge', note: 'could not fetch ('+e.message+')', when: Date.now(), url: src.url};
+          saveExt2();
+          logLine('ext2 '+src.id+' fail: '+e.message);
+        }
+      }), 5);
+    }));
+    // lane 7: ALL firmware seeds EVERY cycle (was 2/cycle rotation -> full sweep took
+    // 3 cycles; now the changelog is complete after one) - update announcements only
+    lanes.push(lane('firmware', async ()=>{
+      const seeds = FW_SEEDS.slice();
+      await runPool(seeds.map((seed)=>async ()=>{
+        if (!ticket()) return;
+        try {
+          const txt = await fetchVia(seed.url, {raw: true});
+          const ev = processFwSeed(seed, docFrom(txt));
+          if (ev) logLine('firmware lane: '+ev+' update(s) detected');
+        } catch (e) {
+          logLine('fw skip '+seed.id+' ('+e.message+')');
+        }
+      }), 3);
+    }));
+    // lane 8: SmokePing looking-glass page checks - BOTH vantages EVERY cycle (no
+    // rotation), in parallel; captures the probe source name and target liveness.
+    // The latency/loss graphs themselves always load DIRECTLY (no proxy, no budget).
+    lanes.push(lane('smokeping', async ()=>{
+      await runPool(SMOKE_HOSTS.map((sp)=>async ()=>{
+        if (ticket()) await smokePageCheck(sp);
+      }), 2);
+    }));
+    // lane 9: PingScope probe matrix (hostio) - EVERY cycle. ONE api/tree call covers
+    // every Odido target incl. the dedicated FWA 5G probes; api/history feeds the
+    // outage log for repeat-occurrence tracking (history only diffs NEW alert ids).
+    lanes.push(lane('pingscope', async ()=>{
+      await fetchPingScope();
+    }));
+    // lane 10: RIPEstat BGP visibility of Odido's ASNs - EVERY cycle, ASNs in parallel.
+    // Direct CORS fetch (stat.ripe.net sends ACAO:*), so this lane runs WITHOUT the
+    // proxy pool and keeps working when every public proxy is rate-limited.
+    lanes.push(lane('ripestat', async ()=>{
+      await fetchRipe();
+    }));
+    await Promise.all(lanes);
+    NET.ts = Date.now(); saveNet();
+    const laneOk = Object.keys(SYNC.lanes).filter((k)=>SYNC.lanes[k]==='ok').length;
+    if (ok) {
+      state.cycle++;
+      state.lastCycleAt = Date.now();
+      state.lastGoodAt = Date.now();
+      state.failStreak = 0;
+      setStatus('live', 'live via '+(state.proxy||'proxy')+' · '+got+' topics in · '+SYNC.ok+' source fetch(es) · enriching…');
+      // post phase: deep scan, geocoding and reply prefetch are independent -> parallel
+      await Promise.all([scanTopics(ENRICH_PER_CYCLE), pumpGeoQueue(GEO_PER_CYCLE), prefetchReplies(4)]
+          .map((p)=>Promise.resolve(p).catch((e)=>logLine('post phase: '+e.message))));
+      setStatus('live', 'live via '+(state.proxy||'proxy')+' · '+laneOk+'/'+lanes.length+' lanes synced · '+
+        SYNC.ok+' fetch(es) ('+(SYNC.fail? SYNC.fail+' failed, ':'')+(SYNC.req? (budget>0? budget+' tickets unused':'budget used'):'')+
+        ') in '+((Date.now()-t0)/1000).toFixed(1)+'s · updated '+new Date().toTimeString().slice(0, 5));
+      banner(null);
+    } else {
+      state.failStreak = Math.min((state.failStreak||0)+1, 3);
+      const n = activePool().length;
+      setStatus('off', 'offline · '+n+'/'+PROXIES.length+' proxies available · '+coolingList().length+' cooling · retrying with backoff');
+      banner('red');
     }
-  }));
-  // lane 5: ALL external outage trackers every cycle (odido.nl storingen page +
-  // allestoringen + downdetector) - previously two per cycle, full sweep now = one cycle
-  lanes.push(lane('trackers', async ()=>{
-    await runPool(EXT_SOURCES.map((src)=>async ()=>{
-      if (!ticket()) return;
-      try {
-        const prevState = EXT[src.id] && EXT[src.id].state;
-        const txt = await fetchVia(src.url, {raw: true});
-        const r = parseExternal(txt);
-        r.when = Date.now(); r.url = src.url;
-        EXT[src.id] = r;
-        saveExt();
-        if (prevState && r.state && r.state!==prevState && r.state!=='challenge' && prevState!=='challenge') {
-          ologPush({src: 'tracker', kind: r.state==='issues' ? 'start' : 'clear', region: src.name,
-            txt: src.name+': '+prevState+' -> '+r.state+(r.note?' ('+r.note+')':' ')});
-        }
-        logLine('external '+src.id+': '+r.state+' - '+r.note);
-      } catch (e) {
-        EXT[src.id] = {state: 'challenge', note: 'could not fetch ('+e.message+')', when: Date.now(), url: src.url};
-        saveExt();
-        logLine('external '+src.id+' fail: '+e.message);
-      }
-    }), 3);
-  }));
-  // lane 6: ALL wholesale fiber (KPN WBA/ODF/Reggefiber) + energy-supplier trackers
-  // every cycle - previously ONE per cycle, so a full sweep took five cycles; the
-  // whole group now lands together. Same parseExternal + diff -> outage-log logic
-  // (state flips logged with the provider name as region).
-  lanes.push(lane('suppliers', async ()=>{
-    await runPool(EXT2_SOURCES.map((src)=>async ()=>{
-      if (!ticket()) return;
-      try {
-        const prevState = EXT2[src.id] && EXT2[src.id].state;
-        const txt = await fetchVia(src.url, {raw: true});
-        const r = parseExternal(txt);
-        r.when = Date.now(); r.url = src.url;
-        EXT2[src.id] = r;
-        saveExt2();
-        if (prevState && r.state && r.state!==prevState && r.state!=='challenge' && prevState!=='challenge') {
-          ologPush({src: 'tracker', kind: r.state==='issues' ? 'start' : 'clear', region: src.name,
-            txt: src.name+': '+prevState+' -> '+r.state+(r.note?' ('+r.note+')':' ')});
-        }
-        logLine('ext2 '+src.id+': '+r.state+' - '+r.note);
-      } catch (e) {
-        EXT2[src.id] = {state: 'challenge', note: 'could not fetch ('+e.message+')', when: Date.now(), url: src.url};
-        saveExt2();
-        logLine('ext2 '+src.id+' fail: '+e.message);
-      }
-    }), 5);
-  }));
-  // lane 7: ALL firmware seeds EVERY cycle (was 2/cycle rotation -> full sweep took
-  // 3 cycles; now the changelog is complete after one) - update announcements only
-  lanes.push(lane('firmware', async ()=>{
-    const seeds = FW_SEEDS.slice();
-    await runPool(seeds.map((seed)=>async ()=>{
-      if (!ticket()) return;
-      try {
-        const txt = await fetchVia(seed.url, {raw: true});
-        const ev = processFwSeed(seed, docFrom(txt));
-        if (ev) logLine('firmware lane: '+ev+' update(s) detected');
-      } catch (e) {
-        logLine('fw skip '+seed.id+' ('+e.message+')');
-      }
-    }), 3);
-  }));
-  // lane 8: SmokePing looking-glass page checks - BOTH vantages EVERY cycle (no
-  // rotation), in parallel; captures the probe source name and target liveness.
-  // The latency/loss graphs themselves always load DIRECTLY (no proxy, no budget).
-  lanes.push(lane('smokeping', async ()=>{
-    await runPool(SMOKE_HOSTS.map((sp)=>async ()=>{
-      if (ticket()) await smokePageCheck(sp);
-    }), 2);
-  }));
-  // lane 9: PingScope probe matrix (hostio) - EVERY cycle. ONE api/tree call covers
-  // every Odido target incl. the dedicated FWA 5G probes; api/history feeds the
-  // outage log for repeat-occurrence tracking (history only diffs NEW alert ids).
-  lanes.push(lane('pingscope', async ()=>{
-    await fetchPingScope();
-  }));
-  // lane 10: RIPEstat BGP visibility of Odido's ASNs - EVERY cycle, ASNs in parallel.
-  // Direct CORS fetch (stat.ripe.net sends ACAO:*), so this lane runs WITHOUT the
-  // proxy pool and keeps working when every public proxy is rate-limited.
-  lanes.push(lane('ripestat', async ()=>{
-    await fetchRipe();
-  }));
-  await Promise.all(lanes);
-  NET.ts = Date.now(); saveNet();
-  const laneOk = Object.keys(SYNC.lanes).filter((k)=>SYNC.lanes[k]==='ok').length;
-  if (ok) {
-    state.cycle++;
-    state.lastCycleAt = Date.now();
-    state.lastGoodAt = Date.now();
-    state.failStreak = 0;
-    setStatus('live', 'live via '+(state.proxy||'proxy')+' · '+got+' topics in · '+SYNC.ok+' source fetch(es) · enriching…');
-    // post phase: deep scan, geocoding and reply prefetch are independent -> parallel
-    await Promise.all([scanTopics(ENRICH_PER_CYCLE), pumpGeoQueue(GEO_PER_CYCLE), prefetchReplies(4)]
-        .map((p)=>Promise.resolve(p).catch((e)=>logLine('post phase: '+e.message))));
-    setStatus('live', 'live via '+(state.proxy||'proxy')+' · '+laneOk+'/'+lanes.length+' lanes synced · '+
-      SYNC.ok+' fetch(es) ('+(SYNC.fail? SYNC.fail+' failed, ':'')+(SYNC.req? (budget>0? budget+' tickets unused':'budget used'):'')+
-      ') in '+((Date.now()-t0)/1000).toFixed(1)+'s · updated '+new Date().toTimeString().slice(0, 5));
-    banner(null);
-  } else {
-    state.failStreak = Math.min((state.failStreak||0)+1, 3);
-    const n = activePool().length;
-    setStatus('off', 'offline · '+n+'/'+PROXIES.length+' proxies available · '+coolingList().length+' cooling · retrying with backoff');
-    banner('red');
+    try {
+      persist();
+    } catch (e) {}
+    try {
+      render();
+    } catch (e) {
+      logLine('render error: '+e.message);
+    }
+  } finally {
+    fetching = false;
+    btn.disabled = false; btn.textContent = 'Refresh now';
   }
-  try {
-    persist();
-  } catch (e) {}
-  try {
-    render();
-  } catch (e) {
-    logLine('render error: '+e.message);
-  }
-  fetching = false;
-  btn.disabled = false; btn.textContent = 'Refresh now';
 }
 
 /* ================= v8: netwatch lanes + parsed reply state + cross-match ================= */
@@ -4127,18 +4139,26 @@ function setStatus(cls, text) {
   $('#statusdot').className = 'dot '+cls;
   $('#statustext').textContent = text; // textContent: no HTML injection path
 }
-function banner(kind) {
+function banner(kind, msg) {
   const b = $('#banner');
-  if (!kind) {
+  if (!kind && !msg) {
     b.className='banner'; b.textContent=''; return;
   }
+  /* When the GitHub Pages snapshot is also unreachable, every "could not fetch"
+     line really means "deployment incomplete" - say so instead of blaming
+     proxies alone (HOSTED.err is filled by loadHostedData). */
+  const hostedHint = HOSTED.err ?
+    ' GitHub Pages snapshot data/state.json is also unreachable (' +
+      HOSTED.err.slice(0, 180) + ') - push the full package incl. data/ and ' +
+      '.github/ and enable Pages + Actions (README > Troubleshooting).' : '';
   b.className = 'banner show';
-  b.textContent = items.size ?
+  b.textContent = msg || ((items.size ?
     'Every public proxy is rate-limited or blocked right now. Below is your cached snapshot from ' +
       (state.lastGoodAt ? relTime(state.lastGoodAt) : 'an earlier session') +
       ' - it stays fully readable and searchable. The monitor retries automatically with backoff, or press Refresh now to force a retry across all ' +
       PROXIES.length + ' routes.' :
-    'No route to community.odido.nl yet - every public proxy is rate-limited or blocked. The monitor keeps retrying automatically (public pools get free again within minutes to hours). If your IT blocks all of them, the backup paste box in the footer works without any proxy.';
+    'No route to community.odido.nl yet - every public proxy is rate-limited or blocked. The monitor keeps retrying automatically (public pools get free again within minutes to hours). If your IT blocks all of them, the backup paste box in the footer works without any proxy.') +
+    hostedHint);
 }
 function kpiHtml() {
   const k = kpiData();
@@ -4923,7 +4943,12 @@ window.addEventListener('unhandledrejection', (e)=>e.preventDefault());
    stores (topics, trackers, power grid, firmware, megathread states, outage log,
    geocode cache, RIPEstat/PingScope) from that one file - ZERO proxy requests.
    Standalone / file:// use keeps the original proxy sync engine unchanged. */
-const HOSTED = {on: false, url: '', at: 0};
+const HOSTED = {on: false, url: '', at: 0, err: '', tried: []};
+const HOSTED_FIX = 'Fix: push the FULL package to the repository (index.html, data/, scripts/, .github/ - note .github is a hidden folder, hidden files may be skipped by some uploaders), enable Settings > Pages (Deploy from a branch, main, /(root)) and Settings > Actions (Allow all), then run the workflow once: Actions > Odido monitor data refresh > Run workflow. Verify by opening <your-site-url>/data/state.json in a browser.';
+function hostedMissMsg() {
+  return 'GitHub Pages snapshot data/state.json is not reachable ('+(HOSTED.err||'not found')+'). '+HOSTED_FIX+
+    ' Until then the proxy fallback engine keeps running below, so data still flows (slower, shared public proxies).';
+}
 async function loadHostedData() {
   const cands = [];
   try {
@@ -4935,16 +4960,22 @@ async function loadHostedData() {
     const mp = (location.pathname.match(/^\/([A-Za-z0-9_.-]+)\//)||[])[1];
     if (mh && mp && mh[1]!==mp) cands.push('https://raw.githubusercontent.com/'+mh[1]+'/'+mp+'/main/data/state.json');
   } catch (e) {}
+  const tried = [];
   for (const u of cands) {
     try {
       const r = await fetchTimeout(u+(u.includes('?')?'&':'?')+'ts='+Date.now(), 15000, new AbortController());
-      if (!r.ok) continue;
+      if (!r.ok) { tried.push(u.replace(location.origin, '')+' -> HTTP '+r.status); continue; }
       const j = safeParse(await r.text());
       if (j && Array.isArray(j.topics) && j.version) {
-        HOSTED.on = true; HOSTED.url = u; return j;
+        HOSTED.on = true; HOSTED.url = u; HOSTED.err = ''; HOSTED.tried = tried; return j;
       }
-    } catch (e) {}
+      tried.push(u.replace(location.origin, '')+' -> malformed snapshot');
+    } catch (e) {
+      tried.push(u.replace(location.origin, '')+' -> '+(e&&e.message||e));
+    }
   }
+  HOSTED.tried = tried;
+  HOSTED.err = tried.join(' | ')||'not found';
   return null;
 }
 function hydrateFromSnapshot(j) {
@@ -4990,12 +5021,25 @@ function hydrateFromSnapshot(j) {
 async function bootDataMode() {
   const snap = await loadHostedData().catch(()=>null);
   if (snap) {
-    hydrateFromSnapshot(snap);
-    const gen = snap.generatedMs || Date.parse(snap.generatedAt||'') || Date.now();
-    setStatus('live', 'GitHub Actions data · updated '+relTime(gen)+' · auto-sync every 5 min');
-    logLine('hosted data mode: hydrated '+(snap.topics||[]).length+' topics from data/state.json (workflow commits every 5 min)');
-    render();
+    try {
+      hydrateFromSnapshot(snap);
+      const gen = snap.generatedMs || Date.parse(snap.generatedAt||'') || Date.now();
+      setStatus('live', 'GitHub Actions data · updated '+relTime(gen)+' · auto-sync every 5 min');
+      logLine('hosted data mode: hydrated '+(snap.topics||[]).length+' topics from data/state.json (workflow commits every 5 min)');
+      render();
+    } catch (e) {
+      /* a malformed snapshot must never take the whole boot down */
+      HOSTED.on = false;
+      logLine('snapshot hydrate failed ('+(e&&e.message||e)+') - proxy sync engine active instead');
+      refreshAll();
+    }
   } else {
+    const web = location.protocol==='http:'||location.protocol==='https:';
+    if (HOSTED.err) logLine('no hosted snapshot: '+HOSTED.err);
+    if (web && HOSTED.err) {
+      logLine(HOSTED_FIX);
+      banner('amber', hostedMissMsg());
+    }
     logLine('no hosted snapshot found (standalone mode) - proxy sync engine active');
     refreshAll();
   }
@@ -5023,7 +5067,7 @@ loadPersist();
 render();
 setStatus('stale', 'starting…');
 $('#themeBtn').setAttribute('aria-pressed', String(document.documentElement.dataset.theme==='dark'));
-logLine('boot v12.4: '+PROXIES.length+' routes (heroku-anywhere + reef-get verified live 2026-12-07; corsproxy.io excluded) · grace attempts when all routes cool · PARALLEL SYNC ENGINE: full sweep EVERY cycle, no rotation (community feeds pages 1-'+(settings.pages||PAGES_DEFAULT)+' + unanswered, BOTH outage megathreads, ALL outage trackers, ALL wholesale+supplier trackers incl. KPN WBA/ODF/Reggefiber + Eneco/Essent/Vattenfall/Greenchoice, ALL netbeheerders Liander/Stedin/Enexis/Coteq/Rendo in parallel + parallel place-detail pass, ALL firmware seeds, both SmokePing vantages, official software-update page, PingScope probe matrix, RIPEstat BGP) · per-proxy slot semaphore (max '+PROXY_MAX_CONC+' per host) + least-busy routing + shared request budget + runPool worker lanes · zip/street/place matching into hotspots, POWER badges, address check + prefilled odido.nl checker, start/clear events with 30-day repeat counting · WBA/ODF/Reggefiber transport badges on topics · location badges/sort/filter on every located topic · deep thread scan + parsed reply state (reports/regions/staff + tracker cross-match; raw list behind disclosure; term-filtered best-first on search) · Netwatch (servperso SmokePing looking glasses NL1/DE1 direct graphs, local odido.nl edge probe, FWA symptom tag) · BM25 search with NL/EN synonyms · GitHub Actions data mode (Pages: hydrates data/state.json committed by the 5-min workflow - zero proxies on Pages; proxies stay the engine for standalone use) · MY Odido PORTAL HEALTH (community-driven Mijn Odido portal outage + login detection: per-topic MO badges, 7th KPI tile, Mijn Odido view chip, amber/red alert strip, start/clear events with 30-day repeat counting, server-side portal probe corroboration) · NEW classification: Klik&Klaar tag (topic 5307 + board 592), Delivery/order-status tag, swap-wording outranks order tags (order threads cluster as modem swaps) ');
+logLine('boot v12.4.1: '+PROXIES.length+' routes (heroku-anywhere + reef-get verified live 2026-12-07; corsproxy.io excluded) · grace attempts when all routes cool · PARALLEL SYNC ENGINE: full sweep EVERY cycle, no rotation (community feeds pages 1-'+(settings.pages||PAGES_DEFAULT)+' + unanswered, BOTH outage megathreads, ALL outage trackers, ALL wholesale+supplier trackers incl. KPN WBA/ODF/Reggefiber + Eneco/Essent/Vattenfall/Greenchoice, ALL netbeheerders Liander/Stedin/Enexis/Coteq/Rendo in parallel + parallel place-detail pass, ALL firmware seeds, both SmokePing vantages, official software-update page, PingScope probe matrix, RIPEstat BGP) · per-proxy slot semaphore (max '+PROXY_MAX_CONC+' per host) + least-busy routing + shared request budget + runPool worker lanes · zip/street/place matching into hotspots, POWER badges, address check + prefilled odido.nl checker, start/clear events with 30-day repeat counting · WBA/ODF/Reggefiber transport badges on topics · location badges/sort/filter on every located topic · deep thread scan + parsed reply state (reports/regions/staff + tracker cross-match; raw list behind disclosure; term-filtered best-first on search) · Netwatch (servperso SmokePing looking glasses NL1/DE1 direct graphs, local odido.nl edge probe, FWA symptom tag) · BM25 search with NL/EN synonyms · GitHub Actions data mode (Pages: hydrates data/state.json committed by the 5-min workflow - zero proxies on Pages; proxies stay the engine for standalone use) · MY Odido PORTAL HEALTH (community-driven Mijn Odido portal outage + login detection: per-topic MO badges, 7th KPI tile, Mijn Odido view chip, amber/red alert strip, start/clear events with 30-day repeat counting, server-side portal probe corroboration) · NEW classification: Klik&Klaar tag (topic 5307 + board 592), Delivery/order-status tag, swap-wording outranks order tags (order threads cluster as modem swaps) ');
 bootDataMode();
 </script>
 </body>

@@ -1,10 +1,10 @@
 {
-  "when": "2026-12-07T14:08:53.280Z",
-  "durationMs": 146936,
+  "when": "2026-12-07T13:37:06.298Z",
+  "durationMs": 85121,
   "version": "12.4",
   "ok": true,
   "changed": true,
-  "topics": 57,
+  "topics": 54,
   "newEvents": 3,
   "sources": {
     "megathreads": {
@@ -13,17 +13,12 @@
       "lastErr": ""
     },
     "tracker": {
-      "ok": 2,
-      "fail": 8,
-      "lastErr": ""
-    },
-    "supplier": {
       "ok": 1,
-      "fail": 18,
+      "fail": 8,
       "lastErr": "HTTP 403"
     },
-    "firmware": {
-      "ok": 6,
+    "feeds": {
+      "ok": 2,
       "fail": 0,
       "lastErr": ""
     },
@@ -32,8 +27,13 @@
       "fail": 1,
       "lastErr": "fetch failed"
     },
-    "feeds": {
+    "supplier": {
       "ok": 2,
+      "fail": 18,
+      "lastErr": "HTTP 403"
+    },
+    "firmware": {
+      "ok": 6,
       "fail": 0,
       "lastErr": ""
     },
@@ -43,8 +43,8 @@
       "lastErr": ""
     },
     "power-grid": {
-      "ok": 14,
-      "fail": 2,
+      "ok": 5,
+      "fail": 4,
       "lastErr": ""
     },
     "official-updates": {
@@ -54,11 +54,6 @@
     },
     "smokeping": {
       "ok": 2,
-      "fail": 0,
-      "lastErr": ""
-    },
-    "deepscan": {
-      "ok": 6,
       "fail": 0,
       "lastErr": ""
     }

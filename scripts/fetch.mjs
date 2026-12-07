@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /* ============================================================================
-   Odido community monitor - GitHub Actions fetcher (v12.4)
+   Odido community monitor - GitHub Actions fetcher (v12.4.1)
    ----------------------------------------------------------------------------
    Server-side twin of the browser monitor. Runs in a scheduled GitHub Actions
    job (cron every 5 minutes) with ZERO npm dependencies (Node 20 built-in fetch):

@@ -207,6 +207,55 @@ noopener links.
 
 ## Troubleshooting
 
+### The three "deployed site" errors (most common)
+
+**1. Console: `Failed to load resource: ... 404` + refresh button seems broken +
+lots of "could not fetch" lines (power outage monitor included).**
+All three symptoms have the same root cause: the page is being served over
+http(s) but `data/state.json` is not reachable, so the dashboard silently ran
+in proxy-fallback mode instead of GitHub-Actions mode. Check in this order:
+
+1. Open `https://<user>.github.io/<repo>/data/state.json` in a browser.
+   - **404?** The `data/` folder was not pushed or Pages serves the wrong
+     branch/folder. The dashboard now shows an amber banner naming the exact
+     URL it tried and why it failed; the connection log repeats the same fix.
+   - Push the **full package**: `index.html`, `data/`, `scripts/`, `.github/`,
+     `.nojekyll`. Watch out for hidden folders - `.github/` is invisible in
+     Finder/Windows Explorer by default (macOS: Cmd+Shift+.; the zip keeps it,
+     uploading loose files often drops it), and without it the 5-minute
+     workflow never runs.
+   - Settings -> Pages -> "Deploy from a branch" -> `main` -> `/ (root)`. If
+     Pages points at `gh-pages` or `/docs`, the root files 404 exactly like
+     this.
+2. Is the workflow running? Actions tab -> "Odido monitor data refresh" ->
+   the latest run must be green. First run: press **Run workflow** manually.
+   If commits fail: Settings -> Actions -> General -> Workflow permissions ->
+   **Read and write permissions**.
+3. Repo must be **public** (private repos need paid Actions minutes AND paid
+   Pages; on free accounts the site then serves 404s).
+4. The favicon 404 (`favicon.ico`) is cosmetic only - the page ships a
+   data-URI icon since v12.4.1, so this line should no longer appear.
+
+**2. "Refresh now" hangs or seems dead.**
+Fixed in v12.4.1: the refresh cycle is now wrapped in `try/finally`, so the
+button can never stay stuck even if a store write throws, and a malformed
+snapshot is logged (`snapshot hydrate failed (...)`) instead of silently
+aborting the refresh. On Pages, "Refresh now" retries `data/state.json` first
+and only falls back to the proxy engine when it truly cannot load it - with a
+log line saying so. If the button is still slow, it is the proxy fallback
+waiting out rate-limited public pools: fix the snapshot (case 1) and refreshes
+take <1 s again.
+
+**3. "could not fetch" on the power outage monitor / trackers on Pages.**
+On Pages those numbers come from the snapshot (`data/state.json` -> `pwr`,
+`ext`, `ext2` stores); the browser never fetches grid companies itself. Seeing
+"could not fetch" there means the snapshot is missing (case 1) - once the
+workflow commits data, the power panel is populated server-side (Liander,
+Stedin, Enexis, Coteq, Rendo + supplier/fiber trackers) and cannot be blocked
+by CORS.
+
+### Older / general
+
 - **Workflow log says "no meaningful change ... no commit"** -> that is the
   quiet-cycle fingerprint skip working as designed; nothing changed out there.
   A forced snapshot rewrite happens at least every 12 h.
