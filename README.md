@@ -19,10 +19,13 @@ GitHub Actions (cron */5)                 GitHub Pages (static)
 |  - both outage megathreads         | --> |  ZERO proxy requests      |
 |  - odido.nl storingen+software     |     |  auto-re-fetch every 5 min|
 |  - allestoringen + downdetector    |     +---------------------------+
-|  - KPN WBA/ODF/Reggefiber + Eneco, |
-|    Essent, Vattenfall, Greenchoice |
+|  - KPN WBA/ODF/Reggefiber + ON-NL, |
+|    Online.nl + Eneco, Essent,      |
+|    Vattenfall, Greenchoice         |
+|  - Freedom RSS fiber-layer feed    |
+|  - community sitemap discovery     |
 |  - Liander/Stedin/Enexis/Coteq/    |
-|    RENDO (power grid, zip level)   |
+|    RENDO/Westland (grid, zip level)|
 |  - firmware seeds + official page  |
 |  - Mijn Odido portal probe         |
 |  - deep scan, PDOK geocoding,      |
@@ -51,7 +54,7 @@ GitHub Actions (cron */5)                 GitHub Pages (static)
 
 | File | Purpose |
 | --- | --- |
-| `data/state.json` | Full snapshot the dashboard hydrates: topics (with parsed replies, classifications, regions), outage trackers, wholesale/supplier trackers, power-grid events, firmware store, official changelog, megathread states, outage event log, PDOK geocode cache, PingScope probes, RIPEstat BGP, **Mijn Odido portal probe verdict (`moProbe`, v12.4)** |
+| `data/state.json` | Full snapshot the dashboard hydrates: topics (with parsed replies, classifications, regions), outage trackers, wholesale/supplier trackers, power-grid events, firmware store, official changelog, megathread states, outage event log, PDOK geocode cache, PingScope probes, RIPEstat BGP, **Mijn Odido portal probe verdict (`moProbe`, v12.4)**, **heartbeat freshness (`lastChangeMs`, v12.5)** |
 | `data/events.jsonl` | Append-only event log: megathread start/clear, community outage signals, **Mijn Odido portal start/clear**, tracker flips, power grid starts/clears, probe alerts, BGP drops - all with 30-day repeat counting |
 | `data/history/snap-YYYYMMDD-HH.json` | Rolling hourly snapshots (last 72 kept) for trend/recurrence analysis - written only on change |
 | `data/last-run.json` | Run metadata of the last run that CHANGED something: duration, per-lane ok/fail counts (including the `mijn-portal` probe lane), topics, new events |
@@ -96,6 +99,79 @@ Other efficiency choices: the workflow uses the **preinstalled Node on
 ubuntu-latest** (no `actions/setup-node` - saves ~15 s per run, ~36 h per
 month at `*/5`), checkout is the default shallow clone, and the commit step
 uses `git diff --cached --quiet` so identical trees never push.
+
+### Sync freshness model (v12.5/v12.6)
+
+The dashboard status line distinguishes two clocks:
+
+- **checked X min ago** - when the workflow last re-wrote the snapshot. A
+  30-minute **heartbeat** guarantees this never exceeds ~30 min while the
+  workflow is alive (the old model could leave a quiet snapshot untouched for
+  up to 12 h, which looked exactly like "not syncing reliably"). Worst case
+  ~2 heartbeat commits/hour - far under the Pages build rate limit.
+- **last change Y min ago** - when data last ACTUALLY changed (a reply, an
+  outage start/clear, a tracker flip). "checked 3 min ago - last change 41
+  min ago" therefore means healthy-and-quiet, not broken.
+
+Reliability hardening in the same release: every post-fetch step (deep scan,
+portal aggregate, geocoding, snapshot write) is guarded, an emergency minimal
+snapshot is written if the full write throws, transient recheck failures keep
+the last known tracker/grid verdict for up to 6 h instead of flipping it to
+"challenge", and the workflow prints a per-source sync summary in the job
+summary so partial failures are visible at a glance.
+
+v12.6 client-side hardening (answers "it doesn't sync reliably"):
+
+- **Snapshot fallback chain** - the page tries `data/state.json` on Pages, then
+  `raw.githubusercontent.com/<user>/<repo>/main/data/state.json`, then the
+  jsDelivr mirror (`cdn.jsdelivr.net/gh/...`, last resort - its branch cache
+  can lag up to ~12 h). Each candidate's result is logged in the boot log.
+- **Auto-retry ladder** - a failed snapshot fetch is retried after 75 s, 150 s
+  and 225 s instead of silently waiting for the next 5-min tick; any success
+  resets the ladder.
+- **SYNC DEGRADED status** - the Actions heartbeat keeps snapshot age under
+  ~35 min while the workflow is alive. Past 45 min the status line itself says
+  `SYNC DEGRADED - snapshot X min old, check the Actions tab` instead of
+  claiming "auto-sync every 5 min" while stale.
+
+## Data sources & public APIs (v12.6 inventory)
+
+Everything below is fetched EVERY run; no per-cycle rotation. Verified live
+December 2026. Endpoints marked API/JSON/RSS are machine-readable and can be
+reused in other tooling without this project.
+
+| Layer | Source | Endpoint | Type |
+| --- | --- | --- | --- |
+| Community | activity feeds + unanswered | `community.odido.nl/activity/recent?...`, `/activity/unanswered` | HTML (inSided) |
+| Community | **sitemap discovery (v12.6)** | `community.odido.nl/sitemap-topics-1.xml` (~45k URLs + `<lastmod>`) | XML sitemap |
+| Community | both outage megathreads | topics 284385 + 383670, `?sort=mostRecentFirst` | HTML |
+| Odido official | storingen & onderhoud | `odido.nl/storingen-en-onderhoud` | HTML |
+| Odido official | TV software updates | `odido.nl/service/tv/software-update` | HTML |
+| Odido official | Mijn Odido portal probe | `mijn.odido.nl` (5xx/network = down, Akamai 403/429 = bot wall) | HTTP probe |
+| Trackers | AlleStoringen / Downdetector NL | `allestoringen.nl/storing/odido/`, `downdetector.nl/storing/odido/` | HTML (bot-walled, proxied) |
+| Fiber (FTTH) | KPN WBA/ODF layer | `allestoringen.nl/storing/kpn/` (alt: downdetector KPN) | HTML |
+| Fiber (FTTH) | Reggefiber layer | `allestoringen.nl/storing/reggefiber/` (alt: downdetector) | HTML |
+| Fiber (FTTH) | **ON-NL (ex-Reggefiber) (v12.6)** | `on-nl.com` | HTML (site is fragile/520-prone, best-effort) |
+| Fiber (FTTH) | **Freedom RSS - official KPN/Reggefiber/ODF/WBA incidents (v12.6)** | `freedom.nl/storingen/rss/feed.xml` | **RSS** |
+| Fiber (FTTH) | **Online.nl (KPN network) notices (v12.6)** | `online.nl/klantenservice/meldingen-en-storingen` | HTML (Cloudflare) |
+| FWA | PingScope Odido FWA 5G probes (8 cities) | `smokeping.hostio.solutions/api/tree` + `/api/history`, header `x-pingscope: 1` | **JSON API** |
+| Network | PingScope core + 8 FttH probes (XGS-PON ODF/WBA/GPON) | same JSON API | **JSON API** |
+| Network | **comparison probes KPN / KPN FWA / VodafoneZiggo / Freedom (v12.6)** | same JSON API | **JSON API** |
+| Network | **servperso SmokePing NL1/DE1 Odido + KPN + Ziggo targets (v12.6)** | `smokeping-nl1.servperso.net/.../smokeping.fcgi?target=NLISP.{ODIDONL,KPNNL,ZIGGONL}` | HTML + PNG graphs |
+| Network | RIPEstat routing-status AS33915/AS28836 | `stat.ripe.net/data/routing-status/data.json` | **JSON API (CORS)** |
+| Power grid | Liander (Alliander) | `liander.nl/api/outages/unresolved/locations` + `/api/outages/on-location/<CITY>` | **JSON API** |
+| Power grid | Stedin Group (Stedin + Enduris + De Netwerk Groep; enduris.nl 301s to Stedin, Zeeland places verified in payload) | `web.stedin.net/api/sitecore/storingen/places?active=true` (+ per-place) | **JSON API** |
+| Power grid | Enexis (incl. place detail pages) | `enexis.nl/storingen-en-onderhoud[/<place>]` | HTML (SSR tables) |
+| Power grid | Coteq / Rendo (bot-protected, best-effort) | `coteqnetbeheer.nl/storingsoverzicht`, `rendonetwerken.nl/storingsoverzicht` | HTML |
+| Power grid | **Westland Infra (v12.6)** | `westlandinfra.nl/storingen/` | HTML (informational page; state + zip evidence) |
+| Power grid | national portal (link-out) | `gasenstroomstoringen.nl` (Netbeheer Nederland, 0800-9009) | web |
+| Suppliers | Eneco / Essent / Vattenfall / Greenchoice report spikes | `allestoringen.nl/storing/<supplier>/` | HTML |
+| Geo | PDOK locatieserver | `api.pdok.nl/bzk/locatieserver/search/v3_1/free` | **JSON API** |
+
+Notes: kpn.com/service/storingen is a client-side per-address checker with no
+scrapeable list (link-out); glaspoort.nl/mijn-status is per-address too. There
+is no public inSided REST API and no RSS on community.odido.nl (404s verified)
+- the sitemap is the machine-readable discovery channel.
 
 ## Mijn Odido portal health (v12.3, community-driven)
 
@@ -162,6 +238,12 @@ and the live proxy mode always agree:
   `node scripts/fetch.mjs selftest page1.html page2.html`).
 - **Mijn Odido portal/login tags** - see the section above; per-topic flags are
   computed by the same shared lexicon, so Pages data and standalone mode agree.
+- **Fiber & FWA (v12.5)** - transport detection gained **Fiber (FTTH)** and
+  **GPON/ONT** layers next to WBA/ODF/Reggefiber, the FWA bucket now
+  recognizes Thuisinternet / T-Mobile Thuis / antenna wording, a dedicated
+  **Fiber & FWA** view chip lists fiber-transport topics, the fiber-layer
+  trackers (KPN WBA + **Reggefiber**, new) and the FttH/FWA probe matrix in
+  one place, and the PingScope FttH/FWA probes keep feeding the Regions view.
 - IR methodology behind the search: field-weighted BM25 (title x3, metadata x2,
   body x1) with NL/EN telecom synonym expansion and prefix matching; smart sort
   = fresh topics > strong outage signals > bumped old threads (marked, not
@@ -253,6 +335,12 @@ On Pages those numbers come from the snapshot (`data/state.json` -> `pwr`,
 workflow commits data, the power panel is populated server-side (Liander,
 Stedin, Enexis, Coteq, Rendo + supplier/fiber trackers) and cannot be blocked
 by CORS.
+
+- **Status reads "checked 3 min ago · last change 41 min ago"** -> that is the
+  v12.5 freshness model working: the 30-minute heartbeat keeps the snapshot
+  fresh while quiet cycles skip commits; "last change" is when data last
+  actually changed. Stale beyond 30 min = the workflow is not running (case 1
+  above).
 
 ### Older / general
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /* ============================================================================
-   Odido community monitor - GitHub Actions fetcher (v12.4.1)
+   Odido community monitor - GitHub Actions fetcher (v12.6)
    ----------------------------------------------------------------------------
    Server-side twin of the browser monitor. Runs in a scheduled GitHub Actions
    job (cron every 5 minutes) with ZERO npm dependencies (Node 20 built-in fetch):
@@ -9,10 +9,15 @@
        community feeds + unanswered, BOTH outage megathreads, official odido.nl
        software-update page, all external outage trackers (odido.nl storingen,
        allestoringen, downdetector), wholesale/supplier trackers (KPN WBA/ODF/
-       Reggefiber + Eneco/Essent/Vattenfall/Greenchoice), ALL netbeheerders
-       (Liander/Stedin(+Enduris/DNG)/Enexis/Coteq/RENDO) incl. the place-detail
-       pass, ALL firmware seeds, deep scan of changed topics, PDOK geocoding,
-       PingScope probe matrix, RIPEstat BGP, SmokePing vantage page checks.
+       Reggefiber + ON-NL + Online.nl + Eneco/Essent/Vattenfall/Greenchoice),
+       ALL netbeheerders (Liander/Stedin(+Enduris+DNG)/Enexis/Coteq/RENDO/
+       Westland Infra) incl. the place-detail pass, ALL firmware seeds, the
+       community SITEMAP discovery feed (topics the activity feed misses),
+       the Freedom Internet RSS fiber-layer feed (KPN/Reggefiber/ODF/WBA
+       incidents with official begin/end times), deep scan of changed topics,
+       PDOK geocoding, PingScope probe matrix (Odido + KPN/VodafoneZiggo/
+       Freedom comparison groups), RIPEstat BGP, SmokePing vantage page checks
+       (Odido + KPN/Ziggo comparison targets).
      - direct fetch first (one transient-retry for 403/429 bot walls): GitHub
        datacenter IPs do NOT need CORS proxies, so the Pages deployment never
        hits public-proxy rate limits ("blocked by proxies"). When direct STILL
@@ -62,7 +67,7 @@ import * as L from './lexicon.mjs';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DATA = path.join(ROOT, 'data');
 const HIST = path.join(DATA, 'history');
-const VERSION = '12.4';
+const VERSION = '12.6';
 
 /* ---------------- config (mirrors the browser file) ---------------- */
 const BASE = 'https://community.odido.nl';
@@ -85,12 +90,26 @@ const EXT_SOURCES = [
   {id: 'downdetector', name: 'Downdetector NL', url: 'https://downdetector.nl/storing/odido/', alt: 'https://www.downdetector.nl/storing/odido/'},
 ];
 const EXT2_SOURCES = [
-  {id: 'kpn-wba', name: 'KPN network (WBA / ODF / Reggefiber layer)', url: 'https://allestoringen.nl/storing/kpn/', alt: 'https://www.allestoringen.nl/storing/kpn/'},
+  {id: 'kpn-wba', name: 'KPN network (WBA / ODF / Reggefiber layer)', url: 'https://allestoringen.nl/storing/kpn/', alt: 'https://www.downdetector.nl/storing/kpn/'},
+  {id: 'kpn-fiber', name: 'KPN fiber layer (Reggefiber)', url: 'https://allestoringen.nl/storing/reggefiber/', alt: 'https://www.downdetector.nl/storing/reggefiber/'},
+  {id: 'onnl', name: 'ON-NL (ex-Reggefiber) netwerk', url: 'https://www.on-nl.com/', alt: 'https://www.on-nl.com/netwerk'},
+  {id: 'online-nl', name: 'Online.nl (KPN network) meldingen', url: 'https://www.online.nl/klantenservice/meldingen-en-storingen'},
   {id: 'eneco', name: 'Eneco (supplier)', url: 'https://allestoringen.nl/storing/eneco/', alt: 'https://www.allestoringen.nl/storing/eneco/'},
   {id: 'essent', name: 'Essent (supplier)', url: 'https://allestoringen.nl/storing/essent/', alt: 'https://www.allestoringen.nl/storing/essent/'},
   {id: 'vattenfall', name: 'Vattenfall (supplier)', url: 'https://allestoringen.nl/storing/vattenfall/', alt: 'https://www.allestoringen.nl/storing/vattenfall/'},
   {id: 'greenchoice', name: 'Greenchoice (supplier)', url: 'https://allestoringen.nl/storing/greenchoice/', alt: 'https://www.allestoringen.nl/storing/greenchoice/'},
 ];
+/* v12.6 fiber-layer machine feed: Freedom Internet's outage RSS. Freedom rides
+   on the same wholesale fiber layer as Odido (KPN WBA/ODF handover, Reggefiber
+   / ON-NL), so official KPN/Reggefiber incidents surface here with begin/end
+   times - usually BEFORE community topics spike. Parsed by L.parseFreedomRss. */
+const FREEDOM_RSS_URL = 'https://freedom.nl/storingen/rss/feed.xml';
+/* v12.6 discovery feed: the inSided community sitemap lists ALL topic URLs with
+   a <lastmod> date. Topics that never surface in /activity/recent (instantly
+   solved, low-traffic, moved boards) are still caught here. Actions-only lane:
+   the file is ~6 MB, fine on a GitHub runner but too heavy for browser proxies. */
+const SITEMAP_URL = 'https://community.odido.nl/sitemap-topics-1.xml';
+const SITEMAP_MAX_AGE = 36*3600e3; // topics touched in the last 36 h are discovery candidates
 const GRID_SOURCES = [
   {id: 'liander', short: 'Liander', name: 'Liander (Alliander)', mode: 'liander', json: true,
     api: 'https://www.liander.nl/api/outages/unresolved/locations',
@@ -99,20 +118,28 @@ const GRID_SOURCES = [
   {id: 'stedin', short: 'Stedin', name: 'Stedin · Enduris · De Netwerk Groep', mode: 'stedin', json: true,
     api: 'https://web.stedin.net/api/sitecore/storingen/places?active=true',
     placeApi: (n)=>'https://web.stedin.net/api/sitecore/storingen/places?place='+encodeURIComponent(n)+'&active=true',
-    cover: 'Zuid-Holland · Zeeland · Utrecht city · west Noord-Brabant'},
+    cover: 'Zuid-Holland · Zeeland (Enduris merged 2023; enduris.nl 301s to Stedin) · Utrecht · west Noord-Brabant'},
   {id: 'enexis', short: 'Enexis', name: 'Enexis Netbeheer', mode: 'enexis', json: false,
     api: 'https://www.enexis.nl/storingen-en-onderhoud',
     placeApi: (n)=>'https://www.enexis.nl/storingen-en-onderhoud/'+encodeURIComponent(String(n).toLowerCase()),
     cover: 'Limburg · Noord-Brabant · Groningen · Drenthe · Overijssel'},
   {id: 'coteq', short: 'Coteq', name: 'Coteq Netbeheer', mode: 'generic', json: false,
-    api: 'https://coteqnetbeheer.nl/storingsoverzicht', cover: '~60 municipalities Ov/GE/DR'},
+    api: 'https://coteqnetbeheer.nl/storingsoverzicht', alt: 'https://www.coteqnetbeheer.nl/storingsoverzicht', cover: '~60 municipalities Ov/GE/DR'},
   {id: 'rendo', short: 'RENDO', name: 'RENDO Netwerken', mode: 'generic', json: false,
-    api: 'https://www.rendonetwerken.nl/storingsoverzicht', cover: 'Noord-Veluwe'},
+    api: 'https://www.rendonetwerken.nl/storingsoverzicht', alt: 'https://rendonetwerken.nl/storingsoverzicht', cover: 'Noord-Veluwe'},
+  {id: 'westland', short: 'Westland Infra', name: 'Westland Infra Netbeheer', mode: 'generic', json: false,
+    api: 'https://westlandinfra.nl/storingen/', alt: 'https://westlandinfra.nl/storing-en-onderhoud',
+    cover: 'Gemeente Westland (Naaldwijk, \'s-Gravenzande, De Lier, Monster, Poeldijk) - regional netbeheerder (ex-Delta service area)'},
 ];
 const GRID_OP_CONC = 3; const GRID_DETAIL_CONC = 4; const GRID_DETAIL_MAX = 12; const GRID_PLACE_TTL = 20*60e3;
 const SMOKE_HOSTS = [
-  {id: 'nl1', name: 'Looking glass NL1 (servperso)', page: 'https://smokeping-nl1.servperso.net/smokeping/smokeping.fcgi?target=NLISP.ODIDONL'},
-  {id: 'de1', name: 'Looking glass DE1 (servperso)', page: 'https://smokeping-de1.servperso.net/smokeping/smokeping.fcgi?target=NLISP.ODIDONL'},
+  {id: 'nl1', name: 'Looking glass NL1 (servperso)', page: 'https://smokeping-nl1.servperso.net/smokeping/smokeping.fcgi?target=NLISP.ODIDONL', tgt: 'ODIDONL'},
+  {id: 'de1', name: 'Looking glass DE1 (servperso)', page: 'https://smokeping-de1.servperso.net/smokeping/smokeping.fcgi?target=NLISP.ODIDONL', tgt: 'ODIDONL'},
+  // v12.6 comparison targets on the same looking glass: when Odido AND KPN (or
+  // Ziggo) both degrade from NL1, the fault sits upstream/shared; only-Odido
+  // degradation points at Odido itself. Same page-check mechanics, own target.
+  {id: 'kpnnl', name: 'Looking glass NL1 - KPN layer (comparison)', page: 'https://smokeping-nl1.servperso.net/smokeping/smokeping.fcgi?target=NLISP.KPNNL', tgt: 'KPNNL', cmp: true},
+  {id: 'ziggonl', name: 'Looking glass NL1 - Ziggo (comparison)', page: 'https://smokeping-nl1.servperso.net/smokeping/smokeping.fcgi?target=NLISP.ZIGGONL', tgt: 'ZIGGONL', cmp: true},
 ];
 const PS_API = 'https://smokeping.hostio.solutions/api/';
 const PS_HDR = {'x-pingscope': '1'};
@@ -833,8 +860,21 @@ async function laneTrackers(store, sources, laneName) {
       }
     }
     if (lastErr) {
-      state[store][src.id] = {state: 'challenge', note: 'could not fetch ('+lastErr.message+')', when: Date.now(), url: src.url};
-      log(laneName+' '+src.id+' fail: '+lastErr.message);
+      // v12.5 recent-state preservation: a transient recheck failure (bot wall,
+      // rate limit, source outage) keeps the last known clear/issues verdict for
+      // up to 6 h instead of flipping a healthy source to 'challenge' - the
+      // dashboard then shows the last known state plus a recheck-failed hint
+      // instead of a false "could not fetch".
+      const prevRec = state[store][src.id];
+      const freshPrev = prevRec && (prevRec.state==='clear'||prevRec.state==='issues'||prevRec.state==='possible') &&
+        prevRec.when && (Date.now()-prevRec.when < 6*3600e3);
+      if (freshPrev) {
+        state[store][src.id] = Object.assign({}, prevRec, {err: String(lastErr.message||'').slice(0, 160)});
+        log(laneName+' '+src.id+' recheck failed ('+lastErr.message+') - keeping last known '+prevRec.state);
+      } else {
+        state[store][src.id] = {state: 'challenge', note: 'could not fetch ('+lastErr.message+')', when: Date.now(), url: src.url};
+        log(laneName+' '+src.id+' fail: '+lastErr.message);
+      }
     }
   }), 3);
 }
@@ -844,7 +884,14 @@ async function laneGrid() {
     const st = state.pwr[op.id] = state.pwr[op.id] || {};
     try {
       if (op.mode==='generic') {
-        const r = await fetchText(op.api, {lane: 'power-grid', raw: true});
+        // v12.5 alt URL (www variant) tried before giving up on the operator
+        let r = null; let lastE = null;
+        for (const u of [op.api, op.alt].filter(Boolean)) {
+          try {
+            r = await fetchText(u, {lane: 'power-grid', raw: true}); break;
+          } catch (e2) { lastE = e2; }
+        }
+        if (!r) throw lastE||new Error('no reachable url');
         const parsed = L.parseGridGeneric(r.txt);
         st.state = parsed.state; st.note = parsed.note; st.zips = parsed.zips; st.cities = parsed.cities;
       } else {
@@ -861,12 +908,18 @@ async function laneGrid() {
         st.state = places.length ? 'issues' : 'clear';
         st.note = places.length ? places.length+' place(s) with active events - detail pass runs in parallel' : 'no active events';
       }
-      st.when = Date.now(); st.err = ''; st.url = op.api;
+      st.when = Date.now(); st.lastOk = Date.now(); st.err = ''; st.url = op.api;
       log('power '+op.id+': '+st.state+' - '+st.note);
     } catch (e) {
-      st.state = st.state==='issues' ? 'issues' : 'challenge';
-      st.err = e.message; st.when = Date.now(); st.url = op.api;
-      log('power '+op.id+' skip ('+e.message+')');
+      // v12.5 recent-state preservation (same rule as the tracker lane): a fresh
+      // last known verdict (<=6 h) survives a transient recheck failure.
+      const freshPrev = (st.state==='clear'||st.state==='issues') && st.lastOk &&
+        (Date.now()-st.lastOk < 6*3600e3);
+      st.state = freshPrev ? st.state : (st.state==='issues' ? 'issues' : 'challenge');
+      st.err = e.message;
+      st.note = freshPrev ? String(st.note||'')+' (recheck failed - showing last known state)' : 'could not fetch ('+e.message+')';
+      st.when = Date.now(); st.url = op.api;
+      log('power '+op.id+' skip ('+e.message+')'+(freshPrev?' - kept last known '+st.state:''));
     }
   }), GRID_OP_CONC);
   // 2) detail pass: stalest places across ALL JSON/SSR operators
@@ -979,6 +1032,12 @@ async function laneRipe() {
   ripe.when = now;
   state.ripe = ripe;
 }
+/* PingScope city in the dashboard's shape {n, prov} (extractCities returns
+   {name, prov} - the dashboard reads city.n everywhere, so convert at the
+   source to keep hotspots/regions matching working for probe evidence). */
+function psCityShape(c) {
+  return c ? {n: c.name, prov: c.prov||''} : null;
+}
 async function lanePingScope() {
   try {
     // one retry: the PingScope dyno can be waking up (free Render instance)
@@ -1008,23 +1067,29 @@ async function lanePingScope() {
     for (const t of (tree.targets||[])) {
       const g = String(gname[t.group_id]||'').trim();
       const n = String(t.name||'');
-      if (!/^odido/i.test(n) && !/odido/i.test(g)) continue;
-      const bucket = /fwa/i.test(g) ? 'fwa' : (/^odido$/i.test(g) ? 'ftth' : 'core');
+      // v12.6: Odido targets (core/ftth/fwa) PLUS the comparison groups on the
+      // same instance (KPN, KPN FWA, VodafoneZiggo, Freedom) - the cmp bucket
+      // answers "is it only Odido or is the whole NL ecosystem affected?".
+      const isOd = /^odido/i.test(n) || /odido/i.test(g);
+      const isCmp = /^(kpn|kpn fwa|vodafoneziggo|freedom)$/i.test(g);
+      if (!isOd && !isCmp) continue;
+      const bucket = !isOd ? 'cmp' : (/fwa/i.test(g) ? 'fwa' : (/^odido$/i.test(g) ? 'ftth' : 'core'));
       const s = (t.series||[])[0]||{};
       const last = s.last||{};
-      targets.push({id: t.id, name: t.name, bucket,
+      targets.push({id: t.id, name: t.name, bucket, grp: isCmp ? g : '',
         ms: last.median!=null ? Math.round(last.median*100)/100 : null,
         loss: last.loss!=null ? Math.round(last.loss*10)/10 : null,
         loss1h: s.loss_1h!=null ? Math.round(s.loss_1h*10)/10 : null,
         ts: last.ts||0, unresolved: !!s.unresolved,
-        city: L.extractCities(String(t.name))[0] || null});
+        city: psCityShape(L.extractCities(String(t.name))[0])});
     }
     state.ps = Object.assign({}, state.ps||{}, {tree: targets, treeAt: Date.now(),
       interval: tree.interval, lastRun: tree.last_run, activeAlerts: tree.active_alerts, err: ''});
-    log('pingscope tree: '+targets.length+' Odido probes (' +
+    log('pingscope tree: '+targets.length+' probes (' +
       targets.filter((t)=>t.bucket==='core').length+' core / ' +
       targets.filter((t)=>t.bucket==='ftth').length+' FtTH / ' +
-      targets.filter((t)=>t.bucket==='fwa').length+' FWA)');
+      targets.filter((t)=>t.bucket==='fwa').length+' FWA / ' +
+      targets.filter((t)=>t.bucket==='cmp').length+' comparison)');
     try {
       const hr = await fetchText(PS_API+'history?days=14', {lane: 'pingscope', headers: PS_HDR, timeout: 20000, raw: true,
         validate: (s)=>{
@@ -1044,14 +1109,14 @@ async function lanePingScope() {
           seen[a.id] = a.ended ? 'closed' : 'open';
           if (!a.ended) {
             const tg = targets.find((x)=>x.id===a.target_id);
-            ologPush({src: 'psprobe', kind: 'start', id: 'ps'+a.id, region: (tg&&tg.city)?tg.city.name:'',
+            ologPush({src: 'psprobe', kind: 'start', id: 'ps'+a.id, region: (tg&&tg.city)?tg.city.n:'',
               txt: 'PingScope probe alert: '+a.name+' - peak loss '+(a.peak_loss!=null?a.peak_loss+'%':'?')});
             opened++;
           }
         } else if (seen[a.id]==='open' && a.ended) {
           seen[a.id] = 'closed';
           const tg = targets.find((x)=>x.id===a.target_id);
-          ologPush({src: 'psprobe', kind: 'clear', id: 'ps'+a.id+'c', region: (tg&&tg.city)?tg.city.name:'',
+          ologPush({src: 'psprobe', kind: 'clear', id: 'ps'+a.id+'c', region: (tg&&tg.city)?tg.city.n:'',
             txt: 'PingScope probe recovered: '+a.name+' (last loss '+a.last_loss+'%)'});
           closed++;
         }
@@ -1077,15 +1142,86 @@ async function laneSmoke() {
       const h2 = r.txt.match(/class="panel-heading[\s\S]{0,400}?<h2[^>]*>([\s\S]{1,120}?)<\/h2>/);
       const probe = h2 ? decode(h2[1].replace(/<\/?[a-z]+>/gi, '')).replace(/^.*?\bfrom\s+/i, '').trim() : '';
       state.smoke = state.smoke||{};
+      const tgtRe = new RegExp('NLISP\\/'+(sp.tgt||'ODIDONL')+'_last_', 'i');
       state.smoke[sp.id] = Object.assign({}, (state.smoke||{})[sp.id]||{},
-          {probe, ok: /NLISP\/ODIDONL_last_/i.test(r.txt), when: Date.now()});
-      log('smokeping '+sp.id+': probe '+(probe||'?')+' · target NLISP.ODIDONL alive');
+          {probe, ok: tgtRe.test(r.txt), when: Date.now()});
+      log('smokeping '+sp.id+': probe '+(probe||'?')+' · target NLISP.'+(sp.tgt||'ODIDONL')+' alive'+(sp.cmp?' (comparison)':''));
     } catch (e) {
       state.smoke = state.smoke||{};
       state.smoke[sp.id] = Object.assign({}, (state.smoke||{})[sp.id]||{}, {ok: false, err: e.message, when: Date.now()});
       log('smokeping page check '+sp.id+' fail ('+e.message+')');
     }
   }), 2);
+}
+/* v12.6 fiber lane: Freedom Internet outage RSS (machine-readable fiber-layer
+   feed). Freedom rides on KPN Netwerk NL (WBA/ODF) + Reggefiber (ON-NL), the
+   same upstream layer Odido uses, so official incidents appear here with
+   begin/end times before community topics spike. KPN/Reggefiber-layer items
+   become outage-log events (region "Fiber layer") with 30-day repeat counting. */
+async function laneFiber() {
+  try {
+    const r = await fetchText(FREEDOM_RSS_URL, {lane: 'fiber-rss', raw: true, timeout: 15000,
+      validate: (s)=>/<rss[\s\S]*<item/i.test(s.slice(0, 5000))});
+    const items = L.parseFreedomRss(r.txt);
+    const prev = (state.fib && Array.isArray(state.fib.items)) ? state.fib.items : [];
+    const prevIds = new Set(prev.map((x)=>x.id));
+    let started = 0;
+    for (const it of items) {
+      if (prevIds.has(it.id) || !it.when) continue;
+      if (Date.now()-it.when > 3*86400e3) continue; // only fresh items become events
+      if (it.layer==='kpn' || it.layer==='reggefiber') {
+        ologPush({src: 'fiber', kind: 'start', id: 'fib'+it.id, region: 'Fiber layer',
+          txt: '['+(it.cat||'storing')+'] '+it.title+' ('+it.layer+' layer via Freedom RSS)'});
+        started++;
+      }
+    }
+    state.fib = {items: items.slice(0, 14), when: Date.now(), err: '', via: r.via};
+    log('fiber rss: '+items.length+' item(s)'+(started ? ', '+started+' new KPN/Reggefiber-layer event(s)' : ''));
+  } catch (e) {
+    state.fib = Object.assign({}, state.fib||{}, {err: String(e.message||e).slice(0, 160), when: Date.now()});
+    log('fiber rss fail ('+(e&&e.message||e)+')');
+  }
+}
+/* v12.6 discovery lane: the inSided sitemap lists every topic URL with a
+   <lastmod> date. Topics that never appear in /activity/recent (solved on
+   arrival, low traffic, moved) are still caught: any recent URL whose numeric
+   id is unknown becomes a stub topic that the deep scan grows into a full
+   card. Discovery is capped by lastmod (36 h) so the pass stays small. */
+async function laneSitemap() {
+  try {
+    const r = await fetchText(SITEMAP_URL, {lane: 'sitemap', raw: true, timeout: 25000,
+      validate: (s)=>/<urlset/i.test(s.slice(0, 2000))});
+    const cutoff = Date.now()-SITEMAP_MAX_AGE;
+    const entries = [];
+    for (const m of r.txt.matchAll(/<url>\s*<loc>([^<]+)<\/loc>\s*(?:<lastmod>([^<]+)<\/lastmod>\s*)?<\/url>/g)) {
+      const lm = m[2] ? Date.parse(m[2]) : 0;
+      if (lm && lm >= cutoff) entries.push({url: m[1], lm});
+    }
+    let added = 0;
+    for (const e of entries) {
+      const idm = String(e.url).match(/-(\d{4,8})$/);
+      if (!idm) continue;
+      const id = idm[1];
+      if (state.topics[id] || MEGA_URLS.some((mm)=>mm.id===id)) continue;
+      const slug = String(e.url).split('/').pop()||'';
+      const title = L.titleCaseNL(slug.replace(/-\d+$/, '').replace(/-/g, ' '));
+      const stub = {id, title, url: L.safeUrl(e.url), board: '', author: '',
+        excerpt: 'newly discovered via the community sitemap (lastmod '+new Date(e.lm).toISOString().slice(0, 10)+')',
+        replies: 0, views: 0, solved: false, question: false, unanswered: false,
+        lastAct: e.lm, firstSeen: Date.now(), mega: false, stub: true,
+        announce: ANNOUNCE_RE.test(title)};
+      stub.outage = L.classifyOutage({title, excerpt: '', board: '', mega: false});
+      stub.sym = L.classifySymptom(title);
+      stub.mo = L.moFlags(title);
+      stub.tags = [...new Set([stub.sym, ...L.symptomTags(title)])].filter((k)=>k!=='misc');
+      mergeTopic(stub);
+      added++;
+    }
+    state.disc = {at: Date.now(), recent: entries.length, added};
+    log('sitemap discovery: '+entries.length+' recent url(s), '+added+' new topic stub(s) queued for deep scan');
+  } catch (e) {
+    log('sitemap discovery fail ('+(e&&e.message||e)+')');
+  }
 }
 /* v12.4: probe the Mijn Odido portal itself. The portal sits behind Akamai, so
    403/429/503 from a GitHub datacenter IP is a bot wall, NOT an outage - only
@@ -1109,11 +1245,15 @@ async function laneMijnPortal() {
   log('mijn odido portal probe: '+verdict+(status?' (HTTP '+status+')':'')+(note?' - '+note:''));
   return verdict;
 }
-/* deep scan: solution capture + full-text classification for changed/important topics */
+/* deep scan: solution capture + full-text classification for changed/important topics.
+   v12.6: deep scan candidates from the sitemap discovery lane always get one
+   full scan so the stub grows into a classified topic (or gets dropped when the
+   URL turns out to be a poll/announcement). */
 function scanCandidates() {
   const list = Object.values(state.topics).filter((t)=>{
     if (t.mega) return false;
     if ((t.scanFails||0)>=3 && t.scanParkedReplies===t.replies) return false;
+    if (t.stub && !t.deepAt) return true; // sitemap-discovered stubs: scan once
     if (t.solved && !t.solution) return true;
     if (!t.deepAt) return !!(t.outage&&t.outage.yes) || ['drops', 'down', 'unstable', 'signal', 'slow', 'tv', 'fwa', 'mobile', 'klik', 'delivery'].includes(t.sym);
     if (t.replies > (t.scanReplies||0) && Date.now()-t.deepAt > 6*3600e3) {
@@ -1125,6 +1265,7 @@ function scanCandidates() {
     let s = 0;
     if (t.solved && !t.solution) s += 400;
     if (t.outage&&t.outage.strong) s += 300; else if (t.outage&&t.outage.yes) s += 200;
+    if (t.stub) s += 80; // discovery stubs: fresh URLs, cheap win for completeness
     if (t.scanReplies!=null && t.replies>t.scanReplies) s += Math.min(120, (t.replies-t.scanReplies)*20);
     s += Math.max(0, 150 - (Date.now()-(t.lastAct||0))/60000);
     return s;
@@ -1198,6 +1339,7 @@ function stableSig(topics, geo) {
     mo: state.mo||{login: 0, outage: 0},
     moProbe: state.moProbe ? [state.moProbe.verdict, state.moProbe.status].join('~') : '',
     smoke: Object.keys(state.smoke||{}).sort().map((k)=>k+':'+(state.smoke[k].ok?1:0)+':'+(state.smoke[k].probe||'')).join('|'),
+    fib: ((state.fib&&state.fib.items)||[]).map((x)=>String(x.id||'').slice(0, 60)+':'+(x.when||0)).sort().join('|'),
     geo: Object.keys(geo).sort().join(','),
   });
 }
@@ -1214,15 +1356,20 @@ function writeOutputs(durationMs, stats) {
   const changedTopics = topics.filter((t)=>t.updated||t.bumped||t.firstSeen>now-durationMs).length;
   // fingerprint skip: compare against the signature stored with the last
   // committed snapshot; identical -> keep every data file untouched (quiet
-  // cycle). Force a rewrite at least every 12 h so snapshots never go stale.
+  // cycle). HEARTBEAT (v12.5): force a rewrite at least every 30 min so the
+  // dashboard's "checked X min ago" stays truthful while the workflow is alive
+  // (was 12 h - users read the quiet skip as "syncing is broken"). Worst case
+  // ~2 heartbeat commits/hour = far under the Pages build rate limit.
   const sig = stableSig(topics, geo);
-  let prevSig = {sig: '', at: 0};
+  let prevSig = {sig: '', at: 0, changeAt: 0};
   try {
     prevSig = JSON.parse(fs.readFileSync(path.join(DATA, '.sig.json'), 'utf8'));
   } catch (e) {}
-  if (fs.existsSync(path.join(DATA, 'state.json')) && sig===prevSig.sig && now-(prevSig.at||0) < 12*3600e3) {
+  const quiet = sig===prevSig.sig;
+  const lastChangeMs = quiet ? (prevSig.changeAt||prevSig.at||now) : now;
+  if (fs.existsSync(path.join(DATA, 'state.json')) && quiet && now-(prevSig.at||0) < 30*60e3) {
     log('no meaningful change vs last committed snapshot - data files untouched (no commit, no Pages build)');
-    return {changed: false, changedTopics: 0, newEvents: 0};
+    return {changed: false, changedTopics: 0, newEvents: 0, lastChangeMs};
   }
   const snapshot = {
     version: VERSION,
@@ -1232,6 +1379,7 @@ function writeOutputs(durationMs, stats) {
     durationMs,
     stateCycle: state.cycle,
     lastGoodAt: state.lastGoodAt || now,
+    lastChangeMs, // when the last MEANINGFUL change was committed (vs this heartbeat)
     topics,
     ext: state.ext, ext2: state.ext2, off: state.off, fw: state.fw,
     pwr: state.pwr, mega: state.mega, olog: state.olog,
@@ -1241,6 +1389,8 @@ function writeOutputs(durationMs, stats) {
     ripe: state.ripe||null,
     ps: state.ps||null,
     smoke: state.smoke||{},
+    fib: state.fib||null,
+    disc: state.disc||null,
     netTs: now,
     log: logBuf,
     stats,
@@ -1281,7 +1431,7 @@ function writeOutputs(durationMs, stats) {
     changed: changedTopics>0 || add.length>0,
     topics: topics.length, newEvents: add.length, sources: SRC,
   }, null, 2));
-  fs.writeFileSync(path.join(DATA, '.sig.json'), JSON.stringify({sig, at: now}));
+  fs.writeFileSync(path.join(DATA, '.sig.json'), JSON.stringify({sig, at: now, changeAt: lastChangeMs}));
   log('snapshot written: '+topics.length+' topics, '+changedTopics+' changed, '+add.length+' new event(s)');
   return {changed: true, changedTopics, newEvents: add.length};
 }
@@ -1337,23 +1487,66 @@ async function main() {
     laneRipe(),
     lanePingScope(),
     laneSmoke(),
+    laneFiber(),
+    laneSitemap(),
     laneMijnPortal().then((v)=>{
       portalVerdict = v;
     }),
   ]);
   const anyOk = (stats.feeds||0)>0 || Object.keys(SRC).some((k)=>SRC[k].ok>0);
   if (anyOk) state.lastGoodAt = Date.now();
-  await laneDeepScan(geoQ);
-  // v12.3/v12.4: aggregate the portal-health signal over the merged topic store.
-  // A probe DOWN verdict raises the outage level to 2 (corroboration -> start
-  // event); Akamai bot walls never do. Transitions are logged before the snapshot.
-  const moSig = L.mijnOdidoSignal(Object.values(state.topics));
-  if (portalVerdict==='down') moSig.outage.level = Math.max(moSig.outage.level, 2);
-  moApply(moSig);
-  // geocode the newest evidence (PDOK direct, budgeted) so region matching works client-side
-  await geocodeAll(geoQ);
+  // v12.5 crash-proof post phase: every step is guarded so a single failure can
+  // no longer abort the run before the snapshot is committed (the root cause of
+  // multi-hour staleness when a lane or a write threw mid-run).
+  try {
+    await laneDeepScan(geoQ);
+  } catch (e) {
+    log('deep scan lane aborted ('+(e&&e.message||e)+') - partial data is kept');
+  }
+  try {
+    // v12.3/v12.4: aggregate the portal-health signal over the merged topic store.
+    // A probe DOWN verdict raises the outage level to 2 (corroboration -> start
+    // event); Akamai bot walls never do. Transitions are logged before the snapshot.
+    const moSig = L.mijnOdidoSignal(Object.values(state.topics));
+    if (portalVerdict==='down') moSig.outage.level = Math.max(moSig.outage.level, 2);
+    moApply(moSig);
+  } catch (e) {
+    log('portal-health aggregate skipped ('+(e&&e.message||e)+')');
+  }
+  try {
+    // geocode the newest evidence (PDOK direct, budgeted) so region matching works client-side
+    await geocodeAll(geoQ);
+  } catch (e) {
+    log('geocode pass skipped ('+(e&&e.message||e)+')');
+  }
   stats.durationMs = Date.now()-t0;
-  const out = writeOutputs(stats.durationMs, stats);
+  let out;
+  try {
+    out = writeOutputs(stats.durationMs, stats);
+  } catch (e) {
+    console.error('snapshot write failed:', e&&e.message||e);
+    // emergency minimal snapshot: the workflow must always have something fresh
+    // to commit, otherwise the dashboard keeps showing an old "updated" time.
+    try {
+      const tNow = Date.now();
+      fs.mkdirSync(DATA, {recursive: true});
+      fs.writeFileSync(path.join(DATA, 'state.json'), JSON.stringify({
+        version: VERSION, generatedAt: new Date(tNow).toISOString(), generatedMs: tNow,
+        runId: process.env.GITHUB_RUN_ID||('local-'+tNow), durationMs: stats.durationMs,
+        stateCycle: state.cycle, lastGoodAt: state.lastGoodAt||tNow, lastChangeMs: tNow,
+        topics: Object.values(state.topics).sort((a, b)=>(b.lastAct||0)-(a.lastAct||0)).slice(0, 600)
+          .map((t, i)=>stripItem(t, i<150)),
+        ext: state.ext, ext2: state.ext2, off: state.off, fw: state.fw, pwr: state.pwr,
+        mega: state.mega, olog: state.olog, mo: state.mo||{login: 0, outage: 0},
+        moProbe: state.moProbe||null, geo: {}, ripe: state.ripe||null, ps: state.ps||null,
+        smoke: state.smoke||{}, fib: state.fib||null, disc: state.disc||null, netTs: tNow, log: logBuf, stats}));
+      out = {changed: true, changedTopics: 0, newEvents: 0};
+      console.log('emergency minimal snapshot written after full-write failure');
+    } catch (e2) {
+      console.error('emergency snapshot also failed:', e2&&e2.message||e2);
+      out = {changed: false, changedTopics: 0, newEvents: 0};
+    }
+  }
   logBuf.forEach((l)=>console.log(l));
   console.log(out.changed
     ? 'data CHANGED -> workflow will commit ('+out.changedTopics+' changed topic(s), '+out.newEvents+' new event(s))'
@@ -1361,5 +1554,8 @@ async function main() {
   console.log('done in '+(stats.durationMs/1000).toFixed(1)+'s');
 }
 main().catch((e)=>{
-  console.error('FATAL', e); process.exit(1);
+  // last-resort guard: never exit non-zero for post-lane issues - a failed run
+  // skips the commit and the dashboard goes stale for hours.
+  console.error('FATAL', e);
+  process.exit(1);
 });

@@ -1,4 +1,4 @@
-/* lexicon.mjs - shared classification & extraction core for the GitHub Actions fetcher.
+/* lexicon.mjs - shared classification & extraction core for the GitHub Actions fetcher (v12.6).
    GENERATED from the monitor HTML (v12.2) so the server-side classifier and the
    browser-side classifier are byte-for-byte the same rules (single source of truth):
    run scripts/build in the sandbox to regenerate after editing the HTML.
@@ -128,7 +128,12 @@ const SYMPTOMS = [
   {k: 'fwa', short: 'FWA / 5G home', l: 'FWA / Internet via 5G', re: [
     /\bfwa\b/i, /\bfixed\s+wireless/i, /\b5g\s+thuis\b/i, /\b5g\s+(box|internet)\b/i,
     /\binternet\s+via\s+(het\s+)?(5g|mobiel(e)?\s+netwerk)\b/i, /\bmobiel(e)?\s+internet\s+thuis\b/i,
-    /\binternet\s+(via|over)\s+5g\b/i, /\bdraadloos\s+internet\b/i, /\bthuisinternet\s+5g\b/i]},
+    /\binternet\s+(via|over)\s+5g\b/i, /\bdraadloos\s+internet\b/i, /\bthuisinternet\s+5g\b/i,
+    /* v12.5 FWA vocabulary widened - "Thuisinternet", the old "T-Mobile Thuis"
+       product and antenna wording fell outside the old bucket */
+    /\bthuisinternet\b/i, /\bthuis\s+internet\b/i, /\binternet\s+thuis\b/i,
+    /\b(t-mobile|tmobile)\s+thuis\b/i, /\b(externe?n?|buiten)\s+antennes?\b/i,
+    /\binternet\s+in\s+(een\s+)?huis\b/i, /\b4g\s+thuis\b/i, /\b(5g|4g)\s+antenne\b/i]},
   {k: 'mobile', short: 'Mobile', l: 'Mobile network / data', re: [
     /\b4g\b/i, /\b5g\b/i, /\bbereik\b/i, /\bmobiel\s+netwerk\b/i, /\bzoek(en|t)?\s+signaal/i,
     /\bsms\b/i, /\bgesprekken?\s+(worden|valt)\b/i, /\bgeen\s+verbinding\s+mobiel\b/i,
@@ -150,6 +155,12 @@ const TRANSPORT_RE = [
   {n: 'ODF', re: /\bodf\b/i, tip: 'Optical Distribution Frame - physical fiber handover in KPN\'s wholesale layer'},
   {n: 'Reggefiber', re: /\breggefiber\b/i, tip: 'open-fiber operator (merged into KPN Group); legacy areas still named Reggefiber'},
   {n: 'KPN net', re: /\bkpn\s+(wholesale|wba|odf|netwerk|net)\b/i, tip: 'KPN network/wholesale layer named as the fault location'},
+  /* v12.5 FTTH layer entries - plain "glasvezel/fiber" topics had no transport
+     grouping at all, so the Fiber & FWA view had nothing to list */
+  {n: 'Fiber (FTTH)', re: /\b(glasvezel|glas-?vezel|ftth|fiber|vezelkabel|glaskabel)\b/i,
+    tip: 'FTTH layer - fiber-to-the-home; Odido rides open networks (KPN WBA, Reggefiber, ODF) - upstream faults need no modem reset'},
+  {n: 'GPON/ONT', re: /\b(gpon|ont|ftu|xs4all)\b/i,
+    tip: 'GPON/ONT/FTU - fiber terminal equipment layer (the box where the glass terminates)'},
 ];
 function detectTransport(hay) {
   return TRANSPORT_RE.filter((x)=>x.re.test(String(hay||'')));
@@ -553,7 +564,7 @@ const isStaffWord = (s) => /moderator|webcare|odido|t-?mobile|admin|staff|commun
 /* OWASP: every URL that came from a scraped page is rendered only when it
    points at an allowlisted https host - blocks javascript:/data: injections
    that could ride along through a compromised proxy response. */
-const SAFE_URL_RE = /^https:\/\/(community\.odido\.nl|www\.odido\.nl|odido\.nl|allestoringen\.nl|www\.allestoringen\.nl|downdetector\.nl|www\.downdetector\.nl|smokeping-nl1\.servperso\.net|smokeping-de1\.servperso\.net|smokeping\.hostio\.solutions|stat\.ripe\.net|web\.stedin\.net|www\.stedin\.net|stedin\.net|www\.liander\.nl|liander\.nl|www\.enexis\.nl|enexis\.nl|coteqnetbeheer\.nl|www\.rendonetwerken\.nl|rendonetwerken\.nl|westlandinfra\.nl|kpn\.com|www\.kpn\.com|glaspoort\.nl|www\.glaspoort\.nl|gasenstroomstoringen\.nl|www\.gasenstroomstoringen\.nl|eneco\.nl|www\.eneco\.nl|essent\.nl|www\.essent\.nl|vattenfall\.nl|www\.vattenfall\.nl|greenchoice\.nl|www\.greenchoice\.nl)\//;
+const SAFE_URL_RE = /^https:\/\/(community\.odido\.nl|www\.odido\.nl|odido\.nl|allestoringen\.nl|www\.allestoringen\.nl|downdetector\.nl|www\.downdetector\.nl|smokeping-nl1\.servperso\.net|smokeping-de1\.servperso\.net|smokeping\.hostio\.solutions|stat\.ripe\.net|web\.stedin\.net|www\.stedin\.net|stedin\.net|www\.liander\.nl|liander\.nl|www\.enexis\.nl|enexis\.nl|coteqnetbeheer\.nl|www\.rendonetwerken\.nl|rendonetwerken\.nl|westlandinfra\.nl|kpn\.com|www\.kpn\.com|glaspoort\.nl|www\.glaspoort\.nl|gasenstroomstoringen\.nl|www\.gasenstroomstoringen\.nl|eneco\.nl|www\.eneco\.nl|essent\.nl|www\.essent\.nl|vattenfall\.nl|www\.vattenfall\.nl|greenchoice\.nl|www\.greenchoice\.nl|freedom\.nl|www\.freedom\.nl|on-nl\.com|www\.on-nl\.com|online\.nl|www\.online\.nl)\//;
 function safeUrl(u) {
   u = String(u||''); return SAFE_URL_RE.test(u) ? u : '#';
 }
@@ -820,6 +831,51 @@ function parseMegaStatus(res) {
 }
 
 
+/* v12.6: Freedom Internet publishes an RSS feed of its network outages and
+   maintenance (freedom.nl/storingen/rss/feed.xml). Freedom rides on the SAME
+   wholesale fiber layer Odido uses - KPN Netwerk NL (WBA / ODF handover) and
+   Reggefiber (ON-NL) - plus Delta Fiber for its own footprint. When KPN or
+   Reggefiber has a fault, Freedom posts it here with an official begin/end
+   time BEFORE community topics spike, so this feed is the earliest
+   machine-readable signal for the FTTH upstream layer. Each item is tagged
+   with the network layer it mentions so the dashboard can group
+   KPN/Reggefiber-layer events separately from Freedom-only ones. */
+function stripHtmlish(s) {
+  return String(s||'').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/gi, ' ').replace(/&amp;/gi, '&')
+      .replace(/&lt;/gi, '<').replace(/&gt;/gi, '>').replace(/&quot;/gi, '"')
+      .replace(/&#39;|&apos;/gi, '\'').replace(/&#38;/gi, '&').replace(/\s+/g, ' ').trim();
+}
+function parseFreedomRss(txt) {
+  const cdata = (s)=>String(s||'').replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').trim();
+  const pick = (seg, tag)=>{
+    const mm = seg.match(new RegExp('<'+tag+'[^>]*>([\\s\\S]*?)<\\/'+tag+'>', 'i'));
+    return mm ? cdata(mm[1]) : '';
+  };
+  const items = [];
+  for (const m of String(txt||'').matchAll(/<item>([\s\S]*?)<\/item>/gi)) {
+    if (items.length >= 30) break;
+    const seg = m[1];
+    const title = stripHtmlish(pick(seg, 'title'));
+    if (!title) continue;
+    const link = stripHtmlish(pick(seg, 'link'));
+    const cat = stripHtmlish(pick(seg, 'category'));
+    const desc = clamp(stripHtmlish(pick(seg, 'description')), 400);
+    const pub = stripHtmlish(pick(seg, 'pubDate'));
+    const guid = stripHtmlish(pick(seg, 'guid')) || link;
+    const when = pub && !isNaN(Date.parse(pub)) ? Date.parse(pub) : 0;
+    const hay = title+' '+desc+' '+cat;
+    // no \b after kpn: Freedom writes "KPNNetworkNL" as one word (verified in feed)
+    const layer = /kpn|wba|odf/i.test(hay) ? 'kpn' :
+      /reggefiber|on-nl|onnl/i.test(hay) ? 'reggefiber' :
+      /\bdelta\b/i.test(hay) ? 'delta' : 'freedom';
+    items.push({id: String(guid||link||title).slice(0, 120),
+      title: clamp(title, 160), url: safeUrl(link), cat: clamp(cat||'storing', 24),
+      txt: desc, when, layer,
+      kind: /onderhoud|maintenance/i.test(cat+' '+title) ? 'maintenance' : 'outage'});
+  }
+  return items;
+}
+
 /* ---- Node-side shims (not in the browser file) ---- */
 export function htmlToText(html) {
   return String(html||'')
@@ -844,5 +900,6 @@ export {
   normZip, titleCaseNL, ZIP_PLAIN_RE, gridRecord,
   lianderPlaces, lianderOutages, stedinPlaces, stedinOutages, enexisPlaces, enexisOutages, parseGridGeneric,
   findDeepKey, extSection, parseExternal,
+  parseFreedomRss,
   parseOfficialUpdates, modelForVersion,
 };

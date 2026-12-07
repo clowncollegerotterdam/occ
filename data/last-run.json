@@ -1,11 +1,11 @@
 {
-  "when": "2026-12-07T13:37:06.298Z",
-  "durationMs": 85121,
-  "version": "12.4",
+  "when": "2026-12-07T15:56:16.352Z",
+  "durationMs": 139951,
+  "version": "12.6",
   "ok": true,
   "changed": true,
-  "topics": 54,
-  "newEvents": 3,
+  "topics": 103,
+  "newEvents": 2,
   "sources": {
     "megathreads": {
       "ok": 2,
@@ -22,18 +22,23 @@
       "fail": 0,
       "lastErr": ""
     },
+    "supplier": {
+      "ok": 0,
+      "fail": 28,
+      "lastErr": "HTTP 403"
+    },
+    "firmware": {
+      "ok": 6,
+      "fail": 0,
+      "lastErr": ""
+    },
     "mijn-portal": {
       "ok": 0,
       "fail": 1,
       "lastErr": "fetch failed"
     },
-    "supplier": {
-      "ok": 2,
-      "fail": 18,
-      "lastErr": "HTTP 403"
-    },
-    "firmware": {
-      "ok": 6,
+    "sitemap": {
+      "ok": 1,
       "fail": 0,
       "lastErr": ""
     },
@@ -43,17 +48,22 @@
       "lastErr": ""
     },
     "power-grid": {
-      "ok": 5,
-      "fail": 4,
+      "ok": 11,
+      "fail": 9,
       "lastErr": ""
     },
-    "official-updates": {
+    "fiber-rss": {
       "ok": 1,
       "fail": 0,
       "lastErr": ""
     },
     "smokeping": {
-      "ok": 2,
+      "ok": 4,
+      "fail": 0,
+      "lastErr": ""
+    },
+    "official-updates": {
+      "ok": 1,
       "fail": 0,
       "lastErr": ""
     }

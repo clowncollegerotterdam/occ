@@ -644,7 +644,7 @@ function safeParse(txt) {
 /* OWASP: every URL that came from a scraped page is rendered only when it
    points at an allowlisted https host - blocks javascript:/data: injections
    that could ride along through a compromised proxy response. */
-const SAFE_URL_RE = /^https:\/\/(community\.odido\.nl|www\.odido\.nl|odido\.nl|allestoringen\.nl|www\.allestoringen\.nl|downdetector\.nl|www\.downdetector\.nl|smokeping-nl1\.servperso\.net|smokeping-de1\.servperso\.net|smokeping\.hostio\.solutions|stat\.ripe\.net|web\.stedin\.net|www\.stedin\.net|stedin\.net|www\.liander\.nl|liander\.nl|www\.enexis\.nl|enexis\.nl|coteqnetbeheer\.nl|www\.rendonetwerken\.nl|rendonetwerken\.nl|westlandinfra\.nl|kpn\.com|www\.kpn\.com|glaspoort\.nl|www\.glaspoort\.nl|gasenstroomstoringen\.nl|www\.gasenstroomstoringen\.nl|eneco\.nl|www\.eneco\.nl|essent\.nl|www\.essent\.nl|vattenfall\.nl|www\.vattenfall\.nl|greenchoice\.nl|www\.greenchoice\.nl)\//;
+const SAFE_URL_RE = /^https:\/\/(community\.odido\.nl|www\.odido\.nl|odido\.nl|allestoringen\.nl|www\.allestoringen\.nl|downdetector\.nl|www\.downdetector\.nl|smokeping-nl1\.servperso\.net|smokeping-de1\.servperso\.net|smokeping\.hostio\.solutions|stat\.ripe\.net|web\.stedin\.net|www\.stedin\.net|stedin\.net|www\.liander\.nl|liander\.nl|www\.enexis\.nl|enexis\.nl|coteqnetbeheer\.nl|www\.rendonetwerken\.nl|rendonetwerken\.nl|westlandinfra\.nl|kpn\.com|www\.kpn\.com|glaspoort\.nl|www\.glaspoort\.nl|gasenstroomstoringen\.nl|www\.gasenstroomstoringen\.nl|eneco\.nl|www\.eneco\.nl|essent\.nl|www\.essent\.nl|vattenfall\.nl|www\.vattenfall\.nl|greenchoice\.nl|www\.greenchoice\.nl|freedom\.nl|www\.freedom\.nl|on-nl\.com|www\.on-nl\.com|online\.nl|www\.online\.nl)\//;
 function safeUrl(u) {
   u = String(u||''); return SAFE_URL_RE.test(u) ? u : '#';
 }
@@ -982,6 +982,12 @@ const EXT_SOURCES = [
 const EXT2_SOURCES = [
   {id: 'kpn-wba', name: 'KPN network (WBA / ODF / Reggefiber layer)', url: 'https://allestoringen.nl/storing/kpn/',
     note: 'wholesale layer Odido rides on - spikes here explain many simultaneous no-internet topics'},
+  {id: 'kpn-fiber', name: 'KPN fiber layer (Reggefiber)', url: 'https://allestoringen.nl/storing/reggefiber/',
+    note: 'fiber-layer tracker - FTTH faults upstream of Odido (Reggefiber merged into KPN Group)'},
+  {id: 'onnl', name: 'ON-NL (ex-Reggefiber) netwerk', url: 'https://www.on-nl.com/',
+    note: 'open fiber network operator (Reggefiber heritage) - status page, best-effort (site is fragile)'},
+  {id: 'online-nl', name: 'Online.nl (KPN network) meldingen', url: 'https://www.online.nl/klantenservice/meldingen-en-storingen',
+    note: 'outage notices from a KPN-network ISP - corroborates KPN-layer events'},
   {id: 'eneco', name: 'Eneco (supplier)', url: 'https://allestoringen.nl/storing/eneco/',
     note: 'supplier app/service outages; power outages go to the netbeheerder'},
   {id: 'essent', name: 'Essent (supplier)', url: 'https://allestoringen.nl/storing/essent/',
@@ -1023,7 +1029,13 @@ const SUPPLIER_HELP = [
               /storingen-en-onderhoud/<slug>); detail tables use data-test="title|value-
               <year>-<id>-<field>" cells (type / status / end time / getroffen postcodes).
    - Coteq, Rendo: hard bot protection for proxy IPs -> best-effort page parse with
-              challenge detection, else link-out. Westland Infra: link-out only. */
+              challenge detection, else link-out. v12.6: Westland Infra joined as a
+              live generic source (page is informational; state + zip evidence only).
+   - Enduris + De Netwerk Groep (ex-Delta) merged into Stedin Group: enduris.nl
+              301-redirects to Stedin, and the Stedin API lists their places
+              (verified: 's-Heer Abtskerke / Zeeland in the live payload), so one
+              API covers the whole group. Westland Infra (Gemeente Westland) is the
+              one remaining regional netbeheerder and is polled as mode 'generic'. */
 const GRID_SOURCES = [
   {id: 'liander', short: 'Liander', name: 'Liander (Alliander)', mode: 'liander', json: true,
     url: 'https://www.liander.nl/storingen-en-onderhoud',
@@ -1034,7 +1046,7 @@ const GRID_SOURCES = [
     url: 'https://web.stedin.net/storingen',
     api: 'https://web.stedin.net/api/sitecore/storingen/places?active=true',
     placeApi: (n)=>'https://web.stedin.net/api/sitecore/storingen/places?place='+encodeURIComponent(n)+'&active=true',
-    cover: 'Zuid-Holland · Zeeland · Utrecht city · west Noord-Brabant'},
+    cover: 'Zuid-Holland · Zeeland (Enduris merged 2023; enduris.nl 301s to Stedin) · Utrecht · west Noord-Brabant'},
   {id: 'enexis', short: 'Enexis', name: 'Enexis Netbeheer', mode: 'enexis', json: false,
     url: 'https://www.enexis.nl/storingen-en-onderhoud',
     api: 'https://www.enexis.nl/storingen-en-onderhoud',
@@ -1048,6 +1060,10 @@ const GRID_SOURCES = [
     url: 'https://www.rendonetwerken.nl/storingsoverzicht',
     api: 'https://www.rendonetwerken.nl/storingsoverzicht',
     cover: 'Noord-Veluwe (Nunspeet, Elburg, Oldebroek, \'t Harde)'},
+  {id: 'westland', short: 'Westland Infra', name: 'Westland Infra Netbeheer', mode: 'generic', json: false,
+    url: 'https://westlandinfra.nl/storingen/',
+    api: 'https://westlandinfra.nl/storingen/',
+    cover: 'Gemeente Westland (Naaldwijk, \'s-Gravenzande, De Lier, Monster, Poeldijk) - regional netbeheerder (ex-Delta service area)'},
 ];
 const GRID_PLACE_TTL = 30*60e3; // a place's detailed outage list is refetched after 30 min
 const POWER_MAX_AGE = 12*3600e3; // power events older than 12 h stop matching topics
@@ -1060,10 +1076,17 @@ const POWER_MAX_AGE = 12*3600e3; // power events older than 12 h stop matching t
      captures the probe source name ("Last 3 Hours from lookinglass1-nl") and
      target liveness. */
 const SMOKE_HOSTS = [
-  {id: 'nl1', name: 'Looking glass NL1 (servperso)', host: 'smokeping-nl1.servperso.net',
+  {id: 'nl1', name: 'Looking glass NL1 (servperso)', host: 'smokeping-nl1.servperso.net', tgt: 'ODIDONL',
     page: 'https://smokeping-nl1.servperso.net/smokeping/smokeping.fcgi?target=NLISP.ODIDONL'},
-  {id: 'de1', name: 'Looking glass DE1 (servperso)', host: 'smokeping-de1.servperso.net',
+  {id: 'de1', name: 'Looking glass DE1 (servperso)', host: 'smokeping-de1.servperso.net', tgt: 'ODIDONL',
     page: 'https://smokeping-de1.servperso.net/smokeping/smokeping.fcgi?target=NLISP.ODIDONL'},
+  /* v12.6 comparison targets on the same looking glass: when Odido AND KPN (or
+     Ziggo) degrade together from NL1 the fault sits upstream/shared; degradation
+     on the Odido target only points at Odido itself. Same mechanics, own target. */
+  {id: 'kpnnl', name: 'Looking glass NL1 - KPN layer (comparison)', host: 'smokeping-nl1.servperso.net', tgt: 'KPNNL', cmp: true,
+    page: 'https://smokeping-nl1.servperso.net/smokeping/smokeping.fcgi?target=NLISP.KPNNL'},
+  {id: 'ziggonl', name: 'Looking glass NL1 - Ziggo (comparison)', host: 'smokeping-nl1.servperso.net', tgt: 'ZIGGONL', cmp: true,
+    page: 'https://smokeping-nl1.servperso.net/smokeping/smokeping.fcgi?target=NLISP.ZIGGONL'},
 ];
 const SMOKE_RANGES = [{k: '10800', label: '3 h'}, {k: '108000', label: '30 h'}, {k: '864000', label: '10 d'}];
 /* PingScope (smokeping.hostio.solutions, HostIO Solutions) - LIVE probe matrix for
@@ -1213,7 +1236,12 @@ const SYMPTOMS = [
   {k: 'fwa', short: 'FWA / 5G home', l: 'FWA / Internet via 5G', re: [
     /\bfwa\b/i, /\bfixed\s+wireless/i, /\b5g\s+thuis\b/i, /\b5g\s+(box|internet)\b/i,
     /\binternet\s+via\s+(het\s+)?(5g|mobiel(e)?\s+netwerk)\b/i, /\bmobiel(e)?\s+internet\s+thuis\b/i,
-    /\binternet\s+(via|over)\s+5g\b/i, /\bdraadloos\s+internet\b/i, /\bthuisinternet\s+5g\b/i]},
+    /\binternet\s+(via|over)\s+5g\b/i, /\bdraadloos\s+internet\b/i, /\bthuisinternet\s+5g\b/i,
+    /* v12.5 FWA vocabulary widened - "Thuisinternet", the old "T-Mobile Thuis"
+       product and antenna wording fell outside the old bucket */
+    /\bthuisinternet\b/i, /\bthuis\s+internet\b/i, /\binternet\s+thuis\b/i,
+    /\b(t-mobile|tmobile)\s+thuis\b/i, /\b(externe?n?|buiten)\s+antennes?\b/i,
+    /\binternet\s+in\s+(een\s+)?huis\b/i, /\b4g\s+thuis\b/i, /\b(5g|4g)\s+antenne\b/i]},
   {k: 'mobile', short: 'Mobile', l: 'Mobile network / data', re: [
     /\b4g\b/i, /\b5g\b/i, /\bbereik\b/i, /\bmobiel\s+netwerk\b/i, /\bzoek(en|t)?\s+signaal/i,
     /\bsms\b/i, /\bgesprekken?\s+(worden|valt)\b/i, /\bgeen\s+verbinding\s+mobiel\b/i,
@@ -1235,6 +1263,12 @@ const TRANSPORT_RE = [
   {n: 'ODF', re: /\bodf\b/i, tip: 'Optical Distribution Frame - physical fiber handover in KPN\'s wholesale layer'},
   {n: 'Reggefiber', re: /\breggefiber\b/i, tip: 'open-fiber operator (merged into KPN Group); legacy areas still named Reggefiber'},
   {n: 'KPN net', re: /\bkpn\s+(wholesale|wba|odf|netwerk|net)\b/i, tip: 'KPN network/wholesale layer named as the fault location'},
+  /* v12.5 FTTH layer entries - plain "glasvezel/fiber" topics had no transport
+     grouping at all, so the Fiber & FWA view had nothing to list */
+  {n: 'Fiber (FTTH)', re: /\b(glasvezel|glas-?vezel|ftth|fiber|vezelkabel|glaskabel)\b/i,
+    tip: 'FTTH layer - fiber-to-the-home; Odido rides open networks (KPN WBA, Reggefiber, ODF) - upstream faults need no modem reset'},
+  {n: 'GPON/ONT', re: /\b(gpon|ont|ftu|xs4all)\b/i,
+    tip: 'GPON/ONT/FTU - fiber terminal equipment layer (the box where the glass terminates)'},
 ];
 function detectTransport(hay) {
   return TRANSPORT_RE.filter((x)=>x.re.test(String(hay||'')));
@@ -2561,7 +2595,7 @@ function powerMatchesFor(t) {
 
 /* ---------------- netwatch store (smokeping looking glasses, RIPEstat, edge probe) ---------------- */
 const K_NET = 'ocm_net_v1';
-const NET = loadJson(K_NET, {smoke: {}, ripe: null, probe: null, ps: null, ts: 0});
+const NET = loadJson(K_NET, {smoke: {}, ripe: null, probe: null, ps: null, fib: null, disc: null, ts: 0});
 function saveNet() {
   saveJson(K_NET, NET);
 }
@@ -3153,6 +3187,7 @@ function rebuildScanQueue() {
     if (t.mega) return false; // covered by the dedicated newest-first megathread lane
     // (also memoized) - scanning them here would double-fetch
     if ((t.scanFails||0)>=3 && t.scanParkedReplies===t.replies) return false; // parked until new replies
+    if (t.stub && !t.deepAt) return true; // v12.6 sitemap-discovered stubs: scan once to grow the card
     if (t.solved && !t.solution) return true; // capture accepted answer
     if (!t.deepAt) {
       return !!(t.outage&&t.outage.yes) || t.mega ||
@@ -3168,6 +3203,7 @@ function scanPriority(t) {
   let s = 0;
   if (t.solved && !t.solution) s += 400;
   if (t.outage&&t.outage.strong) s += 300; else if (t.outage&&t.outage.yes) s += 200;
+  if (t.stub) s += 80; // v12.6: discovery stubs are fresh URLs - cheap completeness win
   // reply growth since the last scan = unseen activity, the earlier the better
   if (t.scanReplies!=null && t.replies>t.scanReplies) s += Math.min(120, (t.replies-t.scanReplies)*20);
   s += Math.max(0, 150 - (Date.now()-(t.lastAct||0))/60000);
@@ -3364,12 +3400,13 @@ async function refreshAll(force) {
     const snap = await loadHostedData().catch(()=>null);
     fetching = false; btn.disabled = false; btn.textContent = 'Refresh now';
     if (snap) {
+      hostedRetries = 0; // v12.6: any successful hydrate resets the retry ladder
+      if (hostedRetryTimer) { clearTimeout(hostedRetryTimer); hostedRetryTimer = null; }
       try {
         hydrateFromSnapshot(snap);
         const gen = snap.generatedMs || Date.parse(snap.generatedAt||'') || 0;
         const age = Date.now()-gen;
-        setStatus(age < 30*60e3 ? 'live' : 'stale',
-            'GitHub Actions data · updated '+(gen?relTime(gen):'just now')+' · next sync ~5 min');
+        setStatus(age < 30*60e3 ? 'live' : 'stale', hostedStatusTxt(gen||Date.now()));
         logLine('hosted data refreshed: '+(snap.topics||[]).length+' topics from data/state.json');
         banner(null);
       } catch (e) {
@@ -3380,7 +3417,9 @@ async function refreshAll(force) {
       return;
     }
     if (!force) {
-      logLine('hosted refresh failed once ('+(HOSTED.err||'snapshot unreachable')+') - keeping current snapshot'); return;
+      logLine('hosted refresh failed ('+(HOSTED.err||'snapshot unreachable')+') - keeping current snapshot, retry scheduled');
+      scheduleHostedRetry(); // v12.6: self-heal within minutes instead of a full 5-min tick
+      return;
     }
     logLine('no hosted snapshot reachable ('+(HOSTED.err||'unknown')+') - falling back to the proxy engine');
     if (location.protocol==='http:'||location.protocol==='https:') banner('amber', hostedMissMsg());
@@ -3678,9 +3717,13 @@ async function smokePageCheck(sp) {
 function psBucket(t, groupName) {
   const g = String(groupName||'').trim();
   const n = String(t.name||'');
-  // Odido-only scope: name or owning group must be Odido (KPN/Vodafone FWA
-  // comparison targets live on the same instance and stay one dashboard click away)
-  if (!/^odido/i.test(n) && !/odido/i.test(g)) return null;
+  // v12.6: Odido targets (core/ftth/fwa) PLUS the comparison groups on the same
+  // instance (KPN, KPN FWA, VodafoneZiggo, Freedom) - the cmp bucket answers
+  // "is it only Odido or is the whole NL ecosystem affected?".
+  const isOd = /^odido/i.test(n) || /odido/i.test(g);
+  const isCmp = /^(kpn|kpn fwa|vodafoneziggo|freedom)$/i.test(g);
+  if (!isOd && !isCmp) return null;
+  if (!isOd) return 'cmp';
   if (/fwa/i.test(g)) return 'fwa'; // group "Odido FWA"
   if (/^odido$/i.test(g)) return 'ftth'; // group "Odido" (regional FttH)
   return 'core'; // Netherlands ISP: Odido, Odido Gateway, Odido VOIP, Odido speedtest
@@ -3824,16 +3867,19 @@ function netWatchHtml() {
   const rg = SMOKE_RANGES[ri];
   const ts = NET.ts || now;
   let h = '<div class="panel"><h3>Netwatch - Odido network state from independent monitors</h3>' +
-    '<div class="hint">Community looking-glass SmokePing probes measure latency and loss TO Odido from two vantage points (servperso.net, target NLISP.ODIDONL); the graphs load directly from their server - no proxy, no rate limit. The BGP rows come from RIPEstat (direct CORS fetch): how much of Odido&#39;s network is announced and globally visible right now. Use these to confirm or exclude a network-level problem, independent of community reports.</div></div>';
+    '<div class="hint">Community looking-glass SmokePing probes measure latency and loss TO Odido from two vantage points (servperso.net, target NLISP.ODIDONL). v12.6 adds the <b>KPN</b> and <b>Ziggo</b> targets from the same looking glass as a comparison: Odido AND KPN/Ziggo degrading together = shared/upstream fault; only-Odido degradation = Odido-specific. The graphs load directly from their server - no proxy, no rate limit. The BGP rows come from RIPEstat (direct CORS fetch): how much of Odido&#39;s network is announced and globally visible right now. Use these to confirm or exclude a network-level problem, independent of community reports.</div></div>';
   h += '<div class="netgrid">';
   for (const sp of SMOKE_HOSTS) {
     const st = (NET.smoke||{})[sp.id];
+    const tgt = sp.tgt||'ODIDONL';
     const probeTxt = st && st.probe ? 'probe: '+st.probe : 'probe name unknown yet (page check pending)';
     const checkTxt = st && st.when ? 'page checked '+relTime(st.when) : 'page not checked yet';
     const warn = st && st.when && !st.ok ? ' · page check failed ('+esc(st.err||'error')+'), graphs may still load' : '';
-    h += '<div class="netcard"><h4>'+ic('activity', 'ic sm')+esc(sp.name)+'</h4>' +
+    const cmpTag = sp.cmp ? '<span class="badge b-ext">comparison</span>' : '';
+    const tgtLabel = tgt==='ODIDONL' ? 'Odido' : tgt==='KPNNL' ? 'KPN' : 'Ziggo';
+    h += '<div class="netcard"><h4>'+ic('activity', 'ic sm')+esc(sp.name)+' '+cmpTag+'</h4>' +
       '<div class="probestat">'+esc(probeTxt)+' · '+esc(checkTxt)+warn+'</div>' +
-      '<img class="spimg" loading="lazy" alt="SmokePing latency and loss graph to Odido from '+esc(sp.name)+' over the last '+esc(rg.label)+'" src="https://'+sp.host+'/smokeping/images/NLISP/ODIDONL_last_'+rg.k+'.png?probe='+ts+'">' +
+      '<img class="spimg" loading="lazy" alt="SmokePing latency and loss graph to '+esc(tgtLabel)+' from '+esc(sp.name)+' over the last '+esc(rg.label)+'" src="https://'+sp.host+'/smokeping/images/NLISP/'+tgt+'_last_'+rg.k+'.png?probe='+ts+'">' +
       '<div class="rbtns">'+SMOKE_RANGES.map((r, i)=>'<button class="rangebtn'+(i===ri?' on':'')+'" data-range="'+i+'" aria-pressed="'+(i===ri)+'">'+r.label+'</button>').join('') +
       '<a class="btn-text" href="'+esc(safeUrl(sp.page))+'" target="_blank" rel="noopener noreferrer">open source &rarr;</a></div></div>';
   }
@@ -3866,10 +3912,21 @@ function netWatchHtml() {
   } else {
     const buckets = [{k: 'core', l: 'Core targets (line, gateway, VoIP, speedtest)'},
       {k: 'ftth', l: 'FttH regions (fiber) - probe loss feeds the Regions view'},
-      {k: 'fwa', l: 'FWA 5G regions (fixed wireless) - probe loss feeds the Regions view'}];
+      {k: 'fwa', l: 'FWA 5G regions (fixed wireless) - probe loss feeds the Regions view'},
+      {k: 'cmp', l: 'Other providers on the same matrix - nationwide comparison (KPN, KPN FWA, VodafoneZiggo, Freedom)'}];
+    // v12.6: the comparison group is large (KPN alone runs ~30 targets) - show
+    // the degraded ones first and cap the healthy tail so the panel stays scannable.
+    const cmpDegOf = (t)=>t.unresolved||(t.loss!=null&&t.loss>=1)||(t.loss1h!=null&&t.loss1h>=0.5) ? 0 : 1;
     for (const b of buckets) {
-      const rows = ps.tree.filter((t)=>t.bucket===b.k).sort((a, x)=>a.name<x.name?-1:1);
-      h += '<div class="fwsec" style="margin:12px 0 4px"><h4 style="margin:0;font-size:13px;font-weight:600">'+ic(b.k==='fwa'?'tower':'activity', 'ic sm')+' '+esc(b.l)+' ('+rows.length+')</h4></div>';
+      let rows = ps.tree.filter((t)=>t.bucket===b.k);
+      let hidden = 0;
+      if (b.k==='cmp') {
+        rows = rows.slice().sort((a, x)=>(cmpDegOf(a)-cmpDegOf(x)) || (a.name<x.name?-1:1));
+        if (rows.length > 12) { hidden = rows.length-12; rows = rows.slice(0, 12); }
+      } else {
+        rows = rows.slice().sort((a, x)=>a.name<x.name?-1:1);
+      }
+      h += '<div class="fwsec" style="margin:12px 0 4px"><h4 style="margin:0;font-size:13px;font-weight:600">'+ic(b.k==='fwa'?'tower':'activity', 'ic sm')+' '+esc(b.l)+' ('+rows.length+(hidden?'+':'')+')</h4></div>';
       for (const t of rows) {
         const degraded = t.unresolved || (t.loss!=null&&t.loss>=1) || (t.loss1h!=null&&t.loss1h>=0.5);
         const down = t.unresolved || (t.loss!=null&&t.loss>=80);
@@ -3877,14 +3934,16 @@ function netWatchHtml() {
         const txt = (t.ms!=null? t.ms+' ms median' : 'no data') +
           (t.loss!=null? ' · loss '+t.loss+'%' : '') +
           (t.loss1h!=null? ' · 1 h '+t.loss1h+'%' : '') +
+          (t.grp? ' · ['+t.grp+']' : '') +
           (t.city? ' · region: '+t.city.n : '') +
           (degraded? ' · DEGRADED' : '');
         h += '<div class="extrow"><span class="dot '+dot+'" aria-hidden="true"></span><span class="src">'+esc(t.name)+'</span><span class="st">'+esc(txt)+'</span></div>';
       }
+      if (hidden) h += '<div class="hint">+'+hidden+' more comparison target(s), all healthy - full list via the PingScope dashboard link below.</div>';
     }
     h += '<div class="hint">Checked '+relTime(ps.treeAt)+' · probe interval '+Math.round(ps.interval||60)+' s' +
       (ps.activeAlerts? ' · '+ps.activeAlerts+' active alert(s) instance-wide' : '') +
-      '. Each FWA/FttH probe is matched to a city (same city list as community topics); degraded probes appear as an independent "probe" confirmation in Region hotspots and the outage history logs probe alerts + recoveries for repeat tracking.</div>';
+      '. Each FWA/FttH probe is matched to a city (same city list as community topics); degraded probes appear as an independent "probe" confirmation in Region hotspots and the outage history logs probe alerts + recoveries for repeat tracking. The comparison rows (KPN, KPN FWA, VodafoneZiggo, Freedom) share the same probe instance: degradation across providers points at a shared/nationwide cause, Odido-only degradation points at Odido.</div>';
   }
   h += '<div class="rbtns" style="margin-top:8px"><a class="btn-text" href="https://smokeping.hostio.solutions/#/" target="_blank" rel="noopener noreferrer">open PingScope dashboard &rarr;</a></div>';
   h += '</div>';
@@ -3895,8 +3954,11 @@ function netWatchHtml() {
     '<a href="https://bgp.tools/as/33915" target="_blank" rel="noopener noreferrer">bgp.tools AS33915</a> · ' +
     '<a href="https://bgp.he.net/AS33915" target="_blank" rel="noopener noreferrer">HE BGP toolkit</a> · ' +
     '<a href="https://www.peeringdb.com/asn/33915" target="_blank" rel="noopener noreferrer">PeeringDB</a> · ' +
-    '<a href="'+esc(safeUrl(SMOKE_HOSTS[0].page))+'" target="_blank" rel="noopener noreferrer">SmokePing NL1</a> · ' +
-    '<a href="'+esc(safeUrl(SMOKE_HOSTS[1].page))+'" target="_blank" rel="noopener noreferrer">SmokePing DE1</a> · ' +
+    '<a href="'+esc(safeUrl(SMOKE_HOSTS[0].page))+'" target="_blank" rel="noopener noreferrer">SmokePing NL1 · Odido</a> · ' +
+    '<a href="'+esc(safeUrl(SMOKE_HOSTS[1].page))+'" target="_blank" rel="noopener noreferrer">SmokePing DE1 · Odido</a> · ' +
+    '<a href="https://smokeping-nl1.servperso.net/smokeping/smokeping.fcgi?target=NLISP.KPNNL" target="_blank" rel="noopener noreferrer">SmokePing NL1 · KPN</a> · ' +
+    '<a href="https://smokeping-nl1.servperso.net/smokeping/smokeping.fcgi?target=NLISP.ZIGGONL" target="_blank" rel="noopener noreferrer">SmokePing NL1 · Ziggo</a> · ' +
+    '<a href="https://freedom.nl/storingen" target="_blank" rel="noopener noreferrer">Freedom storingen (RSS)</a> · ' +
     '<a href="https://smokeping.hostio.solutions/#/" target="_blank" rel="noopener noreferrer">HostIO PingScope (incl. Odido FWA 5G)</a></div></div>';
   return h;
 }
@@ -3914,12 +3976,96 @@ function bindNetwatch() {
   });
 }
 
+/* ---------------- v12.5 Fiber & FWA view helpers ----------------
+   One place for the FTTH layer (transport badges, fiber trackers, FttH probes)
+   and FWA/5G-home coverage (symptom tags + FWA probes). The view renders the
+   status panels above the standard topic list, so search/sort/filter keep
+   working on the cards themselves. */
+function isFwaTopic(t) {
+  if (t.sym==='fwa' || (t.tags||[]).includes('fwa')) return true;
+  // fallback for snapshots built before the v12.5 vocabulary
+  return /\bfwa\b|5g\s+thuis|thuisinternet|thuis\s+internet|internet\s+thuis/i.test((t.title||'')+' '+(t.excerpt||''));
+}
+function isFiberTopic(t) {
+  if ((t.transport||[]).some((x)=>/Fiber|GPON|WBA|ODF|Reggefiber/i.test((x&&x.n)||x||''))) return true;
+  return /\b(glasvezel|ftth|fiber|gpon|vezelkabel|glaskabel)\b/i.test((t.title||'')+' '+(t.excerpt||''));
+}
+function fiberPanel() {
+  let h = '<div class="panel"><h3>Fiber layer (FTTH) - transport trackers</h3>';
+  for (const src of EXT2_SOURCES) {
+    if (!/kpn-wba|kpn-fiber|onnl/.test(src.id)) continue;
+    const st = EXT2[src.id];
+    const dot = !st ? 'dim' : st.state==='issues' ? 'off' : st.state==='clear' ? 'live' : 'stale';
+    const txt = !st ? 'not checked yet (polled every workflow run / proxy cycle)' :
+      esc(clamp(st.state||'?', 20))+' - '+esc(clamp(st.note||'', 100))+' · checked '+relTime(st.when) +
+      (st.err ? ' · recheck failed: '+esc(clamp(st.err, 80)) : '');
+    h += '<div class="extrow"><span class="dot '+dot+'" aria-hidden="true"></span><span class="src">'+esc(src.name)+'</span>' +
+      '<span class="st">'+txt+'</span>' +
+      '<a class="btn-text" href="'+esc(safeUrl(src.url))+'" target="_blank" rel="noopener noreferrer">source &rarr;</a></div>';
+  }
+  h += '<div class="hint">Topics below carry transport badges (WBA / ODF / Reggefiber / Fiber / GPON-ONT): the fault sits UPSTREAM of the Odido modem - no reset will fix it; check the KPN checker, the fiber tracker and the megathread.</div></div>';
+  /* v12.6: official fiber-layer notices from the Freedom RSS feed. Freedom rides
+     on the same wholesale layer Odido uses (KPN WBA/ODF, Reggefiber/ON-NL), so
+     its feed is the earliest machine-readable signal for upstream FTTH faults. */
+  const fib = NET.fib;
+  const fibItems = (fib && Array.isArray(fib.items)) ? fib.items : [];
+  h += '<div class="panel"><h3>'+ic('net', 'ic sm')+' Fiber-layer events - official notices (Freedom RSS)</h3>';
+  if (!fibItems.length) {
+    h += '<div class="hint">'+ic('net', 'ic sm')+' No feed items fetched yet - the Freedom outage RSS (freedom.nl/storingen/rss/feed.xml) is polled every workflow run; it lists official KPN/Reggefiber/Delta-layer incidents with begin/end times.' +
+      (fib && fib.err ? ' Last attempt: '+esc(clamp(fib.err, 120))+'.' : '') + '</div>';
+  } else {
+    for (const it of fibItems.slice(0, 12)) {
+      const fresh = it.when && (Date.now()-it.when < 48*3600e3);
+      const layerB = it.layer==='kpn' ? '<span class="badge b-out" title="KPN Netwerk NL layer (WBA/ODF) - same layer Odido rides on">KPN layer</span>' :
+        it.layer==='reggefiber' ? '<span class="badge b-out" title="Reggefiber / ON-NL fiber network">Reggefiber</span>' :
+        it.layer==='delta' ? '<span class="badge b-upd">Delta Fiber</span>' : '<span class="badge b-ext">Freedom</span>';
+      const kindB = it.kind==='maintenance' ? '<span class="badge b-upd">'+ic('wrench', 'ic sm')+'onderhoud</span>' : '<span class="badge b-out">'+ic('bolt', 'ic sm')+'storing</span>';
+      h += '<div class="extrow"><span class="dot '+(fresh?'off':'stale')+'" aria-hidden="true"></span>' +
+        '<span class="src">'+esc(it.title)+'</span>' +
+        '<span class="st">'+kindB+' '+layerB+' <span class="mut">'+(it.when ? esc(new Date(it.when).toISOString().slice(0, 16).replace('T', ' ')+' UTC')+' · ' : '')+esc(clamp(it.txt||'', 130))+'</span></span>' +
+        (it.url ? '<a class="btn-text" href="'+esc(safeUrl(it.url))+'" target="_blank" rel="noopener noreferrer">open &rarr;</a>' : '') +
+        '</div>';
+    }
+    h += '<div class="hint">Items tagged "KPN layer" or "Reggefiber" describe the same wholesale fiber layer Odido rides on (WBA / ODF handover) - treat them as Odido FTTH upstream incidents even though the notice is on Freedom&#39;s status feed. Checked '+relTime(fib.when||0)+'.</div>';
+  }
+  h += '</div>';
+  const ps = NET.ps;
+  const rows = (ps && ps.tree) ? ps.tree.filter((t)=>t.bucket==='ftth'||t.bucket==='fwa') : [];
+  const deg = rows.filter((t)=>t.unresolved||(t.loss!=null&&t.loss>=1)||(t.loss1h!=null&&t.loss1h>=0.5));
+  h += '<div class="panel"><h3>FWA / 5G home &amp; FttH probes (PingScope)</h3>';
+  if (!rows.length) {
+    h += '<div class="hint">'+ic('tower', 'ic sm')+' No probe data yet - the FttH/FWA probe matrix is polled every workflow run (hostio PingScope; full matrix in Netwatch).</div>';
+  } else {
+    /* v12.6: FttH probe tech mix - target names carry the access type
+       (XGS-PON/GPON) and the wholesale product (ODF handover vs WBA). */
+    const tech = {};
+    for (const t of rows.filter((x)=>x.bucket==='ftth')) {
+      const nm = String(t.name||'');
+      const k = /xgs-pon/i.test(nm) && /\bodf\b/i.test(nm) ? 'XGS-PON (ODF handover)' :
+        /xgs-pon/i.test(nm) && /\bwba\b/i.test(nm) ? 'XGS-PON (WBA)' :
+        /xgs-pon/i.test(nm) ? 'XGS-PON' : /gpon/i.test(nm) ? 'GPON' : 'fiber';
+      tech[k] = (tech[k]||0)+1;
+    }
+    const cmpDeg = (ps.tree||[]).filter((t)=>t.bucket==='cmp'&&(t.unresolved||(t.loss!=null&&t.loss>=1)));
+    h += '<div class="extrow"><span class="dot '+(deg.length?'off':'live')+'" aria-hidden="true"></span>' +
+      '<span class="src">'+rows.length+' probes ('+rows.filter((t)=>t.bucket==='ftth').length+' FttH / '+rows.filter((t)=>t.bucket==='fwa').length+' FWA)</span>' +
+      '<span class="st">'+(deg.length ? esc(deg.length+' degraded: '+deg.slice(0, 4).map((t)=>t.name+(t.city?' ('+t.city.n+')':'')).join(', ')) : 'all targets healthy')+'</span></div>' +
+      (Object.keys(tech).length ? '<div class="extrow"><span class="dot dim" aria-hidden="true"></span><span class="src">FttH probe tech mix</span><span class="st">'+
+        esc(Object.keys(tech).sort().map((k)=>k+' ×'+tech[k]).join(' · '))+'</span></div>' : '') +
+      '<div class="hint">Checked '+relTime(ps.treeAt||0)+' · degraded FttH/FWA probes corroborate community reports in the Regions view; probe alerts + recoveries are logged for repeat tracking. ' +
+      (cmpDeg.length ? '<b>Comparison:</b> '+cmpDeg.length+' other-provider probe(s) also degraded ('+esc(cmpDeg.slice(0, 3).map((t)=>t.name).join(', '))+') - points at a shared/nationwide cause rather than an Odido-only fault.' : 'Comparison probes (KPN, VodafoneZiggo, Freedom on the same matrix) are healthy - an Odido degradation would be Odido-specific.') + '</div>';
+  }
+  h += '</div>';
+  return h;
+}
+
 /* ---------------- classification views ---------------- */
 const VIEWS = {
   all: (t)=>true,
   outages: (t)=>t.outage && t.outage.yes,
   mo: (t)=>!!(t.mo && t.mo.hit && within24(t)), // Mijn Odido portal/login reports
   netwatch: (t)=>true, // custom renderer (network monitors, no topic list)
+  fiber: (t)=>isFiberTopic(t)||isFwaTopic(t), // v12.5 FTTH transport + FWA symptom
   issues: (t)=>!t.solved && !t.announce && (t.question || t.unanswered || !t.outage),
   updates: (t)=>t.updated || t.updatedAt || t.bumped,
   solutions: (t)=>t.solved || t.solution,
@@ -3929,12 +4075,12 @@ const VIEWS = {
   groups: (t)=>true, // custom renderer
   long: (t)=>t.isOld && (t.updated||t.updatedAt||t.bumped),
 };
-const CHIP_LABELS = {all: 'All', outages: 'Outages', mo: 'Mijn Odido', netwatch: 'Netwatch', issues: 'New issues', updates: 'Updates', solutions: 'Solutions',
+const CHIP_LABELS = {all: 'All', outages: 'Outages', mo: 'Mijn Odido', netwatch: 'Netwatch', fiber: 'Fiber & FWA', issues: 'New issues', updates: 'Updates', solutions: 'Solutions',
   staff: 'Staff', firmware: 'Firmware & devices', regions: 'Regions', groups: 'Symptom groups', long: 'Old & still active'};
 /* category icons (sprite ids): views, KPI tiles and symptom chips all carry a leading
    icon; selected M3 filter chips swap it for the check mark via CSS */
 const ic = (name, cls)=>'<svg class="'+(cls||'ic')+'" aria-hidden="true" focusable="false"><use href="#i-'+name+'"/></svg>';
-const VIEW_ICON = {all: 'dashboard', outages: 'bolt', mo: 'key', netwatch: 'activity', issues: 'help', updates: 'trend', solutions: 'check',
+const VIEW_ICON = {all: 'dashboard', outages: 'bolt', mo: 'key', netwatch: 'activity', fiber: 'tower', issues: 'help', updates: 'trend', solutions: 'check',
   staff: 'shield', firmware: 'chip', regions: 'pin', groups: 'tag', long: 'clock'};
 const KPI_ICON = {out: 'bolt', mo: 'key', iss: 'help', upd: 'trend', sol: 'check', stf: 'shield', fwk: 'chip'};
 const SYM_ICON = {outage: 'bolt', drops: 'wifi-off', down: 'power', unstable: 'activity', signal: 'signal',
@@ -4178,6 +4324,7 @@ function chipsHtml() {
   const counts = {outages: k.outages, mo: k.mo, issues: k.issues, updates: k.updates, solutions: k.solutions,
     staff: k.staff, firmware: [...items.values()].filter(VIEWS.firmware).length,
     netwatch: netFreshCount(),
+    fiber: [...items.values()].filter(VIEWS.fiber).length,
     regions: hotspots().length, groups: symptomGroups().length,
     long: [...items.values()].filter(VIEWS.long).length};
   let h = '';
@@ -4407,7 +4554,7 @@ function cardHtml(t) {
    Regions view, so the power layer is always one glance away from the community feed. */
 function powerGridHtml() {
   const now = Date.now();
-  let h = '<div class="panel"><h3>'+ic('plug', 'ic sm')+' Power grid &amp; maintenance - Liander, Stedin, Enexis, Coteq, Rendo</h3>' +
+  let h = '<div class="panel"><h3>'+ic('plug', 'ic sm')+' Power grid &amp; maintenance - Liander, Stedin (incl. Enduris/Delta), Enexis, Coteq, Rendo, Westland Infra</h3>' +
     '<div class="hint">Electricity/gas outages and planned maintenance from the network managers (netbeheerders). Why this matters for L1: a power outage in the customer&#39;s street takes down their modem/ONT and sometimes Odido&#39;s street-level equipment (ISRA point, fiber distribution cabinet) - many "no internet" calls are power events underneath; after power returns, advise a modem reset. Every feed carries postal codes, streets and places, so these events are matched against community topics (POWER badges), region hotspots and the address check automatically. Liander and Stedin publish structured JSON including exact postal codes; Enexis is parsed from their pages; Coteq/Rendo sit behind bot protection and degrade to link-out. Every operator is polled in PARALLEL every cycle (no one-per-cycle rotation), so the grid picture is complete after a single refresh; each operator also keeps its own remembered proxy route, so a failing operator never affects the community feeds.</div>';
   for (const op of GRID_SOURCES) {
     const st = PWR[op.id];
@@ -4423,9 +4570,6 @@ function powerGridHtml() {
       '<br><span class="mut">coverage (indicative): '+esc(op.cover)+'</span></span>' +
       '<a class="btn-text" href="'+esc(safeUrl(op.url))+'" target="_blank" rel="noopener noreferrer">open &rarr;</a></div>';
   }
-  h += '<div class="extrow"><span class="dot dim" aria-hidden="true"></span><span class="src">Westland Infra</span>' +
-    '<span class="st">smallest netbeheerder (Westland region) - no stable public outage feed; check directly</span>' +
-    '<a class="btn-text" href="https://www.westlandinfra.nl/" target="_blank" rel="noopener noreferrer">open &rarr;</a></div>';
   h += '<div class="extrow"><span class="dot dim" aria-hidden="true"></span><span class="src">'+ic('power', 'ic sm')+' Nationaal portaal: gasenstroomstoringen.nl</span>' +
     '<span class="st">Netbeheer Nederland portal routes a zip check to the right netbeheerder; national outage number 0800-9009 (free, 24/7). The power companies (Eneco, Essent, Vattenfall, Greenchoice) are suppliers without a grid - they defer every power outage to these netbeheerders: ' +
     SUPPLIER_HELP.map((s)=>'<a href="'+esc(safeUrl(s.url))+'" target="_blank" rel="noopener noreferrer">'+esc(s.name)+'</a>').join(' · ') + '</span>' +
@@ -4499,6 +4643,14 @@ function ext2Panels() {
     h += '<div class="extrow"><span class="dot '+dot+'" aria-hidden="true"></span><span class="src">'+esc(src.name)+'</span><span class="st">'+esc(txt)+(src.note?' · <span class="mut">'+esc(src.note)+'</span>':'')+'</span>'+extCities +
       '<a class="btn-text" href="'+esc(safeUrl(src.url))+'" target="_blank" rel="noopener noreferrer">open &rarr;</a></div>';
   }
+  /* v12.6: official fiber-layer notices (Freedom RSS) - also surfaced in the
+     Outages view so the KPN/Reggefiber layer is visible without switching views. */
+  const fib = NET.fib;
+  const fibN = (fib && Array.isArray(fib.items)) ? fib.items.length : 0;
+  h += '<div class="extrow"><span class="dot '+(fibN?'live':'dim')+'" aria-hidden="true"></span>' +
+    '<span class="src">'+ic('net', 'ic sm')+' Freedom RSS - official fiber-layer notices</span>' +
+    '<span class="st">'+(fibN ? fibN+' latest item(s), checked '+relTime(fib.when||0)+' - KPN/Reggefiber-layer incidents land in the Outage history and the Fiber &amp; FWA view' : 'not fetched yet (polled every workflow run / proxy cycle) - official KPN/Reggefiber incidents with begin/end times')+(fib&&fib.err?' · recheck failed: '+esc(clamp(fib.err, 90)):'')+'</span>' +
+    '<a class="btn-text" href="https://freedom.nl/storingen" target="_blank" rel="noopener noreferrer">open &rarr;</a></div>';
   h += '<div class="extrow"><span class="dot dim" aria-hidden="true"></span><span class="src">'+ic('net', 'ic sm')+' KPN storingschecker (official, per address)</span>' +
     '<span class="st">client-side address checker for the WBA/ODF layer - no public outage list to scrape; open it for the customer&#39;s address</span>' +
     '<a class="btn-text" href="'+esc(safeUrl(KPN_CHECKER_URL))+'" target="_blank" rel="noopener noreferrer">open &rarr;</a></div>';
@@ -4542,7 +4694,7 @@ function outagesPanels() {
 /* --- regions view: full per-region tracking across ALL sources --- */
 function regionsHtml() {
   let h = '<div class="panel"><h3>Region tracker - every signal placed by zipcode, street or city name</h3>' +
-    '<div class="hint">Regions come from seven layers: (1) zipcodes like 1234 AB (bare "postcode 5835" areas too), (2) street names with house numbers, (3) city and province names in the thread texts, (4) "most reported locations" from the outage trackers (Odido, KPN wholesale layer and the energy suppliers), (5) degraded PingScope FWA/FttH probes whose target name contains a city (independent network evidence, no human posting needed), (6) power-grid events from the netbeheerders (exact zips, streets and places from Liander / Stedin / Enexis - a power outage or maintenance in the street often explains the no-internet calls), (7) supplier service outages (Eneco, Essent, Vattenfall, Greenchoice - app/web, not the grid). Zipcodes and streets are resolved to city + province via PDOK (direct) with Nominatim as fallback. Click a region to see its topics.</div></div>';
+    '<div class="hint">Regions come from eight layers: (1) zipcodes like 1234 AB (bare "postcode 5835" areas too), (2) street names with house numbers, (3) city and province names in the thread texts, (4) "most reported locations" from the outage trackers (Odido, KPN wholesale layer and the energy suppliers), (5) degraded PingScope FWA/FttH probes whose target name contains a city (independent network evidence, no human posting needed), (6) power-grid events from the netbeheerders (exact zips, streets and places from Liander / Stedin / Enexis / Coteq / Rendo / Westland Infra - a power outage or maintenance in the street often explains the no-internet calls), (7) supplier service outages (Eneco, Essent, Vattenfall, Greenchoice - app/web, not the grid), (8) official fiber-layer notices from the Freedom RSS feed (KPN/Reggefiber-layer incidents, region "Fiber layer"). Zipcodes and streets are resolved to city + province via PDOK (direct) with Nominatim as fallback. Click a region to see its topics.</div></div>';
   h += extStatusRows();
   h += ext2Panels();
   h += powerGridHtml();
@@ -4696,6 +4848,7 @@ function render() {
     const shown = list.slice(0, 120);
     let html = '';
     if (activeView==='outages') html += outagesPanels();
+    if (activeView==='fiber') html += fiberPanel();
     const partial = query && list.length && list[0]._and === false;
     html += '<div class="listmeta">Showing '+shown.length+' of '+list.length+' topics' +
       (query ? ' - ranked by relevance (BM25)' : (settings.sort==='smart' ? ' - smart sort' : '')) +
@@ -4949,6 +5102,25 @@ function hostedMissMsg() {
   return 'GitHub Pages snapshot data/state.json is not reachable ('+(HOSTED.err||'not found')+'). '+HOSTED_FIX+
     ' Until then the proxy fallback engine keeps running below, so data still flows (slower, shared public proxies).';
 }
+/* v12.6 auto-retry ladder: a failed snapshot fetch no longer waits for the next
+   5-min tick silently - the monitor retries the snapshot itself after 75 s,
+   150 s and 225 s (3 attempts), so a transient Pages hiccup heals in a few
+   minutes. Counters reset on any success; when all 3 retries are exhausted the
+   regular tick takes over and the sync-degraded logic in hostedStatusTxt
+   surfaces the stall honestly. */
+let hostedRetries = 0;
+let hostedRetryTimer = null;
+function scheduleHostedRetry() {
+  if (hostedRetryTimer) return;
+  if (hostedRetries >= 3) return;
+  hostedRetries++;
+  const wait = 75*hostedRetries;
+  hostedRetryTimer = setTimeout(()=>{
+    hostedRetryTimer = null;
+    refreshAll();
+  }, wait*1000);
+  logLine('retrying hosted snapshot in ~'+wait+'s (attempt '+hostedRetries+'/3)');
+}
 async function loadHostedData() {
   const cands = [];
   try {
@@ -4959,6 +5131,10 @@ async function loadHostedData() {
     const mh = location.hostname.match(/^([a-z0-9-]+)\.github\.io$/i);
     const mp = (location.pathname.match(/^\/([A-Za-z0-9_.-]+)\//)||[])[1];
     if (mh && mp && mh[1]!==mp) cands.push('https://raw.githubusercontent.com/'+mh[1]+'/'+mp+'/main/data/state.json');
+    // v12.6 third candidate: jsDelivr mirrors the repository file with CORS. Its
+    // branch cache can lag (up to ~12 h), so it is a LAST-resort only - the
+    // status line's "checked X ago" will expose any staleness honestly.
+    if (mh && mp && mh[1]!==mp) cands.push('https://cdn.jsdelivr.net/gh/'+mh[1]+'/'+mp+'@main/data/state.json');
   } catch (e) {}
   const tried = [];
   for (const u of cands) {
@@ -5009,14 +5185,32 @@ function hydrateFromSnapshot(j) {
   if (j.ripe) NET.ripe = j.ripe;
   if (j.ps && j.ps.tree) NET.ps = j.ps;
   if (j.smoke) Object.assign(NET.smoke, j.smoke);
+  if (j.fib) NET.fib = j.fib; // v12.6 fiber-layer RSS events (Freedom feed)
+  if (j.disc) NET.disc = j.disc; // v12.6 sitemap discovery stats
   NET.ts = j.netTs || t0;
   state.cycle = j.stateCycle||state.cycle;
   state.lastCycleAt = j.generatedMs||t0;
   state.lastGoodAt = j.lastGoodAt||j.generatedMs||t0;
+  state.lastChangeMs = j.lastChangeMs||j.generatedMs||t0; // v12.5 heartbeat model
   if (j.log && j.log.length) state.log = j.log.slice(0, 40);
   HOSTED.at = t0;
   applyGeoToItems(); rebuildScanQueue(); persist();
   renderSoon();
+}
+/* v12.5 hosted status line: distinguishes "checked" (heartbeat freshness,
+   <=30 min by construction) from "last change" (the last snapshot with real
+   data changes), so a quiet period reads as healthy instead of looking like
+   a broken sync. */
+function hostedStatusTxt(gen) {
+  const lc = state.lastChangeMs && (Date.now()-state.lastChangeMs > 10*60e3) ?
+    ' · last change '+relTime(state.lastChangeMs) : '';
+  // v12.6 sync-health guard: the Actions heartbeat keeps snapshot age under ~35
+  // min while the workflow is alive. Anything past 45 min means the workflow is
+  // stalled (disabled, failing, or GitHub cron delays) - say so IN the status
+  // line instead of silently claiming "auto-sync every 5 min".
+  const ageMin = gen ? Math.round((Date.now()-gen)/60000) : 0;
+  const degraded = ageMin > 45 ? ' · SYNC DEGRADED - snapshot '+ageMin+' min old, check the Actions tab' : '';
+  return 'GitHub Actions data · checked '+(gen ? relTime(gen) : 'just now')+lc+' · auto-sync every 5 min'+degraded;
 }
 async function bootDataMode() {
   const snap = await loadHostedData().catch(()=>null);
@@ -5024,7 +5218,7 @@ async function bootDataMode() {
     try {
       hydrateFromSnapshot(snap);
       const gen = snap.generatedMs || Date.parse(snap.generatedAt||'') || Date.now();
-      setStatus('live', 'GitHub Actions data · updated '+relTime(gen)+' · auto-sync every 5 min');
+      setStatus('live', hostedStatusTxt(gen));
       logLine('hosted data mode: hydrated '+(snap.topics||[]).length+' topics from data/state.json (workflow commits every 5 min)');
       render();
     } catch (e) {
@@ -5067,7 +5261,7 @@ loadPersist();
 render();
 setStatus('stale', 'starting…');
 $('#themeBtn').setAttribute('aria-pressed', String(document.documentElement.dataset.theme==='dark'));
-logLine('boot v12.4.1: '+PROXIES.length+' routes (heroku-anywhere + reef-get verified live 2026-12-07; corsproxy.io excluded) · grace attempts when all routes cool · PARALLEL SYNC ENGINE: full sweep EVERY cycle, no rotation (community feeds pages 1-'+(settings.pages||PAGES_DEFAULT)+' + unanswered, BOTH outage megathreads, ALL outage trackers, ALL wholesale+supplier trackers incl. KPN WBA/ODF/Reggefiber + Eneco/Essent/Vattenfall/Greenchoice, ALL netbeheerders Liander/Stedin/Enexis/Coteq/Rendo in parallel + parallel place-detail pass, ALL firmware seeds, both SmokePing vantages, official software-update page, PingScope probe matrix, RIPEstat BGP) · per-proxy slot semaphore (max '+PROXY_MAX_CONC+' per host) + least-busy routing + shared request budget + runPool worker lanes · zip/street/place matching into hotspots, POWER badges, address check + prefilled odido.nl checker, start/clear events with 30-day repeat counting · WBA/ODF/Reggefiber transport badges on topics · location badges/sort/filter on every located topic · deep thread scan + parsed reply state (reports/regions/staff + tracker cross-match; raw list behind disclosure; term-filtered best-first on search) · Netwatch (servperso SmokePing looking glasses NL1/DE1 direct graphs, local odido.nl edge probe, FWA symptom tag) · BM25 search with NL/EN synonyms · GitHub Actions data mode (Pages: hydrates data/state.json committed by the 5-min workflow - zero proxies on Pages; proxies stay the engine for standalone use) · MY Odido PORTAL HEALTH (community-driven Mijn Odido portal outage + login detection: per-topic MO badges, 7th KPI tile, Mijn Odido view chip, amber/red alert strip, start/clear events with 30-day repeat counting, server-side portal probe corroboration) · NEW classification: Klik&Klaar tag (topic 5307 + board 592), Delivery/order-status tag, swap-wording outranks order tags (order threads cluster as modem swaps) ');
+logLine('boot v12.6: '+PROXIES.length+' routes (heroku-anywhere + reef-get verified live 2026-12-07; corsproxy.io excluded) · grace attempts when all routes cool · PARALLEL SYNC ENGINE: full sweep EVERY cycle, no rotation (community feeds pages 1-'+(settings.pages||PAGES_DEFAULT)+' + unanswered, BOTH outage megathreads, ALL outage trackers, ALL wholesale+supplier trackers incl. KPN WBA/ODF/Reggefiber + ON-NL + Online.nl + Eneco/Essent/Vattenfall/Greenchoice + Freedom fiber-layer RSS, ALL netbeheerders Liander/Stedin(Enduris+Delta)/Enexis/Coteq/Rendo/Westland Infra in parallel + parallel place-detail pass, ALL firmware seeds, community sitemap discovery, both SmokePing vantages + KPN/Ziggo comparison targets, official software-update page, PingScope probe matrix incl. KPN/VodafoneZiggo/Freedom comparison groups, RIPEstat BGP) · per-proxy slot semaphore (max '+PROXY_MAX_CONC+' per host) + least-busy routing + shared request budget + runPool worker lanes · zip/street/place matching into hotspots, POWER badges, address check + prefilled odido.nl checker, start/clear events with 30-day repeat counting · WBA/ODF/Reggefiber transport badges on topics · location badges/sort/filter on every located topic · deep thread scan + parsed reply state (reports/regions/staff + tracker cross-match; raw list behind disclosure; term-filtered best-first on search) · Netwatch (servperso SmokePing looking glasses NL1/DE1 direct graphs, local odido.nl edge probe, FWA symptom tag) · BM25 search with NL/EN synonyms · GitHub Actions data mode (Pages: hydrates data/state.json committed by the 5-min workflow - zero proxies on Pages; proxies stay the engine for standalone use) · MY Odido PORTAL HEALTH (community-driven Mijn Odido portal outage + login detection: per-topic MO badges, 7th KPI tile, Mijn Odido view chip, amber/red alert strip, start/clear events with 30-day repeat counting, server-side portal probe corroboration) · NEW classification: Klik&Klaar tag (topic 5307 + board 592), Delivery/order-status tag, swap-wording outranks order tags (order threads cluster as modem swaps) · v12.6 SYNC HARDENING: snapshot fallback chain Pages > raw.githubusercontent > jsDelivr, auto-retry ladder 75/150/225 s, SYNC DEGRADED status when the snapshot ages past 45 min ');
 bootDataMode();
 </script>
 </body>
