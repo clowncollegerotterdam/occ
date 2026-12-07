@@ -75,6 +75,6 @@ jobs:
           if git diff --cached --quiet; then
             echo "No data changes this run - nothing to commit (no Pages build either)."
           else
-            git commit -m "refresh data @ $(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+            git commit -m "refresh data @ $(date -u '+%Y-%m-%dT%H:%M:%SZ') [skip ci]"
             git push
           fi
