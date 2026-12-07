@@ -1,0 +1,80 @@
+name: Odido monitor data refresh
+
+# Runs every 5 minutes and commits the refreshed JSON snapshot that the
+# dashboard (index.html on GitHub Pages) hydrates - so the page itself never
+# needs a public CORS proxy ("blocked by proxies" cannot happen on Pages).
+#
+# EFFICIENCY (v12.4): the fetcher fingerprints the meaningful data before
+# writing. On a quiet cycle NOTHING is rewritten, so the commit step stages
+# nothing -> no push -> no Pages build. A quiet run costs ~35 s of runner
+# time; a busy run is capped at ~190 s of fetching + ~10 s of git.
+#
+# FREE-TIER BUDGET (keep in mind):
+#   - PUBLIC repo  : Actions standard runners are free/unlimited -> */5 is fine
+#                    (288 runs/day, all $0; worst case ~5 h runner time/month)
+#   - PRIVATE repo : 2 000 free minutes/month -> use the */30 or hourly cron
+#                    below, or the minutes run out in a few days.
+#   GitHub starts scheduled workflows with some delay under load; every 5
+#   minutes is therefore best-effort (~5-15 min effective cadence).
+#   The job is capped at 6 minutes (timeout-minutes) and self-caps at 190 s.
+#
+# NOTE: index.html, scripts and workflow changes are NOT picked up by data
+# commits alone - GitHub Pages (deploy from branch) rebuilds on every push,
+# including data commits, so site code updates go live automatically too.
+
+on:
+  schedule:
+    - cron: '*/5 * * * *'     # public repo (free minutes)
+    # - cron: '*/30 * * * *'  # private repo alternative (720 min/month)
+    # - cron: '0 * * * *'     # private repo alternative (120 min/month)
+  workflow_dispatch: {}       # manual "Run workflow" button - first run / retries
+
+# one refresh at a time; a queued next run simply follows
+concurrency:
+  group: odido-data-refresh
+  cancel-in-progress: false
+
+permissions:
+  contents: write             # commit the refreshed data/*.json (least privilege)
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+
+      # ubuntu-latest ships Node 20+ - using the preinstalled runtime saves
+      # ~15 s of setup per run (up to ~36 h of runner time per month at */5).
+      # The fetcher only needs the built-in fetch API (Node >= 18). If GitHub
+      # ever ships an older default, restore actions/setup-node@v4 here:
+      #   - uses: actions/setup-node@v4
+      #     with:
+      #       node-version: '20'
+      - name: Verify preinstalled Node (>= 18, built-in fetch)
+        run: |
+          echo "node $(node --version) preinstalled"
+          node -e 'if (+process.versions.node.split(".")[0] < 18) { console.error("node >= 18 required (built-in fetch)"); process.exit(1); }'
+
+      - name: Fetch & parse every source (parallel, zero dependencies)
+        run: node scripts/fetch.mjs
+        env:
+          # optional knobs: OCM_PAGES (1-3 feed pages), OCM_DEEPSCAN (0-20),
+          # OCM_BUDGET_MS (fetch budget; default 190000 keeps us inside
+          # timeout-minutes: 6 with a wide margin)
+          OCM_BUDGET_MS: '190000'
+
+      - name: Commit data (only when something changed)
+        run: |
+          git config user.name  "odido-monitor-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data
+          if git diff --cached --quiet; then
+            echo "No data changes this run - nothing to commit (no Pages build either)."
+          else
+            git commit -m "refresh data @ $(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+            git push
+          fi
