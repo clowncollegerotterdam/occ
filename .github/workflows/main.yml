@@ -4,10 +4,14 @@ name: Odido monitor data refresh
 # dashboard (index.html on GitHub Pages) hydrates - so the page itself never
 # needs a public CORS proxy ("blocked by proxies" cannot happen on Pages).
 #
-# EFFICIENCY (v12.4): the fetcher fingerprints the meaningful data before
+# EFFICIENCY (v12.4+): the fetcher fingerprints the meaningful data before
 # writing. On a quiet cycle NOTHING is rewritten, so the commit step stages
 # nothing -> no push -> no Pages build. A quiet run costs ~35 s of runner
 # time; a busy run is capped at ~190 s of fetching + ~10 s of git.
+# v12.6 adds lanes: Freedom RSS fiber-layer feed, community sitemap discovery
+# (~6 MB XML), Westland Infra grid source, ON-NL/Online.nl trackers, PingScope
+# comparison groups and SmokePing KPN/Ziggo comparison targets - every source
+# is still hit EVERY run (one parallel sweep).
 #
 # FREE-TIER BUDGET (keep in mind):
 #   - PUBLIC repo  : Actions standard runners are free/unlimited -> */5 is fine
@@ -67,6 +71,19 @@ jobs:
           # timeout-minutes: 6 with a wide margin)
           OCM_BUDGET_MS: '190000'
 
+      # v12.5: every run appends the per-source sync result to the job summary,
+      # so "is it syncing?" is answerable at a glance in the Actions tab even
+      # when nothing needed committing.
+      - name: Sync summary
+        if: always()
+        run: |
+          {
+            echo "### Odido monitor sync result"
+            echo '```json'
+            cat data/last-run.json 2>/dev/null || echo '{"note": "quiet cycle - no files rewritten"}'
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Commit data (only when something changed)
         run: |
           git config user.name  "odido-monitor-bot"
@@ -76,5 +93,5 @@ jobs:
             echo "No data changes this run - nothing to commit (no Pages build either)."
           else
             git commit -m "refresh data @ $(date -u '+%Y-%m-%dT%H:%M:%SZ') [skip ci]"
-            git push
+            git push || { echo "::error::git push failed - set Settings > Actions > General > Workflow permissions to 'Read and write permissions', then re-run this workflow"; exit 1; }
           fi
