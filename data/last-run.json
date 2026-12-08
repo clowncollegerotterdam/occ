@@ -1,20 +1,25 @@
 {
-  "when": "2026-12-08T08:09:15.997Z",
-  "durationMs": 97106,
+  "when": "2026-12-08T08:42:26.355Z",
+  "durationMs": 153540,
   "version": "12.6",
   "ok": true,
   "changed": true,
-  "topics": 127,
-  "newEvents": 4,
+  "topics": 128,
+  "newEvents": 13,
   "sources": {
     "tracker": {
-      "ok": 2,
-      "fail": 6,
-      "lastErr": "fetch failed"
+      "ok": 1,
+      "fail": 8,
+      "lastErr": "HTTP 403"
     },
     "supplier": {
-      "ok": 6,
-      "fail": 18,
+      "ok": 3,
+      "fail": 24,
+      "lastErr": ""
+    },
+    "feeds": {
+      "ok": 2,
+      "fail": 0,
       "lastErr": ""
     },
     "mijn-portal": {
@@ -28,12 +33,12 @@
       "lastErr": ""
     },
     "power-grid": {
-      "ok": 12,
-      "fail": 4,
+      "ok": 15,
+      "fail": 2,
       "lastErr": ""
     },
-    "official-updates": {
-      "ok": 1,
+    "pingscope": {
+      "ok": 2,
       "fail": 0,
       "lastErr": ""
     },
@@ -42,13 +47,8 @@
       "fail": 0,
       "lastErr": ""
     },
-    "pingscope": {
-      "ok": 2,
-      "fail": 0,
-      "lastErr": ""
-    },
-    "feeds": {
-      "ok": 2,
+    "official-updates": {
+      "ok": 1,
       "fail": 0,
       "lastErr": ""
     },
