@@ -1,32 +1,12 @@
 {
-  "when": "2026-12-08T14:49:48.653Z",
-  "durationMs": 49026,
+  "when": "2026-12-08T15:01:41.741Z",
+  "durationMs": 75426,
   "version": "12.8",
   "ok": true,
   "changed": true,
   "topics": 149,
-  "newEvents": 15,
+  "newEvents": 5,
   "sources": {
-    "supplier": {
-      "ok": 15,
-      "fail": 6,
-      "lastErr": ""
-    },
-    "tracker": {
-      "ok": 3,
-      "fail": 1,
-      "lastErr": ""
-    },
-    "official-updates": {
-      "ok": 1,
-      "fail": 0,
-      "lastErr": ""
-    },
-    "power-grid": {
-      "ok": 16,
-      "fail": 1,
-      "lastErr": ""
-    },
     "megathreads": {
       "ok": 2,
       "fail": 0,
@@ -37,22 +17,37 @@
       "fail": 0,
       "lastErr": ""
     },
+    "supplier": {
+      "ok": 18,
+      "fail": 6,
+      "lastErr": ""
+    },
+    "tracker": {
+      "ok": 3,
+      "fail": 1,
+      "lastErr": ""
+    },
+    "power-grid": {
+      "ok": 14,
+      "fail": 4,
+      "lastErr": ""
+    },
     "firmware": {
       "ok": 6,
       "fail": 0,
       "lastErr": ""
     },
-    "pingscope": {
-      "ok": 2,
-      "fail": 0,
-      "lastErr": ""
-    },
-    "fiber-rss": {
+    "official-updates": {
       "ok": 1,
       "fail": 0,
       "lastErr": ""
     },
     "sitemap": {
+      "ok": 1,
+      "fail": 0,
+      "lastErr": ""
+    },
+    "fiber-rss": {
       "ok": 1,
       "fail": 0,
       "lastErr": ""
@@ -67,8 +62,13 @@
       "fail": 1,
       "lastErr": "fetch failed; proxy timeout"
     },
+    "pingscope": {
+      "ok": 2,
+      "fail": 1,
+      "lastErr": ""
+    },
     "deepscan": {
-      "ok": 5,
+      "ok": 4,
       "fail": 0,
       "lastErr": ""
     }
