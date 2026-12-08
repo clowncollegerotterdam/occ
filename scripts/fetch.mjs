@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /* ============================================================================
-   Odido community monitor - GitHub Actions fetcher (v12.6)
+   Odido community monitor - GitHub Actions fetcher (v12.7)
    ----------------------------------------------------------------------------
    Server-side twin of the browser monitor. Runs in a scheduled GitHub Actions
    job (cron every 5 minutes) with ZERO npm dependencies (Node 20 built-in fetch):
@@ -21,10 +21,22 @@
      - direct fetch first (one transient-retry for 403/429 bot walls): GitHub
        datacenter IPs do NOT need CORS proxies, so the Pages deployment never
        hits public-proxy rate limits ("blocked by proxies"). When direct STILL
-       fails, a wide 10-route proxy pool (mirror of the browser pool) is tried
+       fails, a 9-route proxy pool (mirror of the browser pool) is tried
        in a per-URL rotated order - concurrent failures spread across proxies
        instead of stampeding one - each attempt time-bounded so Actions minutes
        stay capped.
+     - v12.7 scraper repair: (1) hard IP walls (allestoringen/downdetector/rendo/
+       online.nl answer EVERY datacenter IP with a 403 challenge page) are
+       detected once per host per run -> no doomed same-IP retry, only the 3
+       strongest proxies, then a Wayback Machine (web.archive.org) snapshot
+       ladder that serves a clearly-labelled verdict from the last archived
+       copy; (2) the Mijn Odido portal probe falls back to a proxy route when
+       the direct fetch cannot reach the host, and tries both portal URLs;
+       (3) streets + explicit title-location flags are extracted at FEED level
+       (title evidence is the strongest region signal); (4) brand-new topics
+       (< 2 h) always get one full deep scan so recent threads are classified
+       from their complete text; (5) feed depth default is now 2 pages, deep
+       scan budget 14.
      - v12.4 probing guarantees - EVERY source is hit EVERY run in one parallel
        sweep (no per-cycle rotation left except the bounded place-detail and
        deep-scan pools, which cover their whole backlog within the TTL):
@@ -67,7 +79,7 @@ import * as L from './lexicon.mjs';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DATA = path.join(ROOT, 'data');
 const HIST = path.join(DATA, 'history');
-const VERSION = '12.6';
+const VERSION = '12.7';
 
 /* ---------------- config (mirrors the browser file) ---------------- */
 const BASE = 'https://community.odido.nl';
@@ -148,8 +160,8 @@ const ODIDO_ASNS = [
   {id: 'a28836', asn: '28836', label: 'AS28836 · Odido service infrastructure'},
 ];
 
-const PAGES = Math.max(1, Math.min(3, +(process.env.OCM_PAGES||1)));
-const DEEPSCAN = Math.max(0, Math.min(20, +(process.env.OCM_DEEPSCAN||12)));
+const PAGES = Math.max(1, Math.min(3, +(process.env.OCM_PAGES||2))); // v12.7: 2 recent pages by default
+const DEEPSCAN = Math.max(0, Math.min(20, +(process.env.OCM_DEEPSCAN||14)));
 const GEO_BUDGET = 12;
 const BUDGET_MS = +(process.env.OCM_BUDGET_MS||190000);
 const started = Date.now();
@@ -159,7 +171,8 @@ const timeLeft = ()=> BUDGET_MS-(Date.now()-started);
 const UA = 'OdidoCommunityMonitor/'+VERSION+' (GitHub Actions; L1 support tool; contact: repo owner)';
 /* mirror of the browser PROXIES pool minus the two browser-only opt-in routes
    (heroku-anywhere needs a per-session /corsdemo cookie, reef-get is a sleeping
-   free Render dyno) - server-side these all work without any opt-in */
+   free Render dyno) and minus r.jina.ai, which now returns 401 for keyless
+   requests (verified 2026-12-08) - server-side these all work without opt-in */
 const PROXY_FALLBACKS = [
   {id: 'allorigins', build: (u)=>'https://api.allorigins.win/raw?url='+encodeURIComponent(u)}, // 20 req/min per IP
   {id: 'codetabs', build: (u)=>'https://api.codetabs.com/v1/proxy?quest='+encodeURIComponent(u)}, // 5 req/s, 625 KB cap
@@ -170,7 +183,6 @@ const PROXY_FALLBACKS = [
   {id: 'codetabs-alt', build: (u)=>'https://api.codetabs.com/v1/proxy/?quest='+encodeURIComponent(u)},
   {id: 'everyorigin', build: (u)=>'https://everyorigin.jwvbremen.nl/get?url='+encodeURIComponent(u), json: true},
   {id: 'whateverorigin', build: (u)=>'https://whateverorigin.org/get?url='+encodeURIComponent(u), json: true},
-  {id: 'jina-html', build: (u)=>'https://r.jina.ai/'+u, textOnly: true}, // cleaned text - raw lanes only
 ];
 function looksValid(txt, opts) {
   if (!txt || typeof txt!=='string') return false;
@@ -204,12 +216,35 @@ function proxyOrder(url) {
   const off = h%PROXY_FALLBACKS.length;
   return PROXY_FALLBACKS.slice(off).concat(PROXY_FALLBACKS.slice(0, off));
 }
+/* v12.7 hard-bot-wall bookkeeping: allestoringen.nl / downdetector.nl / rendo /
+   online.nl run Cloudflare-style IP-reputation walls - a 403 challenge page is
+   deterministic for a datacenter IP, so retrying from the same IP and trying all
+   proxies only burns runner budget. Once a host is confirmed walled this run we
+   skip its direct phase, try only the 3 strongest rotated proxies, then fall
+   back to the Wayback Machine ladder (fetchText step 3). */
+const WALL_MARK_RE = /just a moment|attention required|cf-error|challenge-platform|cf_chl|checking your browser|access denied|request you are a robot|unusual traffic|cloudflare ray id/i;
+const WALLED = new Set();
+const hostOf = (u)=>String(u).replace(/^https?:\/\//i, '').split('/')[0].toLowerCase();
+/* yyyyMMddhhmmss -> epoch ms (Wayback availability API timestamps) */
+function waybackTsMs(ts) {
+  const m = /^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})$/.exec(String(ts||''));
+  return m ? Date.UTC(+m[1], +m[2]-1, +m[3], +m[4], +m[5], +m[6]) : 0;
+}
 async function fetchText(url, opts) {
   opts = opts||{};
+  const host = hostOf(url);
+  const walled = WALLED.has(host);
+  // v12.7 archive-ladder policy: raw HTML lanes (trackers, firmware, official
+  // pages, generic grid pages, RSS) may fall back to a Wayback snapshot; JSON
+  // APIs and community topic pages never do (stale snapshots must never fake
+  // fresh verdicts or event-log starts/clears).
+  const allowArchive = opts.archive===true || (opts.raw===true && opts.archive!==false);
   // 1) direct - GitHub runners need no CORS proxy for any of these hosts.
   //    One quiet retry for transient bot walls (403/429/503) and network errors
   //    before falling back to proxies; other statuses (404, ...) skip the retry.
-  for (let attempt=0; attempt<2 && timeLeft()>8000; attempt++) {
+  //    A CONFIRMED challenge page (wall markers in the 403 body or a Cloudflare
+  //    server header) skips the retry entirely and remembers the host.
+  if (!walled) for (let attempt=0; attempt<2 && timeLeft()>8000; attempt++) {
     try {
       const r = await timedFetch(url, opts.timeout||15000, opts.headers);
       if (r.ok) {
@@ -223,6 +258,16 @@ async function fetchText(url, opts) {
         continue;
       }
       srcTick(opts.lane||'direct', false, 'HTTP '+r.status);
+      if (r.status===403) {
+        let head = '';
+        try {
+          head = (await r.text()).slice(0, 4000);
+        } catch (e2) {}
+        if (WALL_MARK_RE.test(head) || /cloudflare/i.test(String(r.headers.get('server')||''))) {
+          WALLED.add(host); // deterministic wall: a same-IP retry cannot succeed
+          break;
+        }
+      }
       if (attempt===0 && (r.status===403||r.status===429||r.status===503) && timeLeft()>12000) {
         await sleep(1200);
         continue;
@@ -238,8 +283,10 @@ async function fetchText(url, opts) {
     }
   }
   // 2) proxy fallbacks (bot-protected trackers) - rotated per URL, each bounded,
-  //    never blocks the run
-  for (const p of proxyOrder(url)) {
+  //    never blocks the run. For hosts already confirmed walled this run only
+  //    the 3 strongest routes are tried (they face the same IP walls).
+  const order = walled ? proxyOrder(url).slice(0, 3) : proxyOrder(url);
+  for (const p of order) {
     if (timeLeft() < 14000) break;
     try {
       const r = await timedFetch(p.build(url), opts.pTimeout||12000, p.headers||opts.headers);
@@ -253,14 +300,39 @@ async function fetchText(url, opts) {
           continue;
         }
       }
-      if (p.textOnly && opts.validate) continue; // jina returns cleaned text, not HTML
       if (looksValid(txt, opts)) {
         srcTick(opts.lane||'direct', true);
         return {txt, via: p.id};
       }
     } catch (e) {/* next proxy */}
   }
-  throw new Error('could not fetch '+url+' (direct+retry + '+PROXY_FALLBACKS.length+' rotated fallbacks)');
+  // 3) v12.7 Wayback ladder: a confirmed hard wall no longer means "no verdict".
+  //    web.archive.org mirrors these public pages and allows datacenter IPs, so
+  //    the dashboard keeps a clearly-labelled verdict instead of a bare
+  //    challenge. The availability probe fails in milliseconds where archive.org
+  //    is unreachable, so this costs nothing in locked-down environments.
+  if (allowArchive && timeLeft() > 16000) {
+    try {
+      const av = await timedFetch('https://archive.org/wayback/available?url='+encodeURIComponent(url), 8000, {accept: 'application/json'});
+      if (av.ok) {
+        const aj = JSON.parse(await av.text());
+        const snap = aj && aj.archived_snapshots && aj.archived_snapshots.closest;
+        const ts = snap && snap.available ? waybackTsMs(snap.timestamp) : 0;
+        if (ts) {
+          const sr = await timedFetch('https://web.archive.org/web/'+snap.timestamp+'id_/'+url, 14000, {});
+          if (sr.ok) {
+            const txt = await sr.text();
+            if (looksValid(txt, opts)) {
+              srcTick(opts.lane||'direct', true);
+              return {txt, via: 'archive', archAge: Math.max(0, Date.now()-ts)};
+            }
+          }
+        }
+      }
+    } catch (e) {/* archive unreachable - finish as a normal failure */}
+  }
+  throw new Error('could not fetch '+url+(WALLED.has(host) ? ' (IP bot wall confirmed this run' : ' (direct+retry')+
+    ' + '+order.length+' rotated fallbacks'+(allowArchive?' + archive':'')+'))');
 }
 async function runPool(tasks, maxConc) {
   const out = new Array(tasks.length); let i = 0;
@@ -381,6 +453,14 @@ function parseFeedHtml(html, opts) {
       if (prov.length) item.cities = [{name: prov[0].name, prov: prov[0].prov, via: 'list'}];
     }
     item.region = item.cities.length ? item.cities[0] : null;
+    /* v12.7: streets at FEED level (was deep-scan only) + an explicit title-
+       location flag - an address in the TITLE is the strongest region evidence
+       a thread carries, feeds the geo queue immediately and boosts the deep-
+       scan priority and the dashboard's smart sort. */
+    item.streets = L.extractStreets(hay).map((s)=>s.label).slice(0, 4);
+    const tSt = L.extractStreets(title);
+    item.titleLoc = !!(L.extractZips(title).length || L.extractCities(title).length || tSt.length);
+    if (item.titleLoc && tSt.length && !item.streets.includes(tSt[0].label)) item.streets.unshift(tSt[0].label);
     applySpecialTags(item, id);
     out.push(item);
   }
@@ -503,7 +583,11 @@ function deepEnrich(t, res, geoQ) {
       t.cities.push(x); names.add(x.name);
     }
   }
-  t.streets = [...new Set(st.map((s)=>s.label))].slice(0, 6);
+  t.streets = [...new Set([...(t.streets||[]), ...st.map((s)=>s.label)])].slice(0, 8);
+  if (!t.titleLoc) { // deep text confirms/sets the title-location flag too
+    const tSt = L.extractStreets(t.title||'');
+    t.titleLoc = !!(L.extractZips(t.title||'').length || L.extractCities(t.title||'').length || tSt.length);
+  }
   (t.zips||[]).forEach((z2)=>geoQ.push({kind: 'zip', val: z2}));
   (t.cities||[]).slice(0, 2).forEach((cc)=>geoQ.push({kind: 'city', val: cc.name}));
   const dv = L.detectDevices(hay);
@@ -848,8 +932,18 @@ async function laneTrackers(store, sources, laneName) {
     for (const u of urls) {
       try {
         const r = await fetchText(u, {lane: laneName, raw: true});
+        // v12.7: an archive snapshot older than 12 h must never produce a fresh
+        // verdict (or a start/clear event) - treat it like a recheck failure and
+        // keep the last known state instead.
+        if (r.via==='archive' && r.archAge!=null && r.archAge > 12*3600e3) {
+          throw new Error('archive snapshot '+Math.round(r.archAge/3600e3)+' h old - too stale for a verdict');
+        }
         const parsed = L.parseExternal(r.txt);
         parsed.when = Date.now(); parsed.url = u;
+        if (r.via==='archive') {
+          parsed.note = (parsed.note ? parsed.note+' - ' : '')+
+            'verdict from Wayback archive snapshot ('+Math.round((r.archAge||0)/3600e3*10)/10+' h old)';
+        }
         state[store][src.id] = parsed;
         extDiff(store, src, parsed, prevState);
         log(laneName+' '+src.id+': '+parsed.state+' - '+parsed.note+(u!==src.url?' [alt url]':''));
@@ -888,7 +982,7 @@ async function laneGrid() {
         let r = null; let lastE = null;
         for (const u of [op.api, op.alt].filter(Boolean)) {
           try {
-            r = await fetchText(u, {lane: 'power-grid', raw: true}); break;
+            r = await fetchText(u, {lane: 'power-grid', raw: true, timeout: 20000}); break;
           } catch (e2) { lastE = e2; }
         }
         if (!r) throw lastE||new Error('no reachable url');
@@ -1210,6 +1304,8 @@ async function laneSitemap() {
         replies: 0, views: 0, solved: false, question: false, unanswered: false,
         lastAct: e.lm, firstSeen: Date.now(), mega: false, stub: true,
         announce: ANNOUNCE_RE.test(title)};
+      stub.streets = L.extractStreets(title).map((s)=>s.label).slice(0, 4); // slugs carry places too
+      stub.titleLoc = !!(L.extractZips(title).length || L.extractCities(title).length || stub.streets.length);
       stub.outage = L.classifyOutage({title, excerpt: '', board: '', mega: false});
       stub.sym = L.classifySymptom(title);
       stub.mo = L.moFlags(title);
@@ -1229,20 +1325,42 @@ async function laneSitemap() {
    verdict corroborates the community-driven portal signal in main(): it can
    raise the outage level to 2 (start event) but never lower it. */
 async function laneMijnPortal() {
-  let verdict = 'unknown'; let status = 0; let note = '';
-  try {
-    const r = await timedFetch('https://mijn.odido.nl/', 12000, {accept: 'text/html'});
-    status = r.status;
-    if (r.ok) verdict = 'up';
-    else if (status===403||status===429||status===503) verdict = 'botwall'; // Akamai challenge - no signal either way
-    else if (status>=500) verdict = 'down';
-    else verdict = 'up'; // 4xx (302 follows; login page is a healthy 200)
-  } catch (e) {
-    verdict = 'unreachable'; note = e.message;
+  let verdict = 'unknown'; let status = 0; let note = ''; let via = 'direct';
+  // two candidates: the portal root and the login page (a healthy answer on
+  // either means the portal itself is up and serving)
+  for (const u of ['https://mijn.odido.nl/', 'https://mijn.odido.nl/login']) {
+    try {
+      const r = await timedFetch(u, 12000, {accept: 'text/html'});
+      status = r.status;
+      if (r.ok) { verdict = 'up'; note = ''; break; }
+      if (status===403||status===429||status===503) { verdict = 'botwall'; note = ''; break; } // Akamai challenge - no signal either way
+      if (status>=500) { verdict = 'down'; note = 'HTTP '+status; break; }
+      verdict = 'up'; break; // 4xx (302 follows; login page is a healthy 200)
+    } catch (e) {
+      verdict = 'unreachable'; note = e.message;
+      // v12.7: one proxy re-check distinguishes an egress/DNS restriction on the
+      // runner (our side - no signal) from a portal that is unreachable through
+      // a different network path too (weak outage corroboration).
+      if (timeLeft() > 15000) {
+        try {
+          const p = PROXY_FALLBACKS[0];
+          const r2 = await timedFetch(p.build(u), 14000, p.headers||{accept: 'text/html'});
+          status = r2.status; via = p.id;
+          if (r2.ok) { verdict = 'up'; note = ''; break; }
+          if (r2.status===403||r2.status===429||r2.status===503) { verdict = 'botwall'; note = ''; break; }
+          note = e.message+'; proxy HTTP '+r2.status;
+        } catch (e2) {
+          note = e.message+'; proxy '+(e2&&e2.message||e2);
+        }
+      }
+      break;
+    }
   }
-  state.moProbe = {verdict, status, note, when: Date.now()};
-  srcTick('mijn-portal', verdict==='up'||verdict==='botwall', note||('HTTP '+status+' ('+verdict+')'));
-  log('mijn odido portal probe: '+verdict+(status?' (HTTP '+status+')':'')+(note?' - '+note:''));
+  state.moProbe = {verdict, status, note: String(note).slice(0, 120), via, when: Date.now()};
+  srcTick('mijn-portal', verdict==='up'||verdict==='botwall',
+    verdict==='up'||verdict==='botwall' ? '' : (note||('HTTP '+status+' ('+verdict+')')));
+  log('mijn odido portal probe: '+verdict+(status ? ' (HTTP '+status+')' : '')+
+    (via!=='direct' ? ' via '+via : '')+(note ? ' - '+note : ''));
   return verdict;
 }
 /* deep scan: solution capture + full-text classification for changed/important topics.
@@ -1255,7 +1373,11 @@ function scanCandidates() {
     if ((t.scanFails||0)>=3 && t.scanParkedReplies===t.replies) return false;
     if (t.stub && !t.deepAt) return true; // sitemap-discovered stubs: scan once
     if (t.solved && !t.solution) return true;
-    if (!t.deepAt) return !!(t.outage&&t.outage.yes) || ['drops', 'down', 'unstable', 'signal', 'slow', 'tv', 'fwa', 'mobile', 'klik', 'delivery'].includes(t.sym);
+    // v12.7: brand-new topics (< 2 h) always get one full parse, so recent
+    // threads are classified from their COMPLETE text (and their addresses/cities
+    // land in the geo queue) instead of only from the 320-char feed excerpt.
+    if (!t.deepAt) return !!(t.outage&&t.outage.yes) || ['drops', 'down', 'unstable', 'signal', 'slow', 'tv', 'fwa', 'mobile', 'klik', 'delivery'].includes(t.sym) ||
+      (Date.now()-(t.firstSeen||0) < 2*3600e3);
     if (t.replies > (t.scanReplies||0) && Date.now()-t.deepAt > 6*3600e3) {
       return !!(t.outage&&t.outage.yes);
     }
@@ -1266,6 +1388,7 @@ function scanCandidates() {
     if (t.solved && !t.solution) s += 400;
     if (t.outage&&t.outage.strong) s += 300; else if (t.outage&&t.outage.yes) s += 200;
     if (t.stub) s += 80; // discovery stubs: fresh URLs, cheap win for completeness
+    if (t.titleLoc) s += 25; // address/city in the title: strongest region evidence
     if (t.scanReplies!=null && t.replies>t.scanReplies) s += Math.min(120, (t.replies-t.scanReplies)*20);
     s += Math.max(0, 150 - (Date.now()-(t.lastAct||0))/60000);
     return s;

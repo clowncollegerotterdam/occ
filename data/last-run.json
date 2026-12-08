@@ -1,28 +1,28 @@
 {
-  "when": "2026-12-08T10:14:12.447Z",
-  "durationMs": 97080,
-  "version": "12.6",
+  "when": "2026-12-08T10:37:19.963Z",
+  "durationMs": 117158,
+  "version": "12.7",
   "ok": true,
   "changed": true,
-  "topics": 134,
-  "newEvents": 6,
+  "topics": 139,
+  "newEvents": 11,
   "sources": {
     "tracker": {
       "ok": 2,
-      "fail": 6,
-      "lastErr": ""
-    },
-    "megathreads": {
-      "ok": 2,
-      "fail": 0,
-      "lastErr": ""
+      "fail": 5,
+      "lastErr": "fetch failed"
     },
     "supplier": {
-      "ok": 6,
-      "fail": 16,
+      "ok": 1,
+      "fail": 10,
+      "lastErr": "HTTP 403"
+    },
+    "power-grid": {
+      "ok": 13,
+      "fail": 9,
       "lastErr": ""
     },
-    "feeds": {
+    "pingscope": {
       "ok": 2,
       "fail": 0,
       "lastErr": ""
@@ -32,13 +32,8 @@
       "fail": 0,
       "lastErr": ""
     },
-    "mijn-portal": {
-      "ok": 0,
-      "fail": 1,
-      "lastErr": "fetch failed"
-    },
-    "sitemap": {
-      "ok": 1,
+    "megathreads": {
+      "ok": 2,
       "fail": 0,
       "lastErr": ""
     },
@@ -47,13 +42,8 @@
       "fail": 0,
       "lastErr": ""
     },
-    "power-grid": {
-      "ok": 12,
-      "fail": 2,
-      "lastErr": ""
-    },
-    "pingscope": {
-      "ok": 2,
+    "feeds": {
+      "ok": 3,
       "fail": 0,
       "lastErr": ""
     },
@@ -67,8 +57,18 @@
       "fail": 0,
       "lastErr": ""
     },
+    "sitemap": {
+      "ok": 1,
+      "fail": 0,
+      "lastErr": ""
+    },
+    "mijn-portal": {
+      "ok": 0,
+      "fail": 1,
+      "lastErr": "fetch failed; proxy timeout"
+    },
     "deepscan": {
-      "ok": 10,
+      "ok": 14,
       "fail": 0,
       "lastErr": ""
     }

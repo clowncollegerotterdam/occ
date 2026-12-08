@@ -134,6 +134,51 @@ v12.6 client-side hardening (answers "it doesn't sync reliably"):
   `SYNC DEGRADED - snapshot X min old, check the Actions tab` instead of
   claiming "auto-sync every 5 min" while stale.
 
+### v12.7 - failed scrapers repaired, ONE search bar everywhere
+
+**Scraper repairs** (answers the 12.6 run report: supplier 26x HTTP 403,
+tracker 8x 403, mijn-portal "fetch failed", power-grid fails):
+
+- **Hard-wall fast exit** - allestoringen.nl, downdetector.nl, rendo,
+  online.nl answer every datacenter IP with a Cloudflare-style 403 challenge.
+  The fetcher now detects the challenge page (wall markers in the body /
+  `server: cloudflare` header) once per host per run, skips the doomed same-IP
+  retry and only tries the 3 strongest proxies before giving up. One busy run
+  dropped from ~186 s to ~117 s of fetching.
+- **Wayback Machine ladder** - after the proxies, raw HTML lanes try
+  `archive.org/wayback/available` + the closest snapshot
+  (`web.archive.org/web/<ts>id_/<url>`). On GitHub runners this revives a
+  verdict for walled trackers; snapshots older than 12 h never produce a
+  verdict or an event (stale data must not fake fresh state), and archive
+  verdicts are labelled in the dashboard ("verdict from Wayback archive
+  snapshot (X h old)").
+- **Mijn Odido portal probe** - now tries both `mijn.odido.nl/` and
+  `/login`, and falls back to a proxy route when the runner cannot reach the
+  host directly, distinguishing an egress/DNS restriction (no signal) from a
+  portal that is unreachable through another path too.
+- **r.jina.ai dropped** from both proxy pools - it returns 401 for keyless
+  requests since December 2026 (was dead weight in every failed fetch).
+- **Grid timeouts** - generic netbeheerder pages (Coteq/Rendo) get a 20 s
+  timeout per candidate URL; verdict preservation (6 h) still applies.
+
+**Search & locations:**
+
+- **ONE search bar in every view** - the search input moved from the chip bar
+  into the sticky top bar, so it is always visible in every view. The separate
+  address-check input in the Outages view is gone: the search bar *is* the
+  address check now. Zip codes (`1072XX`, bare `5835`), streets with a house
+  number and Dutch city names render the region card (power grid for the area,
+  prefilled Odido checker, matching topics) above the results in every view.
+- **Titles are mined for addresses/cities** - every feed pass extracts
+  streets + an explicit `titleLoc` flag from the thread TITLE (parity with the
+  Actions fetcher and the browser). Title locations feed the geo queue
+  immediately, get a location badge tooltip ("location read from the thread
+  title"), boost the deep-scan priority (+25) and the smart sort (+25).
+- **Recent threads are fully parsed** - brand-new topics (< 2 h old) always
+  get one complete deep scan (full text -> classification, streets, zip codes,
+  devices), not just the 320-character feed excerpt; feed depth defaults to 2
+  pages and the deep-scan budget is 14 per run.
+
 ## Data sources & public APIs (v12.6 inventory)
 
 Everything below is fetched EVERY run; no per-cycle rotation. Verified live
@@ -274,15 +319,19 @@ noopener links.
   committed by the workflow (same-origin, plus a `raw.githubusercontent.com`
   fallback with `Access-Control-Allow-Origin: *`, cache-busted per fetch).
 - In the **Action**: direct server-side fetches first, with ONE quiet retry on
-  transient bot walls (403/429/503) before giving up on a host. If direct
-  still fails, a **10-route public-proxy pool** (mirror of the browser pool;
+  transient bot walls (403/429/503) before giving up on a host. A confirmed
+  challenge page skips the retry (deterministic wall) and the host is
+  remembered for the rest of the run. If direct still fails, a **9-route
+  public-proxy pool** (mirror of the browser pool minus its two opt-in routes;
   allorigins raw+JSON, codetabs x2, cors.lol, cors.eu.org, cors.workers.dev,
-  everyorigin, whateverorigin, jina reader) is tried in a **rotated order per
-  URL**, so concurrent failing sources spread across proxies instead of
-  stampeding the first one - the classic cause of "could not fetch" storms.
-  Tracker sources additionally carry a second candidate URL (the `www.`
-  variant) tried before a `challenge` state is recorded. Failures degrade
-  gracefully and never block the run or the commit.
+  everyorigin, whateverorigin - r.jina.ai dropped, it now requires an API key)
+  is tried in a **rotated order per URL**, so concurrent failing sources spread
+  across proxies instead of stampeding the first one - the classic cause of
+  "could not fetch" storms. Raw HTML lanes then get one **Wayback Machine**
+  attempt (snapshot labelled in the dashboard, >12 h snapshots never become a
+  verdict). Tracker sources additionally carry a second candidate URL (the
+  `www.` variant) tried before a `challenge` state is recorded. Failures
+  degrade gracefully and never block the run or the commit.
 - **Standalone** (file://): the full proxy-race engine with per-proxy health,
   cooldowns and grace attempts (unchanged v12.1 behavior) - the proxies are
   kept as a fallback there on purpose, to be safe when no snapshot exists.

@@ -9,7 +9,7 @@
      GitHub Pages snapshot) plus the ten CORS-proxy hosts the fallback pool races
      through. base-uri/form-action/object/frame are closed; referrer is stripped
      so proxied requests never leak the local path (CWE-200). -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: https://smokeping-nl1.servperso.net https://smokeping-de1.servperso.net; connect-src 'self' https://raw.githubusercontent.com https://api.pdok.nl https://stat.ripe.net https://www.odido.nl https://cors-anywhere.herokuapp.com https://reef-proxy.onrender.com https://api.allorigins.win https://api.codetabs.com https://api.cors.lol https://cors.eu.org https://test.cors.workers.dev https://r.jina.ai https://everyorigin.jwvbremen.nl https://whateverorigin.org; base-uri 'none'; form-action 'none'; object-src 'none'; frame-src 'none'; upgrade-insecure-requests">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: https://smokeping-nl1.servperso.net https://smokeping-de1.servperso.net; connect-src 'self' https://raw.githubusercontent.com https://api.pdok.nl https://stat.ripe.net https://www.odido.nl https://cors-anywhere.herokuapp.com https://reef-proxy.onrender.com https://api.allorigins.win https://api.codetabs.com https://api.cors.lol https://cors.eu.org https://test.cors.workers.dev https://everyorigin.jwvbremen.nl https://whateverorigin.org; base-uri 'none'; form-action 'none'; object-src 'none'; frame-src 'none'; upgrade-insecure-requests">
 <title>Odido Community Monitor &middot; for L1 agents</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%239A4600'/%3E%3Ccircle cx='16' cy='16' r='6.5' fill='%23FFDCC4'/%3E%3Ccircle cx='16' cy='16' r='2.4' fill='%239A4600'/%3E%3C/svg%3E">
 <meta name="description" content="Single-file community monitor for Odido L1 agents: outages, firmware updates, regions and solutions.">
@@ -177,6 +177,9 @@ html[data-theme="light"] .chip::before{
   padding:8px 16px;min-height:56px;flex:1 1 260px;min-width:260px}
 .searchwrap:focus-within{background:color-mix(in srgb,var(--pri) 7%,var(--sf-hi));
   box-shadow:0 0 0 2px var(--pri)}
+/* v12.7: the ONE search bar lives in the sticky appbar (present in every view) */
+.appbar-search{display:flex;max-width:1280px;margin:2px auto 0;width:100%}
+.appbar-search .searchwrap{flex:1}
 .search-ic{width:24px;height:24px;color:var(--on-var);flex:none}
 .search{flex:1;min-width:0;background:transparent;border:none;color:var(--on);
   font:14px/1.5 inherit;outline:none;padding:12px 0}
@@ -491,8 +494,8 @@ article,.panel,.gcard,.rcard,.fwcard,.netcard{overflow-wrap:break-word;min-width
       <option value="900">15 min</option>
     </select>
     <select id="pagesSel" aria-label="Maximum activity pages polled per rotation">
-      <option value="1" selected>depth 1</option>
-      <option value="2">depth 2</option>
+      <option value="1">depth 1</option>
+      <option value="2" selected>depth 2</option>
       <option value="3">depth 3</option>
     </select>
     <select id="sortSel" aria-label="Sort mode">
@@ -505,6 +508,16 @@ article,.panel,.gcard,.rcard,.fwcard,.netcard{overflow-wrap:break-word;min-width
     <select id="locSel" aria-label="Filter topics by location (city/region)" hidden>
       <option value="">Location: all</option>
     </select>
+  </div>
+  <!-- v12.7: THE one search bar - lives in the sticky appbar so it is present in
+       EVERY view (previously it sat in the chip bar and the Outages view carried
+       a second address-check input). It doubles as the address check: zip codes,
+       streets and city queries render a region card above the results. -->
+  <div class="appbar-search">
+    <div class="searchwrap" role="search">
+      <svg class="search-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.6-4.6"/></svg>
+      <input class="search" id="search" type="search" placeholder="Search topics, replies, zip codes, streets, cities, devices&hellip;" aria-label="Search topics, replies, regions and devices - available in every view; zip/street/city queries also run the region check">
+    </div>
   </div>
 </header>
 
@@ -525,10 +538,7 @@ article,.panel,.gcard,.rcard,.fwcard,.netcard{overflow-wrap:break-word;min-width
       <input type="checkbox" id="repSw" role="switch">
       <span class="mstrack" aria-hidden="true"><span class="msthumb"></span></span>
     </label>
-    <div class="searchwrap" role="search">
-      <svg class="search-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.6-4.6"/></svg>
-      <input class="search" id="search" type="search" placeholder="Search title, text, replies, region, device&hellip;" aria-label="Search topics and replies">
-    </div>
+    <span class="mut" style="font-size:12px">Search lives in the top bar (every view) - it also checks zip codes, streets and cities.</span>
   </div>
 </nav>
 
@@ -541,8 +551,10 @@ article,.panel,.gcard,.rcard,.fwcard,.netcard{overflow-wrap:break-word;min-width
     Rendo), and - new - it detects Mijn Odido portal outages and login problems purely from community activity
     (multiple distinct reports in 24 h raise an alert strip and a KPI tile; level crossings land in the outage
     history) through public CORS proxies (corsproxy.io is intentionally excluded), and resolves regions via PDOK /
-    Nominatim. Official per-address checkers (KPN WBA/ODF, Glaspoort) and the national grid portal
-    gasenstroomstoringen.nl are one click away in the Outages view. The Netwatch monitors (PingScope Odido probe
+    Nominatim. The single search bar in the top bar is present in every view and doubles as the address
+    check: type a zip code, street or city and the region card (power grid, prefilled Odido checker,
+    matching topics) appears above the results. Official per-address checkers (KPN WBA/ODF, Glaspoort) and
+    the national grid portal gasenstroomstoringen.nl are one click away in the Outages view. The Netwatch monitors (PingScope Odido probe
     matrix incl. FWA 5G via smokeping.hostio.solutions, RIPEstat BGP state, servperso SmokePing looking-glass
     graphs, local odido.nl probe) run without touching your request budget where possible. It remembers which
     route works on your machine.</div>
@@ -561,7 +573,7 @@ article,.panel,.gcard,.rcard,.fwcard,.netcard{overflow-wrap:break-word;min-width
 <script>
 'use strict';
 /* ============================================================================
-   Odido Community Monitor v12.4 - single file, no dependencies
+   Odido Community Monitor v12.7 - single file, no dependencies
    Platform: Gainsight inSided (community.odido.nl)
    Sync: parallel sync engine - every refresh cycle runs ALL lanes CONCURRENTLY
          (community feeds, BOTH outage megathreads, ALL outage trackers, ALL
@@ -885,9 +897,10 @@ const BASE = 'https://community.odido.nl';
 //   reef-get (independent infra, ACAO:*, 50 req/hour).
 //   Kept from earlier verifications (per-IP rate limits only; healthy from
 //   residential browsers): allorigins x2, codetabs x2, cors.lol, cors.eu.org,
-//   zibri demo, everyorigin, whateverorigin, jina.
+//   zibri demo, everyorigin, whateverorigin.
 //   Dead and NOT added: cors.io (homepage), thingproxy/yacdn/cors.zme.ink
-//   (DNS gone), cors.isomorphic-git.org (Cloudflare 403), x2u (API key now).
+//   (DNS gone), cors.isomorphic-git.org (Cloudflare 403), x2u (API key now),
+//   r.jina.ai (401 for keyless requests since 2026-12 - dropped).
 const PROXIES = [
   // tier 1 - verified live 2026-12-07, full-page mirror, ACAO:*
   {id: 'heroku-anywhere', build: (u)=>'https://cors-anywhere.herokuapp.com/'+u}, // Rob--W cors-anywhere demo, mirrors status + headers
@@ -898,7 +911,6 @@ const PROXIES = [
   {id: 'cors.lol', build: (u)=>'https://api.cors.lol/?url='+encodeURIComponent(u)},
   {id: 'cors.eu.org', build: (u)=>'https://cors.eu.org/'+u},
   {id: 'cors.workers.dev', build: (u)=>'https://test.cors.workers.dev/?'+u},
-  {id: 'jina-html', build: (u)=>'https://r.jina.ai/'+u, headers: {'x-return-format': 'html'}}, // anon 20 rpm; IP-reputation gated
   // tier 3 - same backends, separate endpoints/parsers (extra diversity when the
   // primary path of a backend is briefly broken)
   {id: 'allorigins-json', build: (u)=>'https://api.allorigins.win/get?url='+encodeURIComponent(u), json: true},
@@ -906,7 +918,7 @@ const PROXIES = [
   {id: 'everyorigin', build: (u)=>'https://everyorigin.jwvbremen.nl/get?url='+encodeURIComponent(u), json: true},
   {id: 'whateverorigin', build: (u)=>'https://whateverorigin.org/get?url='+encodeURIComponent(u), json: true},
 ];
-const PAGES_DEFAULT = 1; // page 2-3 polled EVERY cycle when enabled (no rotation)
+const PAGES_DEFAULT = 2; // v12.7: pages 1-2 of the recent feed polled EVERY cycle (no rotation)
 const ENRICH_PER_CYCLE = 4;
 const ATTEMPT_TIMEOUT = 15000; // ms per proxy attempt
 const COOLDOWN_BASE_MIN = 10; // first cooldown after a failure
@@ -1758,6 +1770,10 @@ async function resolveGeoEntry(q) {
     if (q.kind==='zip') {
       const d = await pdokQuery(q.zip, 'postcode');
       if (d && d.woonplaatsnaam) return {name: d.woonplaatsnaam, prov: d.provincienaam||'', gemeente: d.gemeentenaam||'', zip: q.zip, via: 'PDOK'};
+    } else if (q.kind==='zip4') {
+      // v12.7: bare 4-digit zip area ("5835") - PDOK resolves it as a free query
+      let d = await pdokQuery(q.zip, null);
+      if (d && d.woonplaatsnaam) return {name: d.woonplaatsnaam, prov: d.provincienaam||'', gemeente: d.gemeentenaam||'', zip: q.zip, via: 'PDOK'};
     } else if (q.kind==='street') {
       let d = await pdokQuery(q.label, 'adres'); // street + housenumber (+ maybe city in label)
       if (!d) d = await pdokQuery(q.label, null); // loose query (street only)
@@ -1768,11 +1784,11 @@ async function resolveGeoEntry(q) {
     }
   } catch (e) {}
   try {
-    const qq = q.kind==='zip' ? (q.zip+' Netherlands') : q.kind==='street' ? (q.label+' Netherlands') : (q.city+' Netherlands');
+    const qq = (q.kind==='zip'||q.kind==='zip4') ? (q.zip+' Netherlands') : q.kind==='street' ? (q.label+' Netherlands') : (q.city+' Netherlands');
     const d = await nominatimQuery(qq);
-    if (d) return {name: d.woonplaatsnaam||q.city||q.zip||q.label, prov: d.provincienaam||'', zip: q.kind==='zip'?q.zip:'', via: 'Nominatim'};
+    if (d) return {name: d.woonplaatsnaam||q.city||q.zip||q.label, prov: d.provincienaam||'', zip: (q.kind==='zip'||q.kind==='zip4')?q.zip:'', via: 'Nominatim'};
   } catch (e) {}
-  return {name: q.kind==='zip' ? q.zip : (q.kind==='street' ? q.label : q.city), prov: '', via: 'unresolved'};
+  return {name: (q.kind==='zip'||q.kind==='zip4') ? q.zip : (q.kind==='street' ? q.label : q.city), prov: '', via: 'unresolved'};
 }
 async function pumpGeoQueue(budget) {
   if (!geoQ.length) return;
@@ -1945,6 +1961,13 @@ function parseFeedDoc(doc, opts) {
       if (prov.length) item.cities = [{name: prov[0].name, prov: prov[0].prov, via: 'list'}];
     }
     item.region = item.cities.length ? item.cities[0] : null;
+    // v12.7: streets + explicit title-location flag at FEED level (parity with the
+    // Actions fetcher) - an address in the TITLE is the strongest region evidence
+    // and feeds the geo queue immediately.
+    item.streets = extractStreets(hay).map((s)=>s.label).slice(0, 4);
+    const tSt = extractStreets(title);
+    item.titleLoc = !!(extractZips(title).length || extractCities(title).length || tSt.length);
+    if (item.titleLoc && tSt.length && !item.streets.includes(tSt[0].label)) item.streets.unshift(tSt[0].label);
     applySpecialTags(item, id); // v12.2: topic 5307 = Klik&Klaar, board 592 = Klik&Klaar
     out.push(item);
   });
@@ -3268,7 +3291,11 @@ function deepEnrich(t, res) {
       t.cities.push(x); names.add(x.name);
     }
   }
-  t.streets = [...new Set(st.map((s)=>s.label))].slice(0, 6);
+  t.streets = [...new Set([...(t.streets||[]), ...st.map((s)=>s.label)])].slice(0, 8);
+  if (!t.titleLoc) { // deep text confirms/sets the title-location flag too
+    const tSt = extractStreets(t.title||'');
+    t.titleLoc = !!(extractZips(t.title||'').length || extractCities(t.title||'').length || tSt.length);
+  }
   if (t.zips.length || (t.cities||[]).length || t.streets.length) {
     t.zipHit = t.zipHit || t.zips[0] || null;
     t.zips.forEach((z2)=>geoQueueZip(z2));
@@ -4227,6 +4254,7 @@ function smartScore(t) {
   if (t.sym==='klik') s+=20;
   if (t.devices&&t.devices.length) s+=30;
   if (t.transport&&t.transport.length) s+=140; // wholesale/transport mention = upstream outage grade
+  if (t.titleLoc) s+=25; // v12.7: address/city in the title = strong local signal
   if (t.announce) s-=250; // staff announcements/promos: keep, but low
   if (t.scanReplies!=null && t.replies>t.scanReplies) s += Math.min(90, (t.replies-t.scanReplies)*15);
   const hours = Math.max(0, (now-act)/3600e3);
@@ -4423,7 +4451,7 @@ function cardHtml(t) {
     const primary = regs[0];
     if (primary && primary.name) {
       const more = regs.length>1 ? ' +'+(regs.length-1) : '';
-      const allNames = regs.map((r)=>r.name+(r.prov?' ('+r.prov+')':'')).join(' | ');
+      const allNames = regs.map((r)=>r.name+(r.prov?' ('+r.prov+')':'')).join(' | ') + (t.titleLoc ? ' (location read from the thread title)' : '');
       badges += '<span class="badge b-reg"'+(allNames?' title="Locations: '+esc(allNames)+'"':'')+'>'+ic('pin')+esc(regionLabel(primary))+more+'</span> ';
       const zHit = primary.kind==='zip' ? primary.hit : null;
       for (const z of (t.zips||[]).slice(0, 2)) {
@@ -4686,9 +4714,7 @@ function outagesPanels() {
   h += ext2Panels();
   h += powerGridHtml();
   h += outageHistoryHtml();
-  h += '<div class="panel"><h3>Check a customer address / zipcode against community signals</h3>' +
-    '<div class="addr"><input id="addrIn" aria-label="Customer zipcode or address" placeholder="e.g. 1072 XX, 9711CS or Amsterdam"><button class="btn-filled" id="addrBtn">Check region</button></div>' +
-    '<div id="addrOut"></div></div>';
+  h += '<div class="hint" style="margin-top:12px">Check a customer address: type the zip code (1072XX or bare "5835"), street or city into the <b>search bar at the top</b> - the region card (power grid for the area, prefilled Odido checker, matching topics) appears above the results in every view.</div>';
   return h;
 }
 /* --- regions view: full per-region tracking across ALL sources --- */
@@ -4847,6 +4873,10 @@ function render() {
     list = sortList(list);
     const shown = list.slice(0, 120);
     let html = '';
+    // v12.7: the ONE search bar also IS the address check - a zip code, street or
+    // city query shows the region card (power grid for the area, prefilled
+    // odido.nl checker, matching community topics) above the results in EVERY view.
+    if (regionQueryHit(query)) html += '<div id="addrOut" class="panel" aria-live="polite"></div>';
     if (activeView==='outages') html += outagesPanels();
     if (activeView==='fiber') html += fiberPanel();
     const partial = query && list.length && list[0]._and === false;
@@ -4857,6 +4887,10 @@ function render() {
     html += shown.length ? shown.map(cardHtml).join('') :
       '<div class="empty">'+(items.size? 'Nothing matches this view.':'No data yet - press <b>Refresh now</b>. If your IT blocks all public proxies, use the backup paste box below.')+'</div>';
     $('#feed').innerHTML = html;
+    // v12.7: re-render cycles (geo resolution, refresh, view switches) rebuild the
+    // feed DOM, so the region card is (re)filled here from the PDOK cache -
+    // instant when cached, one async lookup when new.
+    if (regionQueryHit(query)) addrCheck(query);
   }
   $('#srcinfo').textContent = 'Data source: ' +
     (state.proxy ? state.proxy+' (remembered - fast path)' : 'rotation (first valid answer wins)') +
@@ -4891,19 +4925,52 @@ function renderLocSel() {
     opts.map((o)=>'<option value="'+esc(o[0])+'"'+(o[0]===cur?' selected':'')+'>'+esc(o[1].label)+' - '+o[1].n+'</option>').join('');
 }
 
-/* ---------------- address check ---------------- */
+/* ---------------- address check ----------------
+   v12.7: the ONE search bar doubles as the address check. regionQueryHit() spots
+   zip codes ("1072XX", bare areas "5835"), streets with a house number and known
+   Dutch city names; render() then places the #addrOut region card above the
+   results in EVERY view, fed by setQuery(). */
+function regionQueryHit(q) {
+  const s = String(q||'').trim();
+  if (!s || s.length<4 || s.length>80) return null;
+  if (/[<>"{}]|https?:/i.test(s)) return null; // queries, not locations
+  if (/^[1-9]\d{3}\s?[A-Za-z]{2}$/.test(s)) return {kind: 'zip', val: s};
+  if (/^[1-9]\d{3}$/.test(s)) return {kind: 'zip4', val: s};
+  if (/\d/.test(s) && /[a-zA-Z]{3}/.test(s) && s.split(/\s+/).length<=6) return {kind: 'street', val: s};
+  const low = s.toLowerCase();
+  if (NL_CITIES.some((c)=>String(c.n).toLowerCase()===low)) return {kind: 'city', val: s};
+  return null;
+}
+function setQuery(q, view) {
+  query = String(q||'').trim();
+  $('#search').value = query;
+  if (view) activeView = view;
+  render();
+  const rq = regionQueryHit(query);
+  if (rq) addrCheck(query); // fills #addrOut rendered above the results
+}
 async function addrCheck(q) {
   const box = $('#addrOut');
+  if (!box) return;
   q = q.trim();
   if (!q) return;
+  // renders happen often (geo pump, refresh); skip when this query is already
+  // painted into THIS box instance (a rebuilt feed node resets dataset.done)
+  if (addrCheck._last===q && box.dataset.done==='1') return;
+  addrCheck._last = q;
   box.innerHTML = '<span class="spin" aria-hidden="true"></span> resolving&hellip;';
   let res = null;
   const zipm = q.toUpperCase().match(/^([1-9]\d{3})\s?([A-Za-z]{2})$/);
-  const looksStreet = !zipm && /\d/.test(q) && /[a-zA-Z]{3}/.test(q); // e.g. "Kapitein Hatterasstraat 12"
+  const z4m = !zipm && /^([1-9]\d{3})$/.test(q.trim());
+  const looksStreet = !zipm && !z4m && /\d/.test(q) && /[a-zA-Z]{3}/.test(q); // e.g. "Kapitein Hatterasstraat 12"
   try {
     if (zipm) {
       const key = geoKey('zip', zipm[1]+' '+zipm[2].toUpperCase());
       res = GEO[key] || (await resolveGeoEntry({kind: 'zip', zip: zipm[1]+' '+zipm[2].toUpperCase()}));
+      GEO[key] = res; saveGeo();
+    } else if (z4m) {
+      const key = geoKey('zip4', q.trim());
+      res = GEO[key] || (await resolveGeoEntry({kind: 'zip4', zip: q.trim()}));
       GEO[key] = res; saveGeo();
     } else if (looksStreet) {
       const key = geoKey('street', q);
@@ -4916,10 +4983,13 @@ async function addrCheck(q) {
     }
   } catch (e) {
     box.innerHTML = '<span style="color:var(--err)">lookup failed: '+esc(e.message)+' (PDOK unreachable and Nominatim proxy blocked)</span>';
+    box.dataset.done = '1';
     return;
   }
   if (!res) {
-    box.innerHTML = '<span style="color:var(--warn)">no match found</span>'; return;
+    box.innerHTML = '<span style="color:var(--warn)">no match found</span>';
+    box.dataset.done = '1';
+    return;
   }
   const name = (res.name||'').toLowerCase();
   const zq = (res.zip||'').toUpperCase();
@@ -4960,7 +5030,8 @@ async function addrCheck(q) {
       '<span style="color:var(--on-var);font-size:12px">'+relTime(t.lastAct)+' - '+symLabel(t.sym)+'</span></div>').join('') :
     '<div style="color:var(--on-var)">No community topics match this region in the current cache. Also check <a href="'+esc(threadUrl({url: BASE+'/algemeen-490/is-er-een-storing-bij-internet-tv-van-odido-284385'}))+'" target="_blank" rel="noopener noreferrer">the official outage megathread</a>.</div>';
   box.innerHTML = h;
-  if (!zipm) geoQueueCity(q);
+  box.dataset.done = '1';
+  if (!zipm && !z4m) geoQueueCity(q);
 }
 
 /* ---------------- events & boot ---------------- */
@@ -5001,10 +5072,10 @@ pressable('.gcard', (el)=>{
   state.groupSel = el.dataset.group; activeView = 'all'; persist(); render();
 });
 pressable('.hotrow', (el)=>{
-  query = el.dataset.hot||''; $('#search').value = query; activeView='outages'; render();
+  setQuery(el.dataset.hot||'', 'outages');
 });
 pressable('.rcard', (el)=>{
-  query = el.dataset.hot||''; $('#search').value = query; activeView='all'; render();
+  setQuery(el.dataset.hot||'', 'all');
 });
 $('#feed').addEventListener('click', (e)=>{
   const rangeBtn = e.target.closest('.rangebtn');
@@ -5041,15 +5112,9 @@ $('#feed').addEventListener('click', (e)=>{
     }
     return;
   }
-  if (e.target.closest('#addrBtn')) addrCheck($('#addrIn').value);
-});
-$('#feed').addEventListener('keydown', (e)=>{
-  if (e.key==='Enter' && e.target.id==='addrIn') {
-    addrCheck(e.target.value);
-  }
 });
 $('#search').addEventListener('input', (e)=>{
-  query = e.target.value.trim(); render();
+  setQuery(e.target.value.trim()); // v12.7: one entry point (also runs the region check on location queries)
 });
 $('#refreshBtn').addEventListener('click', ()=>refreshAll(true));
 $('#themeBtn').addEventListener('click', ()=>{
@@ -5261,7 +5326,7 @@ loadPersist();
 render();
 setStatus('stale', 'starting…');
 $('#themeBtn').setAttribute('aria-pressed', String(document.documentElement.dataset.theme==='dark'));
-logLine('boot v12.6: '+PROXIES.length+' routes (heroku-anywhere + reef-get verified live 2026-12-07; corsproxy.io excluded) · grace attempts when all routes cool · PARALLEL SYNC ENGINE: full sweep EVERY cycle, no rotation (community feeds pages 1-'+(settings.pages||PAGES_DEFAULT)+' + unanswered, BOTH outage megathreads, ALL outage trackers, ALL wholesale+supplier trackers incl. KPN WBA/ODF/Reggefiber + ON-NL + Online.nl + Eneco/Essent/Vattenfall/Greenchoice + Freedom fiber-layer RSS, ALL netbeheerders Liander/Stedin(Enduris+Delta)/Enexis/Coteq/Rendo/Westland Infra in parallel + parallel place-detail pass, ALL firmware seeds, community sitemap discovery, both SmokePing vantages + KPN/Ziggo comparison targets, official software-update page, PingScope probe matrix incl. KPN/VodafoneZiggo/Freedom comparison groups, RIPEstat BGP) · per-proxy slot semaphore (max '+PROXY_MAX_CONC+' per host) + least-busy routing + shared request budget + runPool worker lanes · zip/street/place matching into hotspots, POWER badges, address check + prefilled odido.nl checker, start/clear events with 30-day repeat counting · WBA/ODF/Reggefiber transport badges on topics · location badges/sort/filter on every located topic · deep thread scan + parsed reply state (reports/regions/staff + tracker cross-match; raw list behind disclosure; term-filtered best-first on search) · Netwatch (servperso SmokePing looking glasses NL1/DE1 direct graphs, local odido.nl edge probe, FWA symptom tag) · BM25 search with NL/EN synonyms · GitHub Actions data mode (Pages: hydrates data/state.json committed by the 5-min workflow - zero proxies on Pages; proxies stay the engine for standalone use) · MY Odido PORTAL HEALTH (community-driven Mijn Odido portal outage + login detection: per-topic MO badges, 7th KPI tile, Mijn Odido view chip, amber/red alert strip, start/clear events with 30-day repeat counting, server-side portal probe corroboration) · NEW classification: Klik&Klaar tag (topic 5307 + board 592), Delivery/order-status tag, swap-wording outranks order tags (order threads cluster as modem swaps) · v12.6 SYNC HARDENING: snapshot fallback chain Pages > raw.githubusercontent > jsDelivr, auto-retry ladder 75/150/225 s, SYNC DEGRADED status when the snapshot ages past 45 min ');
+logLine('boot v12.7: ONE search bar in the sticky top bar (every view) that also checks TITLES for addresses/cities and doubles as the address check - zip (1072XX / bare 5835), street or city queries render a region card (power grid + prefilled Odido checker + matching topics) above the results in every view · scraper repair: hard IP bot walls fast-exit per host + Wayback archive ladder with 12 h freshness guard, Mijn Odido portal probe proxy fallback + login URL, streets/title-location flags at feed level, recent threads (<2 h) always deep-scanned, feed depth 2 · '+PROXIES.length+' routes (heroku-anywhere + reef-get verified live 2026-12-07; corsproxy.io excluded; r.jina.ai dropped, 401 keyless) · grace attempts when all routes cool · PARALLEL SYNC ENGINE: full sweep EVERY cycle, no rotation (community feeds pages 1-'+(settings.pages||PAGES_DEFAULT)+' + unanswered, BOTH outage megathreads, ALL outage trackers, ALL wholesale+supplier trackers incl. KPN WBA/ODF/Reggefiber + ON-NL + Online.nl + Eneco/Essent/Vattenfall/Greenchoice + Freedom fiber-layer RSS, ALL netbeheerders Liander/Stedin(Enduris+Delta)/Enexis/Coteq/Rendo/Westland Infra in parallel + parallel place-detail pass, ALL firmware seeds, community sitemap discovery, both SmokePing vantages + KPN/Ziggo comparison targets, official software-update page, PingScope probe matrix incl. KPN/VodafoneZiggo/Freedom comparison groups, RIPEstat BGP) · per-proxy slot semaphore (max '+PROXY_MAX_CONC+' per host) + least-busy routing + shared request budget + runPool worker lanes · zip/street/place matching into hotspots, POWER badges, start/clear events with 30-day repeat counting · WBA/ODF/Reggefiber transport badges on topics · location badges/sort/filter on every located topic · deep thread scan + parsed reply state (reports/regions/staff + tracker cross-match; raw list behind disclosure; term-filtered best-first on search) · Netwatch (servperso SmokePing looking glasses NL1/DE1 direct graphs, local odido.nl edge probe, FWA symptom tag) · BM25 search with NL/EN synonyms · GitHub Actions data mode (Pages: hydrates data/state.json committed by the 5-min workflow - zero proxies on Pages; proxies stay the engine for standalone use) · MY Odido PORTAL HEALTH (community-driven Mijn Odido portal outage + login detection: per-topic MO badges, 7th KPI tile, Mijn Odido view chip, amber/red alert strip, start/clear events with 30-day repeat counting, server-side portal probe corroboration) · NEW classification: Klik&Klaar tag (topic 5307 + board 592), Delivery/order-status tag, swap-wording outranks order tags (order threads cluster as modem swaps) · v12.6 SYNC HARDENING: snapshot fallback chain Pages > raw.githubusercontent > jsDelivr, auto-retry ladder 75/150/225 s, SYNC DEGRADED status when the snapshot ages past 45 min ');
 bootDataMode();
 </script>
 </body>
