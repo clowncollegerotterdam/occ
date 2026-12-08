@@ -1,38 +1,38 @@
 {
-  "when": "2026-12-08T03:31:49.836Z",
-  "durationMs": 138382,
+  "when": "2026-12-08T07:44:49.018Z",
+  "durationMs": 167722,
   "version": "12.6",
   "ok": true,
   "changed": true,
-  "topics": 122,
-  "newEvents": 3,
+  "topics": 126,
+  "newEvents": 7,
   "sources": {
-    "supplier": {
-      "ok": 4,
-      "fail": 24,
-      "lastErr": ""
-    },
     "tracker": {
       "ok": 1,
       "fail": 8,
       "lastErr": "HTTP 403"
     },
-    "mijn-portal": {
-      "ok": 0,
-      "fail": 1,
-      "lastErr": "fetch failed"
+    "supplier": {
+      "ok": 1,
+      "fail": 26,
+      "lastErr": "HTTP 403"
     },
     "megathreads": {
       "ok": 2,
       "fail": 0,
       "lastErr": ""
     },
-    "pingscope": {
-      "ok": 2,
+    "mijn-portal": {
+      "ok": 0,
+      "fail": 1,
+      "lastErr": "fetch failed"
+    },
+    "official-updates": {
+      "ok": 1,
       "fail": 0,
       "lastErr": ""
     },
-    "feeds": {
+    "pingscope": {
       "ok": 2,
       "fail": 0,
       "lastErr": ""
@@ -47,8 +47,8 @@
       "fail": 0,
       "lastErr": ""
     },
-    "official-updates": {
-      "ok": 1,
+    "feeds": {
+      "ok": 2,
       "fail": 0,
       "lastErr": ""
     },
@@ -68,7 +68,7 @@
       "lastErr": ""
     },
     "deepscan": {
-      "ok": 12,
+      "ok": 5,
       "fail": 0,
       "lastErr": ""
     }
