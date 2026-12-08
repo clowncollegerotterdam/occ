@@ -37,6 +37,20 @@
        (< 2 h) always get one full deep scan so recent threads are classified
        from their complete text; (5) feed depth default is now 2 pages, deep
        scan budget 14.
+     - v12.8 source audit + widening: every URL re-verified with a live
+       redirect trace -> westlandinfra.nl/storingen/ 301s to /storing-en-
+       onderhoud/ (canonical page now polled directly), kpn.com/storingen 301s
+       to /service/storingen; downdetector.nl is DEAD (DNS gone - allestoringen
+       .nl IS the former Downdetector NL, so the same data family stays polled
+       and the dead entries were removed); downdetector.com is Cloudflare-walled
+       with a paid enterprise API only -> documented, not crawled.
+       NEW sources: Coteq /werkzaamheden (planned grid works incl. postcodes),
+       KPN Community outage signal (community.kpn.com is inSided too - recent-
+       activity scan replaces a megathread watch; KPN has no fixed megathread),
+       Delta Fiber tracker page (allestoringen /storing/delta/), AlleStoringen
+       EN-status variants (/en/status/<provider>/) as extra candidate URLs.
+       Parallel sweep widened: tracker pool 3->6, grid-overview pool 3->7,
+       place-detail pool 4->6, feed pool 3->4, megathread pool 2->3.
      - v12.4 probing guarantees - EVERY source is hit EVERY run in one parallel
        sweep (no per-cycle rotation left except the bounded place-detail and
        deep-scan pools, which cover their whole backlog within the TTL):
@@ -79,7 +93,7 @@ import * as L from './lexicon.mjs';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DATA = path.join(ROOT, 'data');
 const HIST = path.join(DATA, 'history');
-const VERSION = '12.7';
+const VERSION = '12.8';
 
 /* ---------------- config (mirrors the browser file) ---------------- */
 const BASE = 'https://community.odido.nl';
@@ -96,20 +110,71 @@ const FW_SEEDS = [
   {id: '358815', model: 'T-75', url: BASE+'/algemeen-538/zyxel-t-75-hoe-werkt-het-358815'},
   {id: '350643', model: 'T-56', url: BASE+'/algemeen-538/zyxel-t-56-hoe-werkt-het-350643'},
 ];
+/* v12.8 redirect audit - every URL re-verified live (redirect trace, 2026-12-08):
+     westlandinfra.nl/storingen/  301 -> westlandinfra.nl/storing-en-onderhoud/
+                                  (canonical page now polled directly)
+     kpn.com/storingen            301 -> kpn.com/service/storingen
+     downdetector.nl              DEAD - DNS gone since the AlleStoringen rebrand
+                                  (allestoringen.nl IS the former Downdetector
+                                  NL, so the same data family is still polled;
+                                  dead downdetector.nl fallbacks removed)
+     downdetector.com             403 Cloudflare wall; only a paid enterprise
+                                  API exists (downdetectorapi.com) -> documented
+                                  in README, not crawlable for free
+     allestoringen.nl             403 IP wall for datacenter IPs -> answered by
+                                  the v12.7 Wayback ladder; the /en/status/
+                                  <provider>/ (English UI) URLs are added as
+                                  extra candidates where they matter most
+     caiw.nl / storingen.nl       dead / bot-walled -> not sources
+   laneTrackers reads src.urls (candidate list, tried in order) and falls back
+   to [src.url, src.alt] for entries without one. */
 const EXT_SOURCES = [
   {id: 'odido-official', name: 'Odido.nl storingen & onderhoud', url: 'https://www.odido.nl/storingen-en-onderhoud'},
-  {id: 'allestoringen', name: 'AlleStoringen (Downdetector data)', url: 'https://allestoringen.nl/storing/odido/', alt: 'https://www.allestoringen.nl/storing/odido/'},
-  {id: 'downdetector', name: 'Downdetector NL', url: 'https://downdetector.nl/storing/odido/', alt: 'https://www.downdetector.nl/storing/odido/'},
+  {id: 'allestoringen', name: 'AlleStoringen (Downdetector data)', url: 'https://allestoringen.nl/storing/odido/',
+    urls: ['https://allestoringen.nl/storing/odido/', 'https://www.allestoringen.nl/storing/odido/',
+      'https://allestoringen.nl/en/status/odido/']},
 ];
 const EXT2_SOURCES = [
-  {id: 'kpn-wba', name: 'KPN network (WBA / ODF / Reggefiber layer)', url: 'https://allestoringen.nl/storing/kpn/', alt: 'https://www.downdetector.nl/storing/kpn/'},
-  {id: 'kpn-fiber', name: 'KPN fiber layer (Reggefiber)', url: 'https://allestoringen.nl/storing/reggefiber/', alt: 'https://www.downdetector.nl/storing/reggefiber/'},
-  {id: 'onnl', name: 'ON-NL (ex-Reggefiber) netwerk', url: 'https://www.on-nl.com/', alt: 'https://www.on-nl.com/netwerk'},
-  {id: 'online-nl', name: 'Online.nl (KPN network) meldingen', url: 'https://www.online.nl/klantenservice/meldingen-en-storingen'},
-  {id: 'eneco', name: 'Eneco (supplier)', url: 'https://allestoringen.nl/storing/eneco/', alt: 'https://www.allestoringen.nl/storing/eneco/'},
-  {id: 'essent', name: 'Essent (supplier)', url: 'https://allestoringen.nl/storing/essent/', alt: 'https://www.allestoringen.nl/storing/essent/'},
-  {id: 'vattenfall', name: 'Vattenfall (supplier)', url: 'https://allestoringen.nl/storing/vattenfall/', alt: 'https://www.allestoringen.nl/storing/vattenfall/'},
-  {id: 'greenchoice', name: 'Greenchoice (supplier)', url: 'https://allestoringen.nl/storing/greenchoice/', alt: 'https://www.allestoringen.nl/storing/greenchoice/'},
+  {id: 'kpn-wba', name: 'KPN network (WBA / ODF / Reggefiber layer)', url: 'https://allestoringen.nl/storing/kpn/',
+    urls: ['https://allestoringen.nl/storing/kpn/', 'https://www.allestoringen.nl/storing/kpn/'],
+    note: 'wholesale layer Odido rides on - spikes here explain many simultaneous no-internet topics'},
+  {id: 'kpn-fiber', name: 'KPN fiber layer (Reggefiber)', url: 'https://allestoringen.nl/storing/reggefiber/',
+    urls: ['https://allestoringen.nl/storing/reggefiber/', 'https://www.allestoringen.nl/storing/reggefiber/'],
+    note: 'fiber-layer tracker - FTTH faults upstream of Odido (Reggefiber merged into KPN Group)'},
+  /* v12.8: KPN Community runs on the SAME inSided platform as community.odido.nl
+     (verified live: js-thread-id markup + sitemap-topics files), so the feed
+     parser reads it unmodified. KPN has NO fixed outage megathread (unlike
+     Odido's threads 284385/383670; KPN outage reports are scattered across the
+     internet-9 / mobiel-15 boards), so a recent-activity scan IS the KPN
+     equivalent of the megathread watch: the share of outage-classified topics
+     in the newest activity drives the verdict. archive:false - a stale Wayback
+     copy of a live feed must never produce a verdict. */
+  {id: 'kpn-community', name: 'KPN Community outage signal (inSided activity scan)',
+    url: 'https://community.kpn.com/activity/recent?sort=lastActivityAt',
+    note: 'same-platform community scan - KPN has no fixed megathread, so recent outage topics ARE the signal (>=4 strong or >=6 flagged = issues)',
+    archive: false, parse: parseKpnCommunity},
+  {id: 'delta-fiber', name: 'Delta Fiber (DELTA / ex-CaiW)', url: 'https://allestoringen.nl/storing/delta/',
+    urls: ['https://allestoringen.nl/storing/delta/', 'https://www.allestoringen.nl/storing/delta/',
+      'https://allestoringen.nl/en/status/delta/'],
+    note: 'Delta Fiber group tracker (DELTA Zeeland brand; ex-CaiW area is Westland Infra now) - geoblackout.com and delta.nl/klantenservice/storingen stay link-outs (client-rendered / per-address only)'},
+  {id: 'onnl', name: 'ON-NL (ex-Reggefiber) netwerk', url: 'https://www.on-nl.com/',
+    urls: ['https://www.on-nl.com/', 'https://www.on-nl.com/netwerk'],
+    note: 'open fiber network operator (Reggefiber heritage) - status page, best-effort (site is fragile, 5xx bursts)'},
+  {id: 'online-nl', name: 'Online.nl (KPN network) meldingen', url: 'https://www.online.nl/klantenservice/meldingen-en-storingen',
+    note: 'outage notices from a KPN-network ISP - corroborates KPN-layer events'},
+  {id: 'eneco', name: 'Eneco (supplier)', url: 'https://allestoringen.nl/storing/eneco/',
+    urls: ['https://allestoringen.nl/storing/eneco/', 'https://www.allestoringen.nl/storing/eneco/'],
+    note: 'supplier app/service outages; power outages go to the netbeheerder'},
+  {id: 'essent', name: 'Essent (supplier)', url: 'https://allestoringen.nl/storing/essent/',
+    urls: ['https://allestoringen.nl/storing/essent/', 'https://www.allestoringen.nl/storing/essent/',
+      'https://allestoringen.nl/en/status/essent/'],
+    note: 'supplier app/service outages; power outages go to the netbeheerder; EN-status variant per operator request'},
+  {id: 'vattenfall', name: 'Vattenfall (supplier)', url: 'https://allestoringen.nl/storing/vattenfall/',
+    urls: ['https://allestoringen.nl/storing/vattenfall/', 'https://www.allestoringen.nl/storing/vattenfall/'],
+    note: 'supplier app/service outages; power outages go to the netbeheerder'},
+  {id: 'greenchoice', name: 'Greenchoice (supplier)', url: 'https://allestoringen.nl/storing/greenchoice/',
+    urls: ['https://allestoringen.nl/storing/greenchoice/', 'https://www.allestoringen.nl/storing/greenchoice/'],
+    note: 'supplier app/service outages; power outages go to the netbeheerder'},
 ];
 /* v12.6 fiber-layer machine feed: Freedom Internet's outage RSS. Freedom rides
    on the same wholesale fiber layer as Odido (KPN WBA/ODF handover, Reggefiber
@@ -137,13 +202,22 @@ const GRID_SOURCES = [
     cover: 'Limburg · Noord-Brabant · Groningen · Drenthe · Overijssel'},
   {id: 'coteq', short: 'Coteq', name: 'Coteq Netbeheer', mode: 'generic', json: false,
     api: 'https://coteqnetbeheer.nl/storingsoverzicht', alt: 'https://www.coteqnetbeheer.nl/storingsoverzicht', cover: '~60 municipalities Ov/GE/DR'},
+  /* v12.8: Coteq's /werkzaamheden page - planned grid works per municipality
+     with postcode windows and dates (verified live 2026-12). Planned works are
+     maintenance, NOT outages: parseGridGeneric only extracts zip/city evidence
+     (no outage records -> no start/clear events), the cover text says so. */
+  {id: 'coteq-werk', short: 'Coteq works', name: 'Coteq planned works (werkzaamheden)', mode: 'generic', json: false,
+    api: 'https://coteqnetbeheer.nl/werkzaamheden', alt: 'https://www.coteqnetbeheer.nl/werkzaamheden',
+    cover: 'planned maintenance windows per municipality/postcode/date - maintenance, not outages (Almelo, Raalte, Dalfsen ...)'},
   {id: 'rendo', short: 'RENDO', name: 'RENDO Netwerken', mode: 'generic', json: false,
     api: 'https://www.rendonetwerken.nl/storingsoverzicht', alt: 'https://rendonetwerken.nl/storingsoverzicht', cover: 'Noord-Veluwe'},
   {id: 'westland', short: 'Westland Infra', name: 'Westland Infra Netbeheer', mode: 'generic', json: false,
-    api: 'https://westlandinfra.nl/storingen/', alt: 'https://westlandinfra.nl/storing-en-onderhoud',
-    cover: 'Gemeente Westland (Naaldwijk, \'s-Gravenzande, De Lier, Monster, Poeldijk) - regional netbeheerder (ex-Delta service area)'},
+    api: 'https://westlandinfra.nl/storing-en-onderhoud/', alt: 'https://westlandinfra.nl/storingen/',
+    cover: 'Gemeente Westland (Naaldwijk, \'s-Gravenzande, De Lier, Monster, Poeldijk) - regional netbeheerder (ex-Delta service area); /storingen/ 301s to the canonical /storing-en-onderhoud/ page (v12.8 audit)'},
 ];
-const GRID_OP_CONC = 3; const GRID_DETAIL_CONC = 4; const GRID_DETAIL_MAX = 12; const GRID_PLACE_TTL = 20*60e3;
+/* v12.8: pools widened for a faster full sweep (more sources, same wall time):
+   7 operators in the overview pool, 6 in the place-detail pool. */
+const GRID_OP_CONC = 7; const GRID_DETAIL_CONC = 6; const GRID_DETAIL_MAX = 12; const GRID_PLACE_TTL = 20*60e3;
 const SMOKE_HOSTS = [
   {id: 'nl1', name: 'Looking glass NL1 (servperso)', page: 'https://smokeping-nl1.servperso.net/smokeping/smokeping.fcgi?target=NLISP.ODIDONL', tgt: 'ODIDONL'},
   {id: 'de1', name: 'Looking glass DE1 (servperso)', page: 'https://smokeping-de1.servperso.net/smokeping/smokeping.fcgi?target=NLISP.ODIDONL', tgt: 'ODIDONL'},
@@ -896,7 +970,7 @@ async function laneFeeds() {
       mergeTopic(t);
     }
     return arr.length;
-  }), 3);
+  }), 4); // v12.8: pool 3 -> 4
   const n = results.reduce((a, b)=>a+(b||0), 0);
   log('feeds: '+n+' topics from '+urls.length+' page(s)');
   return {n, geoQ};
@@ -908,7 +982,7 @@ async function laneMegathreads() {
     const res = parseTopicHtml(r.txt, u);
     megaIngest(mega, res);
     log('megathread '+mega.id+': '+res.nPosts+' latest posts scanned for regions/symptoms');
-  }), 2);
+  }), 3); // v12.8: pool 2 -> 3
 }
 async function laneOfficialUpdates() {
   const r = await fetchText(OFFICIAL_UPDATE_URL, {lane: 'official-updates', raw: true});
@@ -923,22 +997,49 @@ async function laneOfficialUpdates() {
   state.off = {entries: entries.slice(0, 20), when: Date.now()};
   log('official software-update page: '+entries.length+' entr(ies)'+(ev?', '+ev+' new version event(s)':''));
 }
+/* v12.8: KPN Community outage verdict. parseFeedHtml reads the inSided
+   recent-activity feed of community.kpn.com unmodified (same platform as the
+   Odido community). Only the verdict/note/counters are kept - KPN topics never
+   enter the Odido topic store. Verdict thresholds tuned for a large community:
+   a national KPN incident floods the feed (dozens of flagged topics within the
+   hour), a quiet day stays clear. Throws on a challenge/empty page so the
+   candidate-URL loop and the recheck-preservation logic in laneTrackers apply. */
+function parseKpnCommunity(txt) {
+  const items = parseFeedHtml(txt, {});
+  if (!items.length) throw new Error('no topics parsed from KPN activity feed');
+  const flagged = items.filter((t)=>t.outage && t.outage.yes);
+  const strong = flagged.filter((t)=>t.outage.strong).length;
+  const cities = [...new Set(flagged.flatMap((t)=>(t.cities||[]).map((c)=>c.name)))].slice(0, 6);
+  let state = 'clear';
+  if (strong >= 4 || flagged.length >= 6) state = 'issues';
+  else if (flagged.length >= 3) state = 'possible';
+  let note = state==='clear'
+    ? 'no outage spike in the latest community activity ('+items.length+' recent topics scanned)'
+    : flagged.length+' outage-topic(s) of '+items.length+' recent topics'+(strong?' ('+strong+' strong)':'');
+  if (flagged.length) note += ' - e.g. "'+String(flagged[0].title||'').slice(0, 80)+'"';
+  if (cities.length) note += ' \u00b7 regions named: '+cities.slice(0, 5).join(', ');
+  return {state, note, reports: items.length, flagged: flagged.length, cities};
+}
 async function laneTrackers(store, sources, laneName) {
   await runPool(sources.map((src)=>async ()=>{
     const prevState = state[store][src.id] && state[store][src.id].state;
-    // primary + www-variant candidate: some bot walls only sit on one host form
-    const urls = [src.url, src.alt].filter(Boolean);
+    // v12.8: candidate URL list - src.urls (primary + www variant + EN-status
+    // variant where defined) supersedes url+alt; some bot walls only sit on one
+    // host form, and archived copies exist per URL shape
+    const urls = src.urls || [src.url, src.alt].filter(Boolean);
     let lastErr = null;
     for (const u of urls) {
       try {
-        const r = await fetchText(u, {lane: laneName, raw: true});
+        const r = await fetchText(u, {lane: laneName, raw: true, archive: src.archive!==false});
         // v12.7: an archive snapshot older than 12 h must never produce a fresh
         // verdict (or a start/clear event) - treat it like a recheck failure and
         // keep the last known state instead.
         if (r.via==='archive' && r.archAge!=null && r.archAge > 12*3600e3) {
           throw new Error('archive snapshot '+Math.round(r.archAge/3600e3)+' h old - too stale for a verdict');
         }
-        const parsed = L.parseExternal(r.txt);
+        // v12.8: custom parsers (e.g. the KPN Community activity scan) opt out
+        // of the generic tracker page parser
+        const parsed = src.parse ? src.parse(r.txt) : L.parseExternal(r.txt);
         parsed.when = Date.now(); parsed.url = u;
         if (r.via==='archive') {
           parsed.note = (parsed.note ? parsed.note+' - ' : '')+
@@ -970,7 +1071,7 @@ async function laneTrackers(store, sources, laneName) {
         log(laneName+' '+src.id+' fail: '+lastErr.message);
       }
     }
-  }), 3);
+  }), 6); // v12.8: pool 3 -> 6 (13 tracker/supplier sources now, same wall time)
 }
 async function laneGrid() {
   // 1) overview: ALL operators every run
@@ -1589,6 +1690,10 @@ if (process.argv[2]==='selftest') {
 /* ---------------- main ---------------- */
 async function main() {
   loadPrev();
+  // v12.8: prune records of sources that no longer exist (e.g. the dead
+  // downdetector.nl entries) so stale verdicts cannot linger in the snapshot
+  for (const k of Object.keys(state.ext||{})) if (!EXT_SOURCES.some((s)=>s.id===k)) delete state.ext[k];
+  for (const k of Object.keys(state.ext2||{})) if (!EXT2_SOURCES.some((s)=>s.id===k)) delete state.ext2[k];
   const stats = {};
   const geoQ = [];
   const t0 = Date.now();

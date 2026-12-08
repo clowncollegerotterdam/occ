@@ -573,7 +573,7 @@ article,.panel,.gcard,.rcard,.fwcard,.netcard{overflow-wrap:break-word;min-width
 <script>
 'use strict';
 /* ============================================================================
-   Odido Community Monitor v12.7 - single file, no dependencies
+   Odido Community Monitor v12.8 - single file, no dependencies
    Platform: Gainsight inSided (community.odido.nl)
    Sync: parallel sync engine - every refresh cycle runs ALL lanes CONCURRENTLY
          (community feeds, BOTH outage megathreads, ALL outage trackers, ALL
@@ -656,7 +656,7 @@ function safeParse(txt) {
 /* OWASP: every URL that came from a scraped page is rendered only when it
    points at an allowlisted https host - blocks javascript:/data: injections
    that could ride along through a compromised proxy response. */
-const SAFE_URL_RE = /^https:\/\/(community\.odido\.nl|www\.odido\.nl|odido\.nl|allestoringen\.nl|www\.allestoringen\.nl|downdetector\.nl|www\.downdetector\.nl|smokeping-nl1\.servperso\.net|smokeping-de1\.servperso\.net|smokeping\.hostio\.solutions|stat\.ripe\.net|web\.stedin\.net|www\.stedin\.net|stedin\.net|www\.liander\.nl|liander\.nl|www\.enexis\.nl|enexis\.nl|coteqnetbeheer\.nl|www\.rendonetwerken\.nl|rendonetwerken\.nl|westlandinfra\.nl|kpn\.com|www\.kpn\.com|glaspoort\.nl|www\.glaspoort\.nl|gasenstroomstoringen\.nl|www\.gasenstroomstoringen\.nl|eneco\.nl|www\.eneco\.nl|essent\.nl|www\.essent\.nl|vattenfall\.nl|www\.vattenfall\.nl|greenchoice\.nl|www\.greenchoice\.nl|freedom\.nl|www\.freedom\.nl|on-nl\.com|www\.on-nl\.com|online\.nl|www\.online\.nl)\//;
+const SAFE_URL_RE = /^https:\/\/(community\.odido\.nl|www\.odido\.nl|odido\.nl|allestoringen\.nl|www\.allestoringen\.nl|downdetector\.nl|www\.downdetector\.nl|smokeping-nl1\.servperso\.net|smokeping-de1\.servperso\.net|smokeping\.hostio\.solutions|stat\.ripe\.net|web\.stedin\.net|www\.stedin\.net|stedin\.net|www\.liander\.nl|liander\.nl|www\.enexis\.nl|enexis\.nl|coteqnetbeheer\.nl|www\.rendonetwerken\.nl|rendonetwerken\.nl|westlandinfra\.nl|community\.kpn\.com|geoblackout\.com|kpn\.com|www\.kpn\.com|glaspoort\.nl|www\.glaspoort\.nl|gasenstroomstoringen\.nl|www\.gasenstroomstoringen\.nl|eneco\.nl|www\.eneco\.nl|essent\.nl|www\.essent\.nl|vattenfall\.nl|www\.vattenfall\.nl|greenchoice\.nl|www\.greenchoice\.nl|freedom\.nl|www\.freedom\.nl|on-nl\.com|www\.on-nl\.com|online\.nl|www\.online\.nl)\//;
 function safeUrl(u) {
   u = String(u||''); return SAFE_URL_RE.test(u) ? u : '#';
 }
@@ -969,10 +969,13 @@ const FW_SEEDS = [
 // external outage trackers (fetched through the same proxy pool, best effort)
 const OFFICIAL_UPDATE_URL = 'https://www.odido.nl/service/tv/software-update';
 const OFFICIAL_PAGE_URL = 'https://www.odido.nl/storingen-en-onderhoud';
+/* v12.8: downdetector.nl entry REMOVED - the domain is dead (DNS gone since the
+   AlleStoringen rebrand; allestoringen.nl IS the former Downdetector NL, so the
+   same data family is still polled). downdetector.com is Cloudflare-walled with
+   a paid enterprise API only (downdetectorapi.com) - documented in the README. */
 const EXT_SOURCES = [
   {id: 'odido-official', name: 'Odido.nl storingen & onderhoud', url: OFFICIAL_PAGE_URL},
   {id: 'allestoringen', name: 'AlleStoringen (Downdetector data)', url: 'https://allestoringen.nl/storing/odido/'},
-  {id: 'downdetector', name: 'Downdetector NL', url: 'https://downdetector.nl/storing/odido/'},
 ];
 
 /* v11: second tracker group - wholesale fiber/transport + energy suppliers.
@@ -996,6 +999,15 @@ const EXT2_SOURCES = [
     note: 'wholesale layer Odido rides on - spikes here explain many simultaneous no-internet topics'},
   {id: 'kpn-fiber', name: 'KPN fiber layer (Reggefiber)', url: 'https://allestoringen.nl/storing/reggefiber/',
     note: 'fiber-layer tracker - FTTH faults upstream of Odido (Reggefiber merged into KPN Group)'},
+  /* v12.8: KPN Community (community.kpn.com) runs the SAME inSided platform as
+     the Odido community - KPN has no fixed outage megathread, so the share of
+     outage-classified topics in the newest activity IS the signal. Browser
+     fallback mode parses the feed with a compact DOM scan (parseKpnCommunityDom);
+     Pages mode gets the verdict from the workflow snapshot instead. */
+  {id: 'kpn-community', name: 'KPN Community outage signal (inSided activity scan)', url: 'https://community.kpn.com/activity/recent?sort=lastActivityAt',
+    note: 'same-platform community scan - KPN has no fixed megathread, so recent outage topics ARE the signal (>=4 strong or >=6 flagged = issues)', parse: parseKpnCommunityDom},
+  {id: 'delta-fiber', name: 'Delta Fiber (DELTA / ex-CaiW)', url: 'https://allestoringen.nl/storing/delta/',
+    note: 'Delta Fiber group tracker (DELTA Zeeland brand; ex-CaiW area is Westland Infra now) - geoblackout.com and delta.nl/klantenservice/storingen stay link-outs (client-rendered / per-address only)'},
   {id: 'onnl', name: 'ON-NL (ex-Reggefiber) netwerk', url: 'https://www.on-nl.com/',
     note: 'open fiber network operator (Reggefiber heritage) - status page, best-effort (site is fragile)'},
   {id: 'online-nl', name: 'Online.nl (KPN network) meldingen', url: 'https://www.online.nl/klantenservice/meldingen-en-storingen',
@@ -1068,14 +1080,20 @@ const GRID_SOURCES = [
     url: 'https://coteqnetbeheer.nl/storingsoverzicht',
     api: 'https://coteqnetbeheer.nl/storingsoverzicht',
     cover: '~60 municipalities in Overijssel · Gelderland · Drenthe (Almelo, Raalte, Dalfsen …)'},
+  /* v12.8: Coteq's /werkzaamheden page - planned grid works per municipality
+     with postcode windows and dates. Maintenance, NOT outages (evidence only). */
+  {id: 'coteq-werk', short: 'Coteq works', name: 'Coteq planned works (werkzaamheden)', mode: 'generic', json: false,
+    url: 'https://coteqnetbeheer.nl/werkzaamheden',
+    api: 'https://coteqnetbeheer.nl/werkzaamheden',
+    cover: 'planned maintenance windows per municipality/postcode/date - maintenance, not outages (Almelo, Raalte, Dalfsen …)'},
   {id: 'rendo', short: 'RENDO', name: 'RENDO Netwerken', mode: 'generic', json: false,
     url: 'https://www.rendonetwerken.nl/storingsoverzicht',
     api: 'https://www.rendonetwerken.nl/storingsoverzicht',
     cover: 'Noord-Veluwe (Nunspeet, Elburg, Oldebroek, \'t Harde)'},
   {id: 'westland', short: 'Westland Infra', name: 'Westland Infra Netbeheer', mode: 'generic', json: false,
-    url: 'https://westlandinfra.nl/storingen/',
-    api: 'https://westlandinfra.nl/storingen/',
-    cover: 'Gemeente Westland (Naaldwijk, \'s-Gravenzande, De Lier, Monster, Poeldijk) - regional netbeheerder (ex-Delta service area)'},
+    url: 'https://westlandinfra.nl/storing-en-onderhoud/',
+    api: 'https://westlandinfra.nl/storing-en-onderhoud/',
+    cover: 'Gemeente Westland (Naaldwijk, \'s-Gravenzande, De Lier, Monster, Poeldijk) - regional netbeheerder (ex-Delta service area); /storingen/ 301s to /storing-en-onderhoud/ (v12.8 audit)'},
 ];
 const GRID_PLACE_TTL = 30*60e3; // a place's detailed outage list is refetched after 30 min
 const POWER_MAX_AGE = 12*3600e3; // power events older than 12 h stop matching topics
@@ -1858,6 +1876,40 @@ function regionsOf(t) {
    are head-truncated before parsing. Combined with newest-first thread fetches
    (see sortedTopicUrl) the head is exactly the part that carries the recent posts. */
 const PARSE_CAP = 900000;
+/* v12.8: KPN Community outage verdict (browser fallback mode) - compact DOM
+   scan of the inSided recent-activity feed of community.kpn.com (same platform
+   and same markup as the Odido community). Only the verdict/counters are kept -
+   KPN topics never enter the Odido topic store. */
+function parseKpnCommunityDom(html) {
+  if (/__cf_chl|cf-challenge|Just a moment|challenge-platform/i.test(String(html||'').slice(0, 6000))) {
+    return {state: 'challenge', note: 'bot-check on their side (they block proxy IPs)'};
+  }
+  const doc = docFrom(html);
+  const blocks = [...doc.querySelectorAll('div.qa-topic-block.js-thread')];
+  if (!blocks.length) return {state: 'unknown', note: 'page content not recognized'};
+  let yes = 0, strong = 0;
+  const titles = []; const cities = new Set();
+  for (const block of blocks) {
+    const tEl = block.querySelector('.thread-list-block__title-link');
+    const cEl = block.querySelector('[class*="thread-list-block__content"]');
+    const title = tEl ? tEl.textContent.trim() : '';
+    const excerpt = cEl ? cEl.textContent.trim().slice(0, 320) : '';
+    const v = classifyOutage({title, excerpt, board: '', mega: false});
+    if (v && v.yes) {
+      yes++; if (v.strong) strong++;
+      if (titles.length < 5) titles.push(title);
+    }
+    for (const c of extractCities(title+' '+excerpt)) cities.add(c.name);
+  }
+  const cityArr = [...cities].slice(0, 6);
+  const state = (strong >= 4 || yes >= 6) ? 'issues' : yes >= 3 ? 'possible' : 'clear';
+  let note = state==='clear'
+    ? 'no outage spike in the latest community activity ('+blocks.length+' recent topics scanned)'
+    : yes+' outage-topic(s) of '+blocks.length+' recent topics'+(strong?' ('+strong+' strong)':'');
+  if (titles.length) note += ' - e.g. "'+titles[0].slice(0, 80)+'"';
+  if (cityArr.length) note += ' \u00b7 regions named: '+cityArr.slice(0, 5).join(', ');
+  return {state, note, reports: blocks.length, flagged: yes, cities: cityArr};
+}
 function docFrom(html) {
   if (html.length > PARSE_CAP) html = html.slice(0, PARSE_CAP);
   return new DOMParser().parseFromString(html, 'text/html');
@@ -3530,7 +3582,7 @@ async function refreshAll(force) {
       }
     }));
     // lane 5: ALL external outage trackers every cycle (odido.nl storingen page +
-    // allestoringen + downdetector) - previously two per cycle, full sweep now = one cycle
+    // allestoringen) - previously two per cycle, full sweep now = one cycle
     lanes.push(lane('trackers', async ()=>{
       await runPool(EXT_SOURCES.map((src)=>async ()=>{
         if (!ticket()) return;
@@ -3563,7 +3615,9 @@ async function refreshAll(force) {
         try {
           const prevState = EXT2[src.id] && EXT2[src.id].state;
           const txt = await fetchVia(src.url, {raw: true});
-          const r = parseExternal(txt);
+          // v12.8: custom parsers (e.g. the KPN Community activity scan) opt out
+          // of the generic tracker page parser
+          const r = src.parse ? src.parse(txt) : parseExternal(txt);
           r.when = Date.now(); r.url = src.url;
           EXT2[src.id] = r;
           saveExt2();
@@ -3662,6 +3716,7 @@ function extMatchFor(t) {
   for (const src of [...EXT_SOURCES, ...EXT2_SOURCES]) {
     const st = EXT[src.id] || EXT2[src.id];
     if (!st||!st.when||now-st.when>24*3600e3||!st.cities||!st.cities.length) continue;
+    if (src.id==='delta-fiber') continue; // v12.8: Delta Fiber's own footprint must not confirm Odido regions
     const hit = st.cities.filter((c)=>names.has(String(c).toLowerCase()));
     if (hit.length) out.push({src: src.name, cities: hit});
   }
@@ -4163,11 +4218,12 @@ function hotspots() {
       m.set(key, g);
     }
   }
-  // regional confirmation from external trackers (allestoringen / downdetector
-  // "most reported locations", incl. the v11 group: KPN wholesale + suppliers)
+  // regional confirmation from external trackers (allestoringen "most reported
+  // locations", incl. the v11 group: KPN wholesale + suppliers + KPN Community)
   for (const src of [...EXT_SOURCES, ...EXT2_SOURCES]) {
     const st = EXT[src.id] || EXT2[src.id];
     if (!st||!st.when||now-st.when>24*3600e3||!st.cities||!st.cities.length) continue;
+    if (src.id==='delta-fiber') continue; // v12.8: Delta Fiber's own footprint must not confirm Odido regions
     for (const cn of st.cities) {
       const base = NL_CITIES.find((c)=>c.n.toLowerCase()===cn.toLowerCase());
       const key = (base?base.prov:'')+'|'+(base?base.n:cn);
@@ -4662,7 +4718,7 @@ function extStatusRows() {
    (KPN checker, Glaspoort). */
 function ext2Panels() {
   let h = '<div class="panel"><h3>'+ic('net', 'ic sm')+' Wholesale fiber (WBA / ODF / Reggefiber) &amp; energy suppliers</h3>' +
-    '<div class="hint">Odido&#39;s fixed network rides on KPN&#39;s wholesale layer: WBA (Wholesale Broadband Access) and the ODF fiber handover point; Reggefiber areas are part of KPN Group. When topics carry the WBA/ODF/REGGEFIBER badge the fault sits UPSTREAM of Odido - a modem reset will not fix it; compare the KPN tracker spike below with the community reports and open the KPN checker for the customer&#39;s address. The power companies (Eneco, Essent, Vattenfall, Greenchoice) are suppliers only: they own no grid, so real power outages always surface through the netbeheerders in the power-grid panel or the national portal (gasenstroomstoringen.nl, 0800-9009); their pages here track supplier-side service/app outages. All providers are polled in parallel every cycle, so the whole group is current after a single refresh.</div>';
+    '<div class="hint">Odido&#39;s fixed network rides on KPN&#39;s wholesale layer: WBA (Wholesale Broadband Access) and the ODF fiber handover point; Reggefiber areas are part of KPN Group. When topics carry the WBA/ODF/REGGEFIBER badge the fault sits UPSTREAM of Odido - a modem reset will not fix it; compare the KPN tracker spike below with the community reports and open the KPN checker for the customer&#39;s address. The power companies (Eneco, Essent, Vattenfall, Greenchoice) are suppliers only: they own no grid, so real power outages always surface through the netbeheerders in the power-grid panel or the national portal (gasenstroomstoringen.nl, 0800-9009); their pages here track supplier-side service/app outages. All providers are polled in parallel every cycle, so the whole group is current after a single refresh. v12.8: the KPN Community row is a recent-activity scan (KPN has no fixed outage megathread), Delta Fiber joined via its allestoringen tracker page, and the dead downdetector.nl entries were removed - allestoringen.nl IS the former Downdetector NL (rebrand), while downdetector.com stays behind a Cloudflare wall with a paid enterprise API only.</div>';
   for (const src of EXT2_SOURCES) {
     const st = EXT2[src.id];
     const dot = !st||!st.when ? 'dim' : st.state==='clear' ? 'live' : st.state==='issues' ? 'off' : 'stale';
@@ -4685,6 +4741,15 @@ function ext2Panels() {
   h += '<div class="extrow"><span class="dot dim" aria-hidden="true"></span><span class="src">'+ic('net', 'ic sm')+' Glaspoort mijn-status (fiber operator)</span>' +
     '<span class="st">KPN co-owned fiber operator covering many Odido fiber areas - status per zip + house number</span>' +
     '<a class="btn-text" href="'+esc(safeUrl(GLASPOORT_URL))+'" target="_blank" rel="noopener noreferrer">open &rarr;</a></div>';
+  /* v12.8: link-outs verified during the source audit - GeoBlackout renders its
+     report map client-side (no scrapeable list -> no fetch budget) and DELTA /
+     Delta Fiber only offers a per-address form. */
+  h += '<div class="extrow"><span class="dot dim" aria-hidden="true"></span><span class="src">'+ic('net', 'ic sm')+' GeoBlackout crowd-report map</span>' +
+    '<span class="st">per-provider crowd reports on a map (client-rendered - no scrapeable list, so no fetch budget) - visual cross-check during spikes: geoblackout.com/nl/report/internet/odido and /internet/delta for Delta Fiber</span>' +
+    '<a class="btn-text" href="https://geoblackout.com/nl/report/internet/odido" target="_blank" rel="noopener noreferrer">open &rarr;</a></div>';
+  h += '<div class="extrow"><span class="dot dim" aria-hidden="true"></span><span class="src">'+ic('net', 'ic sm')+' DELTA (Delta Fiber) storingen &amp; onderhoud</span>' +
+    '<span class="st">official Delta Fiber group checker (DELTA Zeeland brand) - postcode+house form only, no public outage list to scrape; the tracker row above polls the allestoringen Delta Fiber page instead</span>' +
+    '<a class="btn-text" href="https://www.delta.nl/klantenservice/storingen" target="_blank" rel="noopener noreferrer">open &rarr;</a></div>';
   h += '</div>';
   return h;
 }
@@ -4705,7 +4770,7 @@ function outagesPanels() {
         zips + streets + ext + probe + pwrB +
         '<span class="hz">'+(g.n? 'last signal '+relTime(g.last) : 'confirmed by '+(g.probe?'network probe ':(g.pwr?'power grid ':'outage tracker '))+relTime(g.last))+'</span></button>';
     }).join('');
-    h += '<div class="hint">Click a region to filter the list below. Zipcodes (1234 AB, bare "postcode 5835" areas) and street names found anywhere in the thread texts are resolved to city+province via PDOK (direct, no proxy), with Nominatim as fallback. Cities named by allestoringen / downdetector appear as tracker confirmations; degraded PingScope FWA/FttH probes appear as independent network-probe confirmations. See the Regions view for the full per-region breakdown.</div>';
+    h += '<div class="hint">Click a region to filter the list below. Zipcodes (1234 AB, bare "postcode 5835" areas) and street names found anywhere in the thread texts are resolved to city+province via PDOK (direct, no proxy), with Nominatim as fallback. Cities named by the outage trackers appear as tracker confirmations; degraded PingScope FWA/FttH probes appear as independent network-probe confirmations. See the Regions view for the full per-region breakdown.</div>';
   } else {
     h += '<div class="hint">No regional signals yet - zipcodes, street names and place names found in thread texts (e.g. in outage megathreads) appear here once deep-scanned.</div>';
   }
@@ -5326,7 +5391,7 @@ loadPersist();
 render();
 setStatus('stale', 'starting…');
 $('#themeBtn').setAttribute('aria-pressed', String(document.documentElement.dataset.theme==='dark'));
-logLine('boot v12.7: ONE search bar in the sticky top bar (every view) that also checks TITLES for addresses/cities and doubles as the address check - zip (1072XX / bare 5835), street or city queries render a region card (power grid + prefilled Odido checker + matching topics) above the results in every view · scraper repair: hard IP bot walls fast-exit per host + Wayback archive ladder with 12 h freshness guard, Mijn Odido portal probe proxy fallback + login URL, streets/title-location flags at feed level, recent threads (<2 h) always deep-scanned, feed depth 2 · '+PROXIES.length+' routes (heroku-anywhere + reef-get verified live 2026-12-07; corsproxy.io excluded; r.jina.ai dropped, 401 keyless) · grace attempts when all routes cool · PARALLEL SYNC ENGINE: full sweep EVERY cycle, no rotation (community feeds pages 1-'+(settings.pages||PAGES_DEFAULT)+' + unanswered, BOTH outage megathreads, ALL outage trackers, ALL wholesale+supplier trackers incl. KPN WBA/ODF/Reggefiber + ON-NL + Online.nl + Eneco/Essent/Vattenfall/Greenchoice + Freedom fiber-layer RSS, ALL netbeheerders Liander/Stedin(Enduris+Delta)/Enexis/Coteq/Rendo/Westland Infra in parallel + parallel place-detail pass, ALL firmware seeds, community sitemap discovery, both SmokePing vantages + KPN/Ziggo comparison targets, official software-update page, PingScope probe matrix incl. KPN/VodafoneZiggo/Freedom comparison groups, RIPEstat BGP) · per-proxy slot semaphore (max '+PROXY_MAX_CONC+' per host) + least-busy routing + shared request budget + runPool worker lanes · zip/street/place matching into hotspots, POWER badges, start/clear events with 30-day repeat counting · WBA/ODF/Reggefiber transport badges on topics · location badges/sort/filter on every located topic · deep thread scan + parsed reply state (reports/regions/staff + tracker cross-match; raw list behind disclosure; term-filtered best-first on search) · Netwatch (servperso SmokePing looking glasses NL1/DE1 direct graphs, local odido.nl edge probe, FWA symptom tag) · BM25 search with NL/EN synonyms · GitHub Actions data mode (Pages: hydrates data/state.json committed by the 5-min workflow - zero proxies on Pages; proxies stay the engine for standalone use) · MY Odido PORTAL HEALTH (community-driven Mijn Odido portal outage + login detection: per-topic MO badges, 7th KPI tile, Mijn Odido view chip, amber/red alert strip, start/clear events with 30-day repeat counting, server-side portal probe corroboration) · NEW classification: Klik&Klaar tag (topic 5307 + board 592), Delivery/order-status tag, swap-wording outranks order tags (order threads cluster as modem swaps) · v12.6 SYNC HARDENING: snapshot fallback chain Pages > raw.githubusercontent > jsDelivr, auto-retry ladder 75/150/225 s, SYNC DEGRADED status when the snapshot ages past 45 min ');
+logLine('boot v12.8: NEW SOURCES (Coteq werkzaamheden planned-works grid source, KPN Community inSided activity scan as the KPN megathread-equivalent outage signal, Delta Fiber tracker page, AlleStoringen EN-status candidate URLs) · URL AUDIT (westlandinfra.nl/storing-en-onderhoud/ canonical - /storingen/ 301s there; dead downdetector.nl entries removed, allestoringen.nl IS the former Downdetector NL; downdetector.com stays Cloudflare-walled with a paid API only; geoblackout.com + delta.nl link-outs) · WIDER POOLS (trackers 6, grid ops 7, place detail 6) · v12.7: ONE search bar in the sticky top bar (every view) that also checks TITLES for addresses/cities and doubles as the address check - zip (1072XX / bare 5835), street or city queries render a region card (power grid + prefilled Odido checker + matching topics) above the results in every view · scraper repair: hard IP bot walls fast-exit per host + Wayback archive ladder with 12 h freshness guard, Mijn Odido portal probe proxy fallback + login URL, streets/title-location flags at feed level, recent threads (<2 h) always deep-scanned, feed depth 2 · '+PROXIES.length+' routes (heroku-anywhere + reef-get verified live 2026-12-07; corsproxy.io excluded; r.jina.ai dropped, 401 keyless) · grace attempts when all routes cool · PARALLEL SYNC ENGINE: full sweep EVERY cycle, no rotation (community feeds pages 1-'+(settings.pages||PAGES_DEFAULT)+' + unanswered, BOTH outage megathreads, ALL outage trackers, ALL wholesale+supplier trackers incl. KPN WBA/ODF/Reggefiber + ON-NL + Online.nl + Eneco/Essent/Vattenfall/Greenchoice + Freedom fiber-layer RSS, ALL netbeheerders Liander/Stedin(Enduris+Delta)/Enexis/Coteq/Rendo/Westland Infra in parallel + parallel place-detail pass, ALL firmware seeds, community sitemap discovery, both SmokePing vantages + KPN/Ziggo comparison targets, official software-update page, PingScope probe matrix incl. KPN/VodafoneZiggo/Freedom comparison groups, RIPEstat BGP) · per-proxy slot semaphore (max '+PROXY_MAX_CONC+' per host) + least-busy routing + shared request budget + runPool worker lanes · zip/street/place matching into hotspots, POWER badges, start/clear events with 30-day repeat counting · WBA/ODF/Reggefiber transport badges on topics · location badges/sort/filter on every located topic · deep thread scan + parsed reply state (reports/regions/staff + tracker cross-match; raw list behind disclosure; term-filtered best-first on search) · Netwatch (servperso SmokePing looking glasses NL1/DE1 direct graphs, local odido.nl edge probe, FWA symptom tag) · BM25 search with NL/EN synonyms · GitHub Actions data mode (Pages: hydrates data/state.json committed by the 5-min workflow - zero proxies on Pages; proxies stay the engine for standalone use) · MY Odido PORTAL HEALTH (community-driven Mijn Odido portal outage + login detection: per-topic MO badges, 7th KPI tile, Mijn Odido view chip, amber/red alert strip, start/clear events with 30-day repeat counting, server-side portal probe corroboration) · NEW classification: Klik&Klaar tag (topic 5307 + board 592), Delivery/order-status tag, swap-wording outranks order tags (order threads cluster as modem swaps) · v12.6 SYNC HARDENING: snapshot fallback chain Pages > raw.githubusercontent > jsDelivr, auto-retry ladder 75/150/225 s, SYNC DEGRADED status when the snapshot ages past 45 min ');
 bootDataMode();
 </script>
 </body>

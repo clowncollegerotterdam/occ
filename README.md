@@ -179,7 +179,55 @@ tracker 8x 403, mijn-portal "fetch failed", power-grid fails):
   devices), not just the 320-character feed excerpt; feed depth defaults to 2
   pages and the deep-scan budget is 14 per run.
 
-## Data sources & public APIs (v12.6 inventory)
+### v12.8 - source audit, KPN Community + Delta Fiber + Coteq works, faster pools
+
+**URL audit** (every source re-verified with a live redirect trace):
+
+- `westlandinfra.nl/storingen/` **301-redirects** to
+  `westlandinfra.nl/storing-en-onderhoud/` - the canonical page is polled
+  directly now (no redirect-dependent verdicts).
+- `kpn.com/storingen` 301s to `kpn.com/service/storingen` (link-out updated).
+- **downdetector.nl is dead** - the domain lost DNS since the AlleStoringen
+  rebrand (allestoringen.nl IS the former Downdetector NL, so the same report
+  data family is still polled). All `downdetector.nl` fallback URLs were
+  removed from the tracker entries.
+- **downdetector.com** is Cloudflare-walled for datacenter IPs and offers only
+  a **paid enterprise API** (`downdetectorapi.com`) - no free crawlable channel,
+  so it stays documented-not-crawled. AlleStoringen covers the Dutch report
+  data instead.
+- **allestoringen.nl API check**: `/wp-json/` and `/api/status` answer with the
+  same 403 IP wall as the pages - no public API; the Wayback ladder stays the
+  fallback channel. The English-UI variants (`/en/status/<provider>/`) were
+  added as extra candidate URLs for Odido, Essent and Delta Fiber.
+- **geoblackout.com** (crowd-report maps for Odido, Delta Fiber, ...) renders
+  its data client-side (no SSR list, no public JSON) -> kept as a link-out, not
+  a polled source. Same for `delta.nl/klantenservice/storingen` (per-address
+  form only) and `storingen.nl` / `caiw.nl` (bot-walled / dead).
+
+**New sources:**
+
+- **Coteq planned works** - `coteqnetbeheer.nl/werkzaamheden`: per-municipality
+  maintenance windows with postcode + date (evidence only; no outage events).
+- **KPN Community outage signal** - `community.kpn.com` runs the SAME inSided
+  platform as the Odido community (verified: `js-thread-id` markup +
+  `sitemap-topics` files). KPN has no fixed outage megathread (reports are
+  scattered across the internet-9 / mobiel-15 boards), so the share of
+  outage-classified topics in the newest community activity IS the signal:
+  >= 4 strong or >= 6 flagged topics = issues, >= 3 = possible. KPN topics
+  never enter the Odido topic store - only the verdict/counters land in the
+  wholesale panel.
+- **Delta Fiber tracker** - `allestoringen.nl/storing/delta/` (+ EN-status
+  variant) joins the wholesale/supplier panel; DELTA (Zeeland) is the Delta
+  Fiber brand (the ex-CaiW area is Westland Infra today).
+
+**Faster + more parallel:** with the new sources on board the pools widened -
+tracker/supplier pool 3 -> 6, grid-overview pool 3 -> 7, place-detail pool
+4 -> 6, feed pool 3 -> 4, megathread pool 2 -> 3. The wall-clock budget stays
+190 s inside `timeout-minutes: 6`. Workflow dependencies updated
+(`actions/checkout@v7`; the setup-node note now points at v7 / node 22 - both
+run on the node24 runtime).
+
+## Data sources & public APIs (v12.8 inventory)
 
 Everything below is fetched EVERY run; no per-cycle rotation. Verified live
 December 2026. Endpoints marked API/JSON/RSS are machine-readable and can be
@@ -193,10 +241,11 @@ reused in other tooling without this project.
 | Odido official | storingen & onderhoud | `odido.nl/storingen-en-onderhoud` | HTML |
 | Odido official | TV software updates | `odido.nl/service/tv/software-update` | HTML |
 | Odido official | Mijn Odido portal probe | `mijn.odido.nl` (5xx/network = down, Akamai 403/429 = bot wall) | HTTP probe |
-| Trackers | AlleStoringen / Downdetector NL | `allestoringen.nl/storing/odido/`, `downdetector.nl/storing/odido/` | HTML (bot-walled, proxied) |
-| Fiber (FTTH) | KPN WBA/ODF layer | `allestoringen.nl/storing/kpn/` (alt: downdetector KPN) | HTML |
-| Fiber (FTTH) | Reggefiber layer | `allestoringen.nl/storing/reggefiber/` (alt: downdetector) | HTML |
+| Trackers | AlleStoringen (former Downdetector NL) | `allestoringen.nl/storing/odido/` (+ `/en/status/odido/` variant) | HTML (bot-walled -> Wayback ladder) |
+| Fiber (FTTH) | KPN WBA/ODF layer | `allestoringen.nl/storing/kpn/` (www variant) | HTML |
+| Fiber (FTTH) | Reggefiber layer | `allestoringen.nl/storing/reggefiber/` (www variant) | HTML |
 | Fiber (FTTH) | **ON-NL (ex-Reggefiber) (v12.6)** | `on-nl.com` | HTML (site is fragile/520-prone, best-effort) |
+| Fiber (FTTH) | **KPN Community outage signal (v12.8)** | `community.kpn.com/activity/recent` (inSided - same engine as Odido; KPN has no fixed megathread) | HTML scan |
 | Fiber (FTTH) | **Freedom RSS - official KPN/Reggefiber/ODF/WBA incidents (v12.6)** | `freedom.nl/storingen/rss/feed.xml` | **RSS** |
 | Fiber (FTTH) | **Online.nl (KPN network) notices (v12.6)** | `online.nl/klantenservice/meldingen-en-storingen` | HTML (Cloudflare) |
 | FWA | PingScope Odido FWA 5G probes (8 cities) | `smokeping.hostio.solutions/api/tree` + `/api/history`, header `x-pingscope: 1` | **JSON API** |
@@ -207,16 +256,24 @@ reused in other tooling without this project.
 | Power grid | Liander (Alliander) | `liander.nl/api/outages/unresolved/locations` + `/api/outages/on-location/<CITY>` | **JSON API** |
 | Power grid | Stedin Group (Stedin + Enduris + De Netwerk Groep; enduris.nl 301s to Stedin, Zeeland places verified in payload) | `web.stedin.net/api/sitecore/storingen/places?active=true` (+ per-place) | **JSON API** |
 | Power grid | Enexis (incl. place detail pages) | `enexis.nl/storingen-en-onderhoud[/<place>]` | HTML (SSR tables) |
-| Power grid | Coteq / Rendo (bot-protected, best-effort) | `coteqnetbeheer.nl/storingsoverzicht`, `rendonetwerken.nl/storingsoverzicht` | HTML |
-| Power grid | **Westland Infra (v12.6)** | `westlandinfra.nl/storingen/` | HTML (informational page; state + zip evidence) |
+| Power grid | Coteq / Rendo (bot-protected, best-effort) + **Coteq planned works (v12.8)** | `coteqnetbeheer.nl/storingsoverzicht` + `/werkzaamheden`, `rendonetwerken.nl/storingsoverzicht` | HTML |
+| Power grid | **Westland Infra (v12.6)** | `westlandinfra.nl/storing-en-onderhoud/` (canonical since the v12.8 audit; `/storingen/` 301s there) | HTML (informational page; state + zip evidence) |
 | Power grid | national portal (link-out) | `gasenstroomstoringen.nl` (Netbeheer Nederland, 0800-9009) | web |
-| Suppliers | Eneco / Essent / Vattenfall / Greenchoice report spikes | `allestoringen.nl/storing/<supplier>/` | HTML |
+| Suppliers | Eneco / Essent / Vattenfall / Greenchoice report spikes | `allestoringen.nl/storing/<supplier>/` (+ `/en/status/` variants) | HTML |
+| Providers | **Delta Fiber / DELTA (v12.8)** | `allestoringen.nl/storing/delta/` (+ `/en/status/delta/`) | HTML (bot-walled -> Wayback ladder) |
 | Geo | PDOK locatieserver | `api.pdok.nl/bzk/locatieserver/search/v3_1/free` | **JSON API** |
 
 Notes: kpn.com/service/storingen is a client-side per-address checker with no
-scrapeable list (link-out); glaspoort.nl/mijn-status is per-address too. There
-is no public inSided REST API and no RSS on community.odido.nl (404s verified)
-- the sitemap is the machine-readable discovery channel.
+scrapeable list (link-out); glaspoort.nl/mijn-status is per-address too; the
+DELTA (Delta Fiber) checker at delta.nl/klantenservice/storingen is a form-only
+page and geoblackout.com renders its crowd-report map client-side - both are
+link-outs. There is no public inSided REST API and no RSS on community.odido.nl
+(404s verified) - the sitemap is the machine-readable discovery channel. The
+same holds for community.kpn.com (inSided): the recent-activity feed is the
+machine-readable channel there. Downdetector: downdetector.nl is dead (rebrand
+to allestoringen.nl), downdetector.com is Cloudflare-walled with a paid
+enterprise API only (downdetectorapi.com) - allestoringen.nl is the crawlable
+carrier of that report-data family, via the Wayback ladder when IP-walled.
 
 ## Mijn Odido portal health (v12.3, community-driven)
 
