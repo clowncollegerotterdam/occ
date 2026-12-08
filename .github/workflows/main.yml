@@ -12,6 +12,12 @@ name: Odido monitor data refresh
 # (~6 MB XML), Westland Infra grid source, ON-NL/Online.nl trackers, PingScope
 # comparison groups and SmokePing KPN/Ziggo comparison targets - every source
 # is still hit EVERY run (one parallel sweep).
+# v12.7 repairs the failing scrapers: hard IP bot walls (allestoringen,
+# downdetector, rendo, online.nl) are detected once per host and answered by a
+# Wayback Machine snapshot ladder (clearly labelled, 12 h freshness guard) and
+# a shortened proxy ladder; the Mijn Odido portal probe falls back to a proxy
+# route; streets/title locations are extracted at feed level; recent threads
+# (< 2 h) always get one full deep scan; feed depth default 2 pages.
 #
 # FREE-TIER BUDGET (keep in mind):
 #   - PUBLIC repo  : Actions standard runners are free/unlimited -> */5 is fine
