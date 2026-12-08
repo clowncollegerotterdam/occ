@@ -1,12 +1,17 @@
 {
-  "when": "2026-12-08T09:29:23.030Z",
-  "durationMs": 146244,
+  "when": "2026-12-08T10:04:13.489Z",
+  "durationMs": 186358,
   "version": "12.6",
   "ok": true,
   "changed": true,
-  "topics": 133,
+  "topics": 134,
   "newEvents": 1,
   "sources": {
+    "supplier": {
+      "ok": 1,
+      "fail": 26,
+      "lastErr": "HTTP 403"
+    },
     "tracker": {
       "ok": 1,
       "fail": 8,
@@ -17,18 +22,13 @@
       "fail": 1,
       "lastErr": "fetch failed"
     },
-    "supplier": {
-      "ok": 2,
-      "fail": 24,
-      "lastErr": ""
-    },
     "megathreads": {
       "ok": 2,
       "fail": 0,
       "lastErr": ""
     },
-    "pingscope": {
-      "ok": 2,
+    "official-updates": {
+      "ok": 1,
       "fail": 0,
       "lastErr": ""
     },
@@ -37,17 +37,7 @@
       "fail": 2,
       "lastErr": ""
     },
-    "official-updates": {
-      "ok": 1,
-      "fail": 0,
-      "lastErr": ""
-    },
-    "fiber-rss": {
-      "ok": 1,
-      "fail": 0,
-      "lastErr": ""
-    },
-    "feeds": {
+    "pingscope": {
       "ok": 2,
       "fail": 0,
       "lastErr": ""
@@ -57,7 +47,12 @@
       "fail": 0,
       "lastErr": ""
     },
-    "sitemap": {
+    "feeds": {
+      "ok": 2,
+      "fail": 0,
+      "lastErr": ""
+    },
+    "fiber-rss": {
       "ok": 1,
       "fail": 0,
       "lastErr": ""
@@ -67,8 +62,8 @@
       "fail": 0,
       "lastErr": ""
     },
-    "deepscan": {
-      "ok": 12,
+    "sitemap": {
+      "ok": 1,
       "fail": 0,
       "lastErr": ""
     }
