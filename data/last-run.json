@@ -1,12 +1,22 @@
 {
-  "when": "2026-12-08T15:01:41.741Z",
-  "durationMs": 75426,
+  "when": "2026-12-08T15:32:06.202Z",
+  "durationMs": 59313,
   "version": "12.8",
   "ok": true,
   "changed": true,
   "topics": 149,
-  "newEvents": 5,
+  "newEvents": 6,
   "sources": {
+    "tracker": {
+      "ok": 3,
+      "fail": 1,
+      "lastErr": ""
+    },
+    "supplier": {
+      "ok": 18,
+      "fail": 6,
+      "lastErr": ""
+    },
     "megathreads": {
       "ok": 2,
       "fail": 0,
@@ -17,33 +27,28 @@
       "fail": 0,
       "lastErr": ""
     },
-    "supplier": {
-      "ok": 18,
-      "fail": 6,
-      "lastErr": ""
-    },
-    "tracker": {
-      "ok": 3,
-      "fail": 1,
-      "lastErr": ""
-    },
-    "power-grid": {
-      "ok": 14,
-      "fail": 4,
-      "lastErr": ""
-    },
-    "firmware": {
-      "ok": 6,
-      "fail": 0,
-      "lastErr": ""
-    },
     "official-updates": {
       "ok": 1,
       "fail": 0,
       "lastErr": ""
     },
-    "sitemap": {
-      "ok": 1,
+    "power-grid": {
+      "ok": 16,
+      "fail": 1,
+      "lastErr": ""
+    },
+    "mijn-portal": {
+      "ok": 0,
+      "fail": 1,
+      "lastErr": "fetch failed; proxy HTTP 500"
+    },
+    "pingscope": {
+      "ok": 2,
+      "fail": 0,
+      "lastErr": ""
+    },
+    "firmware": {
+      "ok": 6,
       "fail": 0,
       "lastErr": ""
     },
@@ -57,18 +62,13 @@
       "fail": 0,
       "lastErr": ""
     },
-    "mijn-portal": {
-      "ok": 0,
-      "fail": 1,
-      "lastErr": "fetch failed; proxy timeout"
-    },
-    "pingscope": {
-      "ok": 2,
-      "fail": 1,
+    "sitemap": {
+      "ok": 1,
+      "fail": 0,
       "lastErr": ""
     },
     "deepscan": {
-      "ok": 4,
+      "ok": 8,
       "fail": 0,
       "lastErr": ""
     }
