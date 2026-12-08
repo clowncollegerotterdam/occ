@@ -1,19 +1,19 @@
 {
-  "when": "2026-12-08T12:09:13.714Z",
-  "durationMs": 67949,
+  "when": "2026-12-08T12:30:39.429Z",
+  "durationMs": 68049,
   "version": "12.8",
   "ok": true,
   "changed": true,
-  "topics": 144,
+  "topics": 145,
   "newEvents": 8,
   "sources": {
     "tracker": {
-      "ok": 3,
+      "ok": 2,
       "fail": 1,
       "lastErr": ""
     },
     "supplier": {
-      "ok": 17,
+      "ok": 16,
       "fail": 6,
       "lastErr": ""
     },
@@ -22,13 +22,13 @@
       "fail": 0,
       "lastErr": ""
     },
-    "feeds": {
-      "ok": 3,
+    "official-updates": {
+      "ok": 1,
       "fail": 0,
       "lastErr": ""
     },
-    "official-updates": {
-      "ok": 1,
+    "feeds": {
+      "ok": 3,
       "fail": 0,
       "lastErr": ""
     },
