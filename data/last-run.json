@@ -1,40 +1,25 @@
 {
-  "when": "2026-12-08T09:00:54.234Z",
-  "durationMs": 147234,
+  "when": "2026-12-08T09:29:23.030Z",
+  "durationMs": 146244,
   "version": "12.6",
   "ok": true,
   "changed": true,
-  "topics": 129,
-  "newEvents": 8,
+  "topics": 133,
+  "newEvents": 1,
   "sources": {
     "tracker": {
       "ok": 1,
       "fail": 8,
-      "lastErr": "fetch failed"
-    },
-    "supplier": {
-      "ok": 4,
-      "fail": 24,
-      "lastErr": ""
+      "lastErr": "HTTP 403"
     },
     "mijn-portal": {
       "ok": 0,
       "fail": 1,
       "lastErr": "fetch failed"
     },
-    "power-grid": {
-      "ok": 12,
-      "fail": 2,
-      "lastErr": ""
-    },
-    "pingscope": {
+    "supplier": {
       "ok": 2,
-      "fail": 0,
-      "lastErr": ""
-    },
-    "feeds": {
-      "ok": 2,
-      "fail": 0,
+      "fail": 24,
       "lastErr": ""
     },
     "megathreads": {
@@ -42,13 +27,18 @@
       "fail": 0,
       "lastErr": ""
     },
-    "official-updates": {
-      "ok": 1,
+    "pingscope": {
+      "ok": 2,
       "fail": 0,
       "lastErr": ""
     },
-    "firmware": {
-      "ok": 6,
+    "power-grid": {
+      "ok": 14,
+      "fail": 2,
+      "lastErr": ""
+    },
+    "official-updates": {
+      "ok": 1,
       "fail": 0,
       "lastErr": ""
     },
@@ -57,13 +47,23 @@
       "fail": 0,
       "lastErr": ""
     },
-    "smokeping": {
-      "ok": 4,
+    "feeds": {
+      "ok": 2,
+      "fail": 0,
+      "lastErr": ""
+    },
+    "firmware": {
+      "ok": 6,
       "fail": 0,
       "lastErr": ""
     },
     "sitemap": {
       "ok": 1,
+      "fail": 0,
+      "lastErr": ""
+    },
+    "smokeping": {
+      "ok": 4,
       "fail": 0,
       "lastErr": ""
     },
