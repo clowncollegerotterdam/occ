@@ -1,25 +1,20 @@
 {
-  "when": "2026-12-08T12:30:39.429Z",
-  "durationMs": 68049,
+  "when": "2026-12-08T13:11:37.804Z",
+  "durationMs": 63582,
   "version": "12.8",
   "ok": true,
   "changed": true,
   "topics": 145,
-  "newEvents": 8,
+  "newEvents": 5,
   "sources": {
     "tracker": {
-      "ok": 2,
+      "ok": 3,
       "fail": 1,
       "lastErr": ""
     },
     "supplier": {
-      "ok": 16,
+      "ok": 19,
       "fail": 6,
-      "lastErr": ""
-    },
-    "megathreads": {
-      "ok": 2,
-      "fail": 0,
       "lastErr": ""
     },
     "official-updates": {
@@ -27,14 +22,19 @@
       "fail": 0,
       "lastErr": ""
     },
-    "feeds": {
-      "ok": 3,
+    "megathreads": {
+      "ok": 2,
       "fail": 0,
       "lastErr": ""
     },
     "power-grid": {
       "ok": 16,
       "fail": 1,
+      "lastErr": ""
+    },
+    "feeds": {
+      "ok": 3,
+      "fail": 0,
       "lastErr": ""
     },
     "pingscope": {
