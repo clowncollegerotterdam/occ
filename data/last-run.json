@@ -1,29 +1,24 @@
 {
-  "when": "2026-12-10T15:13:54.809Z",
-  "durationMs": 55827,
+  "when": "2026-12-10T18:51:54.865Z",
+  "durationMs": 68789,
   "version": "12.8",
   "ok": true,
   "changed": true,
-  "topics": 214,
-  "newEvents": 6,
+  "topics": 218,
+  "newEvents": 3,
   "sources": {
     "supplier": {
-      "ok": 6,
-      "fail": 6,
-      "lastErr": ""
+      "ok": 2,
+      "fail": 7,
+      "lastErr": "HTTP 444"
     },
     "tracker": {
-      "ok": 2,
+      "ok": 1,
       "fail": 1,
       "lastErr": ""
     },
     "megathreads": {
       "ok": 2,
-      "fail": 0,
-      "lastErr": ""
-    },
-    "official-updates": {
-      "ok": 1,
       "fail": 0,
       "lastErr": ""
     },
@@ -33,8 +28,18 @@
       "lastErr": ""
     },
     "power-grid": {
-      "ok": 16,
+      "ok": 13,
       "fail": 2,
+      "lastErr": ""
+    },
+    "official-updates": {
+      "ok": 1,
+      "fail": 0,
+      "lastErr": ""
+    },
+    "pingscope": {
+      "ok": 2,
+      "fail": 0,
       "lastErr": ""
     },
     "firmware": {
@@ -44,11 +49,6 @@
     },
     "fiber-rss": {
       "ok": 1,
-      "fail": 0,
-      "lastErr": ""
-    },
-    "pingscope": {
-      "ok": 2,
       "fail": 0,
       "lastErr": ""
     },
