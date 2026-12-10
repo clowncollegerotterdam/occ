@@ -1,25 +1,20 @@
 {
-  "when": "2026-12-10T13:05:14.520Z",
-  "durationMs": 63755,
+  "when": "2026-12-10T15:13:54.809Z",
+  "durationMs": 55827,
   "version": "12.8",
   "ok": true,
   "changed": true,
-  "topics": 207,
-  "newEvents": 5,
+  "topics": 214,
+  "newEvents": 6,
   "sources": {
-    "tracker": {
-      "ok": 1,
-      "fail": 1,
-      "lastErr": ""
-    },
     "supplier": {
-      "ok": 3,
+      "ok": 6,
       "fail": 6,
       "lastErr": ""
     },
-    "feeds": {
-      "ok": 3,
-      "fail": 0,
+    "tracker": {
+      "ok": 2,
+      "fail": 1,
       "lastErr": ""
     },
     "megathreads": {
@@ -27,12 +22,27 @@
       "fail": 0,
       "lastErr": ""
     },
+    "official-updates": {
+      "ok": 1,
+      "fail": 0,
+      "lastErr": ""
+    },
+    "feeds": {
+      "ok": 3,
+      "fail": 0,
+      "lastErr": ""
+    },
     "power-grid": {
-      "ok": 15,
+      "ok": 16,
       "fail": 2,
       "lastErr": ""
     },
-    "official-updates": {
+    "firmware": {
+      "ok": 6,
+      "fail": 0,
+      "lastErr": ""
+    },
+    "fiber-rss": {
       "ok": 1,
       "fail": 0,
       "lastErr": ""
@@ -42,23 +52,13 @@
       "fail": 0,
       "lastErr": ""
     },
-    "fiber-rss": {
-      "ok": 1,
-      "fail": 0,
-      "lastErr": ""
-    },
-    "firmware": {
-      "ok": 6,
+    "smokeping": {
+      "ok": 4,
       "fail": 0,
       "lastErr": ""
     },
     "sitemap": {
       "ok": 1,
-      "fail": 0,
-      "lastErr": ""
-    },
-    "smokeping": {
-      "ok": 4,
       "fail": 0,
       "lastErr": ""
     },
