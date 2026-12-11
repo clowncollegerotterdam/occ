@@ -1,30 +1,30 @@
 {
-  "when": "2026-12-11T08:24:20.673Z",
-  "durationMs": 71991,
+  "when": "2026-12-11T09:30:25.175Z",
+  "durationMs": 73058,
   "version": "12.8",
   "ok": true,
   "changed": true,
   "topics": 225,
-  "newEvents": 9,
+  "newEvents": 4,
   "sources": {
     "supplier": {
-      "ok": 7,
+      "ok": 3,
       "fail": 6,
       "lastErr": ""
     },
     "tracker": {
-      "ok": 2,
+      "ok": 1,
       "fail": 1,
+      "lastErr": ""
+    },
+    "power-grid": {
+      "ok": 10,
+      "fail": 10,
       "lastErr": ""
     },
     "megathreads": {
       "ok": 2,
       "fail": 0,
-      "lastErr": ""
-    },
-    "power-grid": {
-      "ok": 13,
-      "fail": 9,
       "lastErr": ""
     },
     "feeds": {
@@ -42,22 +42,12 @@
       "fail": 0,
       "lastErr": ""
     },
-    "fiber-rss": {
-      "ok": 1,
-      "fail": 0,
-      "lastErr": ""
-    },
     "official-updates": {
       "ok": 1,
       "fail": 0,
       "lastErr": ""
     },
-    "mijn-portal": {
-      "ok": 0,
-      "fail": 1,
-      "lastErr": "fetch failed; proxy HTTP 400"
-    },
-    "sitemap": {
+    "fiber-rss": {
       "ok": 1,
       "fail": 0,
       "lastErr": ""
@@ -67,8 +57,18 @@
       "fail": 0,
       "lastErr": ""
     },
+    "sitemap": {
+      "ok": 1,
+      "fail": 0,
+      "lastErr": ""
+    },
+    "mijn-portal": {
+      "ok": 0,
+      "fail": 1,
+      "lastErr": "fetch failed; proxy HTTP 500"
+    },
     "deepscan": {
-      "ok": 14,
+      "ok": 12,
       "fail": 0,
       "lastErr": ""
     }
