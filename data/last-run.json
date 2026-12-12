@@ -1,20 +1,20 @@
 {
-  "when": "2026-12-12T02:46:11.943Z",
-  "durationMs": 62139,
+  "when": "2026-12-12T17:25:28.080Z",
+  "durationMs": 82257,
   "version": "12.8",
   "ok": true,
   "changed": true,
-  "topics": 240,
-  "newEvents": 3,
+  "topics": 248,
+  "newEvents": 9,
   "sources": {
-    "supplier": {
-      "ok": 2,
-      "fail": 6,
-      "lastErr": "HTTP 444"
-    },
     "tracker": {
       "ok": 1,
-      "fail": 1,
+      "fail": 2,
+      "lastErr": "HTTP 403"
+    },
+    "supplier": {
+      "ok": 4,
+      "fail": 5,
       "lastErr": ""
     },
     "megathreads": {
@@ -22,14 +22,14 @@
       "fail": 0,
       "lastErr": ""
     },
-    "official-updates": {
-      "ok": 1,
-      "fail": 0,
-      "lastErr": ""
-    },
     "power-grid": {
       "ok": 12,
       "fail": 2,
+      "lastErr": ""
+    },
+    "official-updates": {
+      "ok": 1,
+      "fail": 0,
       "lastErr": ""
     },
     "feeds": {
@@ -44,7 +44,7 @@
     },
     "pingscope": {
       "ok": 2,
-      "fail": 1,
+      "fail": 0,
       "lastErr": ""
     },
     "fiber-rss": {
@@ -65,11 +65,11 @@
     "mijn-portal": {
       "ok": 0,
       "fail": 1,
-      "lastErr": "fetch failed; proxy HTTP 400"
+      "lastErr": "fetch failed; proxy timeout"
     },
     "deepscan": {
-      "ok": 14,
-      "fail": 0,
+      "ok": 13,
+      "fail": 1,
       "lastErr": ""
     }
   }
