@@ -1,14 +1,14 @@
 {
-  "when": "2026-12-16T03:14:23.520Z",
-  "durationMs": 57843,
+  "when": "2026-12-16T14:25:52.782Z",
+  "durationMs": 67345,
   "version": "12.8",
   "ok": true,
   "changed": true,
-  "topics": 319,
-  "newEvents": 7,
+  "topics": 332,
+  "newEvents": 16,
   "sources": {
     "supplier": {
-      "ok": 5,
+      "ok": 3,
       "fail": 6,
       "lastErr": ""
     },
@@ -17,19 +17,9 @@
       "fail": 1,
       "lastErr": ""
     },
-    "official-updates": {
-      "ok": 1,
-      "fail": 0,
-      "lastErr": ""
-    },
     "megathreads": {
       "ok": 2,
       "fail": 0,
-      "lastErr": ""
-    },
-    "power-grid": {
-      "ok": 15,
-      "fail": 3,
       "lastErr": ""
     },
     "feeds": {
@@ -37,13 +27,23 @@
       "fail": 0,
       "lastErr": ""
     },
-    "firmware": {
-      "ok": 6,
+    "power-grid": {
+      "ok": 15,
+      "fail": 2,
+      "lastErr": ""
+    },
+    "official-updates": {
+      "ok": 1,
       "fail": 0,
       "lastErr": ""
     },
     "pingscope": {
       "ok": 2,
+      "fail": 0,
+      "lastErr": ""
+    },
+    "firmware": {
+      "ok": 6,
       "fail": 0,
       "lastErr": ""
     },
