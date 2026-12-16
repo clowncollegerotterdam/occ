@@ -1,16 +1,16 @@
 {
-  "when": "2026-12-16T14:25:52.782Z",
-  "durationMs": 67345,
+  "when": "2026-12-16T22:16:43.013Z",
+  "durationMs": 68876,
   "version": "12.8",
   "ok": true,
   "changed": true,
-  "topics": 332,
-  "newEvents": 16,
+  "topics": 340,
+  "newEvents": 9,
   "sources": {
     "supplier": {
-      "ok": 3,
+      "ok": 8,
       "fail": 6,
-      "lastErr": ""
+      "lastErr": "HTTP 444"
     },
     "tracker": {
       "ok": 2,
@@ -28,7 +28,7 @@
       "lastErr": ""
     },
     "power-grid": {
-      "ok": 15,
+      "ok": 13,
       "fail": 2,
       "lastErr": ""
     },
@@ -37,14 +37,14 @@
       "fail": 0,
       "lastErr": ""
     },
-    "pingscope": {
-      "ok": 2,
-      "fail": 0,
-      "lastErr": ""
-    },
     "firmware": {
       "ok": 6,
       "fail": 0,
+      "lastErr": ""
+    },
+    "pingscope": {
+      "ok": 2,
+      "fail": 1,
       "lastErr": ""
     },
     "fiber-rss": {
@@ -65,7 +65,7 @@
     "mijn-portal": {
       "ok": 0,
       "fail": 1,
-      "lastErr": "fetch failed; proxy timeout"
+      "lastErr": "fetch failed; proxy HTTP 500"
     },
     "deepscan": {
       "ok": 14,
