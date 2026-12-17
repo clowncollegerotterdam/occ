@@ -1,11 +1,11 @@
 {
-  "when": "2026-12-17T08:46:32.929Z",
-  "durationMs": 53887,
+  "when": "2026-12-17T15:25:56.256Z",
+  "durationMs": 65578,
   "version": "12.8",
   "ok": true,
   "changed": true,
-  "topics": 342,
-  "newEvents": 14,
+  "topics": 356,
+  "newEvents": 7,
   "sources": {
     "tracker": {
       "ok": 1,
@@ -13,13 +13,18 @@
       "lastErr": ""
     },
     "supplier": {
-      "ok": 5,
+      "ok": 2,
       "fail": 6,
-      "lastErr": ""
+      "lastErr": "HTTP 444"
     },
     "megathreads": {
       "ok": 2,
       "fail": 0,
+      "lastErr": ""
+    },
+    "power-grid": {
+      "ok": 15,
+      "fail": 2,
       "lastErr": ""
     },
     "feeds": {
@@ -27,18 +32,13 @@
       "fail": 0,
       "lastErr": ""
     },
-    "official-updates": {
-      "ok": 1,
+    "pingscope": {
+      "ok": 2,
       "fail": 0,
       "lastErr": ""
     },
-    "power-grid": {
-      "ok": 16,
-      "fail": 2,
-      "lastErr": ""
-    },
-    "pingscope": {
-      "ok": 2,
+    "official-updates": {
+      "ok": 1,
       "fail": 0,
       "lastErr": ""
     },
