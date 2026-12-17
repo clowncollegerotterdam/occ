@@ -1,30 +1,25 @@
 {
-  "when": "2026-12-17T15:25:56.256Z",
-  "durationMs": 65578,
+  "when": "2026-12-17T19:52:52.002Z",
+  "durationMs": 61435,
   "version": "12.8",
   "ok": true,
   "changed": true,
-  "topics": 356,
-  "newEvents": 7,
+  "topics": 357,
+  "newEvents": 8,
   "sources": {
-    "tracker": {
-      "ok": 1,
-      "fail": 1,
+    "supplier": {
+      "ok": 6,
+      "fail": 6,
       "lastErr": ""
     },
-    "supplier": {
+    "tracker": {
       "ok": 2,
-      "fail": 6,
-      "lastErr": "HTTP 444"
+      "fail": 1,
+      "lastErr": ""
     },
     "megathreads": {
       "ok": 2,
       "fail": 0,
-      "lastErr": ""
-    },
-    "power-grid": {
-      "ok": 15,
-      "fail": 2,
       "lastErr": ""
     },
     "feeds": {
@@ -32,13 +27,18 @@
       "fail": 0,
       "lastErr": ""
     },
-    "pingscope": {
-      "ok": 2,
+    "official-updates": {
+      "ok": 1,
       "fail": 0,
       "lastErr": ""
     },
-    "official-updates": {
-      "ok": 1,
+    "power-grid": {
+      "ok": 15,
+      "fail": 1,
+      "lastErr": ""
+    },
+    "pingscope": {
+      "ok": 2,
       "fail": 0,
       "lastErr": ""
     },
@@ -52,13 +52,13 @@
       "fail": 0,
       "lastErr": ""
     },
-    "smokeping": {
-      "ok": 4,
+    "sitemap": {
+      "ok": 1,
       "fail": 0,
       "lastErr": ""
     },
-    "sitemap": {
-      "ok": 1,
+    "smokeping": {
+      "ok": 4,
       "fail": 0,
       "lastErr": ""
     },
