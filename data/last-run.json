@@ -1,6 +1,6 @@
 {
-  "when": "2026-12-17T23:11:53.589Z",
-  "durationMs": 78373,
+  "when": "2026-12-18T02:17:38.817Z",
+  "durationMs": 99554,
   "version": "12.8",
   "ok": true,
   "changed": true,
@@ -8,7 +8,7 @@
   "newEvents": 3,
   "sources": {
     "supplier": {
-      "ok": 8,
+      "ok": 5,
       "fail": 6,
       "lastErr": ""
     },
@@ -22,30 +22,20 @@
       "fail": 0,
       "lastErr": ""
     },
-    "official-updates": {
-      "ok": 1,
-      "fail": 0,
-      "lastErr": ""
-    },
     "feeds": {
       "ok": 3,
       "fail": 0,
       "lastErr": ""
     },
-    "power-grid": {
-      "ok": 12,
-      "fail": 1,
-      "lastErr": ""
-    },
-    "pingscope": {
-      "ok": 2,
+    "official-updates": {
+      "ok": 1,
       "fail": 0,
       "lastErr": ""
     },
-    "mijn-portal": {
-      "ok": 0,
-      "fail": 1,
-      "lastErr": "fetch failed; proxy HTTP 500"
+    "power-grid": {
+      "ok": 11,
+      "fail": 9,
+      "lastErr": ""
     },
     "firmware": {
       "ok": 6,
@@ -54,11 +44,11 @@
     },
     "fiber-rss": {
       "ok": 1,
-      "fail": 0,
+      "fail": 1,
       "lastErr": ""
     },
-    "smokeping": {
-      "ok": 4,
+    "pingscope": {
+      "ok": 2,
       "fail": 0,
       "lastErr": ""
     },
@@ -67,8 +57,18 @@
       "fail": 0,
       "lastErr": ""
     },
+    "mijn-portal": {
+      "ok": 0,
+      "fail": 1,
+      "lastErr": "fetch failed; proxy HTTP 502"
+    },
+    "smokeping": {
+      "ok": 4,
+      "fail": 0,
+      "lastErr": ""
+    },
     "deepscan": {
-      "ok": 13,
+      "ok": 9,
       "fail": 1,
       "lastErr": ""
     }
