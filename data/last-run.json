@@ -1,11 +1,11 @@
 {
-  "when": "2026-12-18T15:10:40.497Z",
-  "durationMs": 113711,
+  "when": "2026-12-18T19:44:31.538Z",
+  "durationMs": 73321,
   "version": "12.8",
   "ok": true,
   "changed": true,
-  "topics": 367,
-  "newEvents": 8,
+  "topics": 371,
+  "newEvents": 10,
   "sources": {
     "supplier": {
       "ok": 2,
@@ -13,7 +13,7 @@
       "lastErr": "HTTP 444"
     },
     "tracker": {
-      "ok": 2,
+      "ok": 1,
       "fail": 1,
       "lastErr": ""
     },
@@ -22,14 +22,19 @@
       "fail": 0,
       "lastErr": ""
     },
-    "power-grid": {
-      "ok": 12,
-      "fail": 12,
-      "lastErr": "content rejected (0 bytes)"
-    },
     "feeds": {
       "ok": 3,
       "fail": 0,
+      "lastErr": ""
+    },
+    "official-updates": {
+      "ok": 1,
+      "fail": 0,
+      "lastErr": ""
+    },
+    "power-grid": {
+      "ok": 15,
+      "fail": 2,
       "lastErr": ""
     },
     "pingscope": {
@@ -42,17 +47,7 @@
       "fail": 0,
       "lastErr": ""
     },
-    "official-updates": {
-      "ok": 1,
-      "fail": 0,
-      "lastErr": ""
-    },
     "fiber-rss": {
-      "ok": 1,
-      "fail": 0,
-      "lastErr": ""
-    },
-    "sitemap": {
       "ok": 1,
       "fail": 0,
       "lastErr": ""
@@ -62,14 +57,19 @@
       "fail": 0,
       "lastErr": ""
     },
+    "sitemap": {
+      "ok": 1,
+      "fail": 0,
+      "lastErr": ""
+    },
     "mijn-portal": {
       "ok": 0,
       "fail": 1,
       "lastErr": "fetch failed; proxy timeout"
     },
     "deepscan": {
-      "ok": 14,
-      "fail": 0,
+      "ok": 13,
+      "fail": 1,
       "lastErr": ""
     }
   }
