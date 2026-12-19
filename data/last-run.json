@@ -1,19 +1,19 @@
 {
-  "when": "2026-12-19T02:01:37.428Z",
-  "durationMs": 86543,
+  "when": "2026-12-19T07:40:21.375Z",
+  "durationMs": 73703,
   "version": "12.8",
   "ok": true,
   "changed": true,
-  "topics": 372,
+  "topics": 373,
   "newEvents": 8,
   "sources": {
     "tracker": {
-      "ok": 1,
+      "ok": 2,
       "fail": 1,
       "lastErr": ""
     },
     "supplier": {
-      "ok": 2,
+      "ok": 6,
       "fail": 6,
       "lastErr": "HTTP 444"
     },
@@ -33,17 +33,17 @@
       "lastErr": ""
     },
     "power-grid": {
-      "ok": 14,
-      "fail": 2,
-      "lastErr": ""
-    },
-    "firmware": {
-      "ok": 6,
-      "fail": 0,
+      "ok": 16,
+      "fail": 1,
       "lastErr": ""
     },
     "pingscope": {
       "ok": 2,
+      "fail": 0,
+      "lastErr": ""
+    },
+    "firmware": {
+      "ok": 6,
       "fail": 0,
       "lastErr": ""
     },
@@ -52,13 +52,13 @@
       "fail": 0,
       "lastErr": ""
     },
-    "sitemap": {
-      "ok": 1,
-      "fail": 0,
-      "lastErr": ""
-    },
     "smokeping": {
       "ok": 4,
+      "fail": 1,
+      "lastErr": ""
+    },
+    "sitemap": {
+      "ok": 1,
       "fail": 0,
       "lastErr": ""
     },
@@ -70,7 +70,7 @@
     "deepscan": {
       "ok": 6,
       "fail": 1,
-      "lastErr": ""
+      "lastErr": "HTTP 404"
     }
   }
 }
