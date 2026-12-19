@@ -1,25 +1,20 @@
 {
-  "when": "2026-12-19T13:36:22.554Z",
-  "durationMs": 90802,
+  "when": "2026-12-19T17:52:13.632Z",
+  "durationMs": 70039,
   "version": "12.8",
   "ok": true,
   "changed": true,
-  "topics": 382,
-  "newEvents": 4,
+  "topics": 387,
+  "newEvents": 7,
   "sources": {
     "supplier": {
-      "ok": 2,
+      "ok": 5,
       "fail": 6,
-      "lastErr": "HTTP 444"
-    },
-    "tracker": {
-      "ok": 1,
-      "fail": 1,
       "lastErr": ""
     },
-    "official-updates": {
-      "ok": 1,
-      "fail": 0,
+    "tracker": {
+      "ok": 2,
+      "fail": 1,
       "lastErr": ""
     },
     "megathreads": {
@@ -33,8 +28,13 @@
       "lastErr": ""
     },
     "power-grid": {
-      "ok": 13,
-      "fail": 10,
+      "ok": 15,
+      "fail": 1,
+      "lastErr": ""
+    },
+    "official-updates": {
+      "ok": 1,
+      "fail": 0,
       "lastErr": ""
     },
     "pingscope": {
@@ -49,7 +49,7 @@
     },
     "fiber-rss": {
       "ok": 1,
-      "fail": 1,
+      "fail": 0,
       "lastErr": ""
     },
     "smokeping": {
@@ -68,8 +68,8 @@
       "lastErr": "fetch failed; proxy timeout"
     },
     "deepscan": {
-      "ok": 14,
-      "fail": 0,
+      "ok": 11,
+      "fail": 1,
       "lastErr": ""
     }
   }
