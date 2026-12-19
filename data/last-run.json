@@ -1,20 +1,20 @@
 {
-  "when": "2026-12-19T20:38:22.398Z",
-  "durationMs": 81946,
+  "when": "2026-12-19T23:29:32.200Z",
+  "durationMs": 56643,
   "version": "12.8",
   "ok": true,
   "changed": true,
   "topics": 391,
   "newEvents": 5,
   "sources": {
-    "supplier": {
-      "ok": 4,
-      "fail": 6,
-      "lastErr": ""
-    },
     "tracker": {
       "ok": 1,
       "fail": 1,
+      "lastErr": ""
+    },
+    "supplier": {
+      "ok": 4,
+      "fail": 6,
       "lastErr": ""
     },
     "megathreads": {
@@ -22,9 +22,9 @@
       "fail": 0,
       "lastErr": ""
     },
-    "power-grid": {
-      "ok": 14,
-      "fail": 2,
+    "official-updates": {
+      "ok": 1,
+      "fail": 0,
       "lastErr": ""
     },
     "feeds": {
@@ -32,9 +32,9 @@
       "fail": 0,
       "lastErr": ""
     },
-    "official-updates": {
-      "ok": 1,
-      "fail": 0,
+    "power-grid": {
+      "ok": 12,
+      "fail": 2,
       "lastErr": ""
     },
     "firmware": {
@@ -68,9 +68,9 @@
       "lastErr": "fetch failed; proxy timeout"
     },
     "deepscan": {
-      "ok": 11,
+      "ok": 5,
       "fail": 1,
-      "lastErr": ""
+      "lastErr": "HTTP 404"
     }
   }
 }
