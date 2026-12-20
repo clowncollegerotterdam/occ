@@ -1,19 +1,19 @@
 {
-  "when": "2026-12-20T18:39:02.630Z",
-  "durationMs": 94807,
+  "when": "2026-12-20T21:55:25.604Z",
+  "durationMs": 61735,
   "version": "12.8",
   "ok": true,
   "changed": true,
-  "topics": 407,
-  "newEvents": 7,
+  "topics": 409,
+  "newEvents": 2,
   "sources": {
     "tracker": {
-      "ok": 1,
+      "ok": 2,
       "fail": 1,
       "lastErr": ""
     },
     "supplier": {
-      "ok": 6,
+      "ok": 8,
       "fail": 6,
       "lastErr": ""
     },
@@ -22,9 +22,9 @@
       "fail": 0,
       "lastErr": ""
     },
-    "power-grid": {
-      "ok": 14,
-      "fail": 2,
+    "feeds": {
+      "ok": 3,
+      "fail": 0,
       "lastErr": ""
     },
     "official-updates": {
@@ -32,18 +32,18 @@
       "fail": 0,
       "lastErr": ""
     },
-    "feeds": {
-      "ok": 3,
+    "power-grid": {
+      "ok": 13,
+      "fail": 3,
+      "lastErr": "content rejected (24 bytes)"
+    },
+    "firmware": {
+      "ok": 6,
       "fail": 0,
       "lastErr": ""
     },
     "pingscope": {
       "ok": 2,
-      "fail": 0,
-      "lastErr": ""
-    },
-    "firmware": {
-      "ok": 6,
       "fail": 0,
       "lastErr": ""
     },
@@ -65,10 +65,10 @@
     "mijn-portal": {
       "ok": 0,
       "fail": 1,
-      "lastErr": "fetch failed; proxy timeout"
+      "lastErr": "fetch failed; proxy HTTP 500"
     },
     "deepscan": {
-      "ok": 13,
+      "ok": 9,
       "fail": 1,
       "lastErr": ""
     }
