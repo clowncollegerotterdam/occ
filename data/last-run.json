@@ -1,11 +1,11 @@
 {
-  "when": "2026-12-20T14:21:41.273Z",
-  "durationMs": 90493,
+  "when": "2026-12-20T18:39:02.630Z",
+  "durationMs": 94807,
   "version": "12.8",
   "ok": true,
   "changed": true,
-  "topics": 398,
-  "newEvents": 9,
+  "topics": 407,
+  "newEvents": 7,
   "sources": {
     "tracker": {
       "ok": 1,
@@ -13,17 +13,22 @@
       "lastErr": ""
     },
     "supplier": {
-      "ok": 2,
+      "ok": 6,
       "fail": 6,
-      "lastErr": "HTTP 444"
-    },
-    "official-updates": {
-      "ok": 1,
-      "fail": 0,
       "lastErr": ""
     },
     "megathreads": {
       "ok": 2,
+      "fail": 0,
+      "lastErr": ""
+    },
+    "power-grid": {
+      "ok": 14,
+      "fail": 2,
+      "lastErr": ""
+    },
+    "official-updates": {
+      "ok": 1,
       "fail": 0,
       "lastErr": ""
     },
@@ -32,18 +37,13 @@
       "fail": 0,
       "lastErr": ""
     },
-    "power-grid": {
-      "ok": 16,
-      "fail": 2,
+    "pingscope": {
+      "ok": 2,
+      "fail": 0,
       "lastErr": ""
     },
     "firmware": {
       "ok": 6,
-      "fail": 0,
-      "lastErr": ""
-    },
-    "pingscope": {
-      "ok": 2,
       "fail": 0,
       "lastErr": ""
     },
@@ -68,7 +68,7 @@
       "lastErr": "fetch failed; proxy timeout"
     },
     "deepscan": {
-      "ok": 11,
+      "ok": 13,
       "fail": 1,
       "lastErr": ""
     }
