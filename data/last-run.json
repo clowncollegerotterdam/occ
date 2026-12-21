@@ -1,6 +1,6 @@
 {
-  "when": "2026-12-20T21:55:25.604Z",
-  "durationMs": 61735,
+  "when": "2026-12-21T00:51:56.866Z",
+  "durationMs": 76126,
   "version": "12.8",
   "ok": true,
   "changed": true,
@@ -13,7 +13,7 @@
       "lastErr": ""
     },
     "supplier": {
-      "ok": 8,
+      "ok": 5,
       "fail": 6,
       "lastErr": ""
     },
@@ -22,28 +22,28 @@
       "fail": 0,
       "lastErr": ""
     },
-    "feeds": {
-      "ok": 3,
-      "fail": 0,
-      "lastErr": ""
-    },
     "official-updates": {
       "ok": 1,
       "fail": 0,
       "lastErr": ""
     },
+    "feeds": {
+      "ok": 3,
+      "fail": 0,
+      "lastErr": ""
+    },
     "power-grid": {
       "ok": 13,
-      "fail": 3,
-      "lastErr": "content rejected (24 bytes)"
-    },
-    "firmware": {
-      "ok": 6,
-      "fail": 0,
+      "fail": 2,
       "lastErr": ""
     },
     "pingscope": {
       "ok": 2,
+      "fail": 0,
+      "lastErr": ""
+    },
+    "firmware": {
+      "ok": 6,
       "fail": 0,
       "lastErr": ""
     },
@@ -65,12 +65,12 @@
     "mijn-portal": {
       "ok": 0,
       "fail": 1,
-      "lastErr": "fetch failed; proxy HTTP 500"
+      "lastErr": "fetch failed; proxy HTTP 520"
     },
     "deepscan": {
-      "ok": 9,
+      "ok": 5,
       "fail": 1,
-      "lastErr": ""
+      "lastErr": "HTTP 404"
     }
   }
 }
