@@ -1,14 +1,14 @@
 {
-  "when": "2026-12-21T06:31:30.354Z",
-  "durationMs": 88729,
+  "when": "2026-12-21T16:00:14.011Z",
+  "durationMs": 65303,
   "version": "12.8",
   "ok": true,
   "changed": true,
-  "topics": 411,
-  "newEvents": 2,
+  "topics": 427,
+  "newEvents": 11,
   "sources": {
     "supplier": {
-      "ok": 2,
+      "ok": 4,
       "fail": 6,
       "lastErr": "HTTP 444"
     },
@@ -33,17 +33,17 @@
       "lastErr": ""
     },
     "power-grid": {
-      "ok": 13,
-      "fail": 2,
-      "lastErr": ""
-    },
-    "pingscope": {
-      "ok": 2,
-      "fail": 0,
+      "ok": 14,
+      "fail": 1,
       "lastErr": ""
     },
     "firmware": {
       "ok": 6,
+      "fail": 0,
+      "lastErr": ""
+    },
+    "pingscope": {
+      "ok": 2,
       "fail": 0,
       "lastErr": ""
     },
@@ -68,8 +68,8 @@
       "lastErr": "fetch failed; proxy timeout"
     },
     "deepscan": {
-      "ok": 8,
-      "fail": 1,
+      "ok": 14,
+      "fail": 0,
       "lastErr": ""
     }
   }
