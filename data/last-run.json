@@ -1,15 +1,15 @@
 {
-  "when": "2026-12-22T17:43:27.344Z",
-  "durationMs": 76369,
+  "when": "2026-12-22T22:29:04.910Z",
+  "durationMs": 69836,
   "version": "12.8",
   "ok": true,
   "changed": true,
-  "topics": 497,
-  "newEvents": 7,
+  "topics": 504,
+  "newEvents": 5,
   "sources": {
     "supplier": {
-      "ok": 6,
-      "fail": 6,
+      "ok": 8,
+      "fail": 5,
       "lastErr": ""
     },
     "tracker": {
@@ -22,14 +22,14 @@
       "fail": 0,
       "lastErr": ""
     },
+    "power-grid": {
+      "ok": 14,
+      "fail": 1,
+      "lastErr": ""
+    },
     "feeds": {
       "ok": 3,
       "fail": 0,
-      "lastErr": ""
-    },
-    "power-grid": {
-      "ok": 13,
-      "fail": 2,
       "lastErr": ""
     },
     "official-updates": {
@@ -37,13 +37,18 @@
       "fail": 0,
       "lastErr": ""
     },
-    "firmware": {
-      "ok": 6,
+    "sitemap": {
+      "ok": 1,
       "fail": 0,
       "lastErr": ""
     },
     "pingscope": {
       "ok": 2,
+      "fail": 0,
+      "lastErr": ""
+    },
+    "firmware": {
+      "ok": 6,
       "fail": 0,
       "lastErr": ""
     },
@@ -57,15 +62,10 @@
       "fail": 0,
       "lastErr": ""
     },
-    "sitemap": {
-      "ok": 1,
-      "fail": 0,
-      "lastErr": ""
-    },
     "mijn-portal": {
       "ok": 0,
       "fail": 1,
-      "lastErr": "fetch failed; proxy timeout"
+      "lastErr": "fetch failed; proxy HTTP 500"
     },
     "deepscan": {
       "ok": 14,
