@@ -1,14 +1,14 @@
 {
-  "when": "2026-12-23T16:33:49.689Z",
-  "durationMs": 75030,
+  "when": "2026-12-23T21:31:16.490Z",
+  "durationMs": 91281,
   "version": "12.8",
   "ok": true,
   "changed": true,
-  "topics": 516,
-  "newEvents": 10,
+  "topics": 525,
+  "newEvents": 7,
   "sources": {
     "supplier": {
-      "ok": 4,
+      "ok": 2,
       "fail": 6,
       "lastErr": "HTTP 444"
     },
@@ -22,14 +22,14 @@
       "fail": 0,
       "lastErr": ""
     },
+    "power-grid": {
+      "ok": 13,
+      "fail": 10,
+      "lastErr": ""
+    },
     "feeds": {
       "ok": 3,
       "fail": 0,
-      "lastErr": ""
-    },
-    "power-grid": {
-      "ok": 16,
-      "fail": 1,
       "lastErr": ""
     },
     "official-updates": {
@@ -49,16 +49,16 @@
     },
     "fiber-rss": {
       "ok": 1,
+      "fail": 1,
+      "lastErr": ""
+    },
+    "smokeping": {
+      "ok": 4,
       "fail": 0,
       "lastErr": ""
     },
     "sitemap": {
       "ok": 1,
-      "fail": 0,
-      "lastErr": ""
-    },
-    "smokeping": {
-      "ok": 4,
       "fail": 0,
       "lastErr": ""
     },
