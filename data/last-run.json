@@ -1,20 +1,35 @@
 {
-  "when": "2026-12-25T00:45:54.654Z",
-  "durationMs": 52703,
+  "when": "2026-12-25T07:04:11.056Z",
+  "durationMs": 91628,
   "version": "12.8",
   "ok": true,
   "changed": true,
   "topics": 539,
-  "newEvents": 0,
+  "newEvents": 4,
   "sources": {
     "supplier": {
-      "ok": 2,
+      "ok": 6,
       "fail": 6,
       "lastErr": "HTTP 444"
     },
     "tracker": {
-      "ok": 2,
+      "ok": 1,
       "fail": 1,
+      "lastErr": ""
+    },
+    "power-grid": {
+      "ok": 10,
+      "fail": 10,
+      "lastErr": ""
+    },
+    "sitemap": {
+      "ok": 1,
+      "fail": 0,
+      "lastErr": ""
+    },
+    "feeds": {
+      "ok": 3,
+      "fail": 0,
       "lastErr": ""
     },
     "megathreads": {
@@ -25,16 +40,6 @@
     "official-updates": {
       "ok": 1,
       "fail": 0,
-      "lastErr": ""
-    },
-    "feeds": {
-      "ok": 3,
-      "fail": 0,
-      "lastErr": ""
-    },
-    "power-grid": {
-      "ok": 13,
-      "fail": 2,
       "lastErr": ""
     },
     "firmware": {
@@ -52,11 +57,6 @@
       "fail": 0,
       "lastErr": ""
     },
-    "sitemap": {
-      "ok": 1,
-      "fail": 0,
-      "lastErr": ""
-    },
     "smokeping": {
       "ok": 4,
       "fail": 0,
@@ -65,7 +65,7 @@
     "mijn-portal": {
       "ok": 0,
       "fail": 1,
-      "lastErr": "fetch failed; proxy HTTP 400"
+      "lastErr": "fetch failed; proxy timeout"
     },
     "deepscan": {
       "ok": 14,
