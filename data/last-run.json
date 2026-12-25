@@ -1,20 +1,25 @@
 {
-  "when": "2026-12-25T20:07:32.166Z",
-  "durationMs": 66371,
+  "when": "2026-12-25T23:55:36.926Z",
+  "durationMs": 100711,
   "version": "12.8",
   "ok": true,
   "changed": true,
-  "topics": 545,
-  "newEvents": 10,
+  "topics": 546,
+  "newEvents": 4,
   "sources": {
     "supplier": {
-      "ok": 4,
+      "ok": 5,
       "fail": 6,
-      "lastErr": "HTTP 444"
+      "lastErr": ""
     },
     "tracker": {
-      "ok": 1,
+      "ok": 2,
       "fail": 1,
+      "lastErr": ""
+    },
+    "power-grid": {
+      "ok": 11,
+      "fail": 10,
       "lastErr": ""
     },
     "megathreads": {
@@ -22,9 +27,9 @@
       "fail": 0,
       "lastErr": ""
     },
-    "power-grid": {
-      "ok": 14,
-      "fail": 1,
+    "feeds": {
+      "ok": 3,
+      "fail": 0,
       "lastErr": ""
     },
     "official-updates": {
@@ -34,16 +39,6 @@
     },
     "sitemap": {
       "ok": 1,
-      "fail": 0,
-      "lastErr": ""
-    },
-    "smokeping": {
-      "ok": 4,
-      "fail": 2,
-      "lastErr": ""
-    },
-    "feeds": {
-      "ok": 3,
       "fail": 0,
       "lastErr": ""
     },
@@ -65,10 +60,15 @@
     "mijn-portal": {
       "ok": 0,
       "fail": 1,
-      "lastErr": "fetch failed; proxy timeout"
+      "lastErr": "fetch failed; proxy HTTP 400"
+    },
+    "smokeping": {
+      "ok": 4,
+      "fail": 0,
+      "lastErr": ""
     },
     "deepscan": {
-      "ok": 13,
+      "ok": 12,
       "fail": 1,
       "lastErr": ""
     }
