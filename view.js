@@ -72,6 +72,13 @@ export function formatTime(time, now) {
     `${formatDay(time)}, ${formatClock(time)}`;
 }
 
+/** Writes how long something took, such as "45 min" or "3 h". */
+export function formatDuration(ms) {
+  const minutes = Math.round(ms / MINUTE);
+  if (minutes < 90) return `${Math.max(1, minutes)} min`;
+  return minutes < 48 * 60 ? `${Math.round(minutes / 60)} h` : `${Math.round(minutes / 1440)} days`;
+}
+
 export function formatAge(ms) {
   const minutes = Math.max(0, Math.round(ms / MINUTE));
   if (minutes < 1) return 'just now';
@@ -98,11 +105,18 @@ const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
 export const isNew = (incident, now) => now - incident.seen < NEW_MS;
 
+/** After this time, the data says what was going on and not what is. */
+const OLD_MS = 45 * MINUTE;
+export const isOld = (status, now) => now - status.at > OLD_MS;
+
 /** Lists the sources that are needed to say that an online service works. */
 const ONLINE_SOURCES = ['overview', 'logius', 'ideal'];
 
 /** Says what is known about an online service, such as a bank. */
-export function describeOnline(service, status) {
+export function describeOnline(service, status, now) {
+  if (isOld(status, now)) {
+    return {isBad: false, text: `${service.name}: not checked since ${formatTime(status.at, now)}`};
+  }
   const trouble = status.online.find((item) => item.id === service.id);
   if (trouble) return {isBad: true, text: onlineText(trouble)};
   const isChecked = ONLINE_SOURCES.every((id) => status.sources.find((item) => item.id === id)?.ok);
@@ -191,24 +205,28 @@ export function countMasts(masts, place, km) {
 const sameText = (a, b) => Boolean(a && b) &&
     a.localeCompare(b, 'nl', {sensitivity: 'base'}) === 0;
 
+/** True for planned work that began. A caller notices it like any other outage. */
+export const isPlannedNow = (item, now) => Boolean(item.planned && item.started <= now);
+
 /**
  * Finds what matters for a caller, nearest match first.
  * @param {{zip: string, area: string, town: string, lat: number, lon: number}} place
  */
-export function matchPlace(place, status) {
+export function matchPlace(place, status, now) {
   const rank = (item) => {
     if (place.zip && item.zips?.includes(place.zip)) return 0;
     if (place.area && item.zips?.some((zip) => zip.startsWith(place.area))) return 1;
     if (sameText(item.place, place.town) ||
         item.spots?.some((spot) => sameText(spot.town, place.town))) return 2;
     if (place.lat && spotsOf(item).some((spot) => distanceKm(spot, place) <= NEAR_KM)) return 3;
-    const isNational = !item.place && !item.zips?.length && item.level >= 2;
+    const isNational = !item.place && !item.zips?.length &&
+      (item.level >= 2 || item.type === 'official');
     if (isNational && (!item.province || item.province === place.province)) return 4;
     return null;
   };
   const labels = ['This postcode', 'Same postcode area', 'Same town',
     `Within ${NEAR_KM} km`, 'Wider area'];
-  const incidents = status.incidents.filter((item) => item.level > 0)
+  const incidents = status.incidents.filter((item) => item.level > 0 || isPlannedNow(item, now))
       .map((item) => ({item, rank: rank(item)}))
       .filter((match) => match.rank !== null)
       .sort((a, b) => a.rank - b.rank || b.item.level - a.item.level)
@@ -237,6 +255,10 @@ const TRACKERS = {fiber: 'odido', kpn: 'kpn', odf: 'open-dutch-fiber', dfn: 'del
 /** The names in incidents that belong to a network card. */
 const CARD_NETWORKS = {kpn: 'KPN', odf: 'Open Dutch Fiber', dfn: 'Delta Fiber'};
 
+/** Homes with trouble that make a whole network count as bad. */
+const MIN_BAD_HOMES = 2;
+const BAD_HOMES_SHARE = 0.05;
+
 const isBadState = (state) => state === 'loss' || state === 'slow';
 
 /** Counts homes per province, the largest group first. */
@@ -254,7 +276,11 @@ function countProvinces(homes) {
  */
 export function summarizeNetworks({probes, homes, atlas, routing, globalping, tracker = [],
   incidents = []}) {
-  const live = probes.filter((probe) => !['dead', 'unknown'].includes(probe.state));
+  // One bad measurement can be chance, so it only counts when it repeats.
+  const settle = (list) => list.filter(({state}) => !['dead', 'unknown'].includes(state))
+      .map((item) => isBadState(item.state) && !item.confirmed ? {...item, state: 'ok'} : item);
+  const live = settle(probes);
+  const settledHomes = settle(homes);
   const median = (values) => values.length ?
     values.toSorted((a, b) => a - b)[Math.floor(values.length / 2)] : null;
   const network = (id, name, test, asns = []) => {
@@ -262,21 +288,22 @@ export function summarizeNetworks({probes, homes, atlas, routing, globalping, tr
         {name: label, place, state, ms, loss, owner, drops = []}) => (
       {label, place, state, ms, loss, owner,
         drops: drops.reduce((total, {count}) => total + count, 0)}));
-    const own = homes.filter((home) => asns.includes(home.asn));
-    const judged = own.filter((home) => home.state !== 'unknown');
+    const judged = settledHomes.filter((home) => asns.includes(home.asn));
+    const badHomes = judged.filter((home) => isBadState(home.state)).length;
     const replying = judged.filter((home) => home.state !== 'loss');
     const delays = [...lines, ...judged].map((item) => item.ms).filter((ms) => ms !== null);
     const reports = tracker.find((item) => item.id === TRACKERS[id]) ?? null;
     const extra = globalping.filter((item) => asns.includes(item.asn));
     return {
-      id, name, lines, homes: judged, working: lines.filter((line) => line.state === 'ok').length,
+      id, name, lines, homes: judged, isMeasured: lines.length + judged.length > 0, working: lines.filter((line) => line.state === 'ok').length,
       reports, replying: replying.length, provinces: countProvinces(judged), ms: median(delays),
       extraTowns: [...new Set(extra.map((item) => item.town))].sort((a, b) => a.localeCompare(b)),
       extraHomes: extra.reduce((sum, item) => sum + item.count, 0),
       isBad: lines.some((line) => line.state !== 'ok') ||
         incidents.some((item) => item.level > 1 && item.network &&
           item.network === CARD_NETWORKS[id]) ||
-        judged.some((home) => home.confirmed && isBadState(home.state)) ||
+        // A single home often has a fault of its own.
+        badHomes >= Math.max(MIN_BAD_HOMES, judged.length * BAD_HOMES_SHARE) ||
         [...atlas, ...routing].some((item) => asns.includes(item.asn) && item.state === 'reduced'),
     };
   };

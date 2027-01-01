@@ -15,7 +15,7 @@ import {findVersions} from '../firmware.js';
 import {
   collectStatusThreads, collectTopics, isLive,
 } from './lib/community.mjs';
-import {DAY, HOUR, MAINTENANCE_THREAD, MINUTE, VERSION, WORK_HOURS} from './lib/config.mjs';
+import {DAY, HOUR, MAINTENANCE_THREAD, MINUTE, THRESHOLDS, VERSION, WORK_HOURS} from './lib/config.mjs';
 import {resolveLocations} from './lib/geo.mjs';
 import {buildIncidents, neededLookups, pastDrops, pastOnNetworks, trackChanges} from './lib/incidents.mjs';
 import {
@@ -143,10 +143,12 @@ async function main() {
   const stateFile = path.join(outDir, 'state.json');
   const now = Date.now();
   let state = await readJson(stateFile, {});
-  // An old state would report everything that changed since as new.
-  // The history is valid in every version.
-  if (state.version !== VERSION || now - state.at > 3 * DAY) {
+  if (now - state.at > 3 * DAY) {
+    // An old state would report everything that changed since as new.
     state = {history: state.history, events: state.events, firmware: state.firmware};
+  } else if (state.version !== VERSION) {
+    // A new version can read these in another way. What is usual stays valid.
+    state = {...state, sources: {}, topics: []};
   }
   state.sources ??= {};
   const pops = (await readJson(path.join(ROOT, 'data', 'pops.json'), {pops: []})).pops;
@@ -169,6 +171,10 @@ async function main() {
         ...pastDrops(results.pingscope ?? [], state.history ?? [], now)]);
 
   const latest = (id) => state.sources[id]?.data;
+  const pause = new Map(SOURCES.map(({id, every = 0}) => [id, every]));
+  /** Measurements of a source that stopped answering must not look current. */
+  const fresh = (id) => now - (state.sources[id]?.lastOk ?? 0) <
+      pause.get(id) + THRESHOLDS.staleMs ? latest(id) : undefined;
   const status = {
     version: VERSION,
     at: now,
@@ -180,17 +186,17 @@ async function main() {
     incidents: state.incidents,
     events: state.events.slice(0, MAX_EVENTS_SHOWN),
     threads: latest('threads') ?? [],
-    online: mergeOnline(['logius', 'ideal', 'overview', 'storingnu'].map((id) => latest(id) ?? [])),
-    probes: latest('pingscope') ?? [],
-    atlas: (latest('atlas')?.networks ?? []).map(
+    online: mergeOnline(['logius', 'ideal', 'overview', 'storingnu'].map((id) => fresh(id) ?? [])),
+    probes: fresh('pingscope') ?? [],
+    atlas: (fresh('atlas')?.networks ?? []).map(
         ({asn, name, online, offline, state: atlasState}) => (
           {asn, name, online, offline: offline.length, state: atlasState})),
-    homes: latest('atlas')?.homes ?? [],
-    globalping: latest('globalping') ?? [],
-    blocks: latest('ioda')?.blocks ?? [],
-    routing: latest('routing') ?? [],
-    reach: latest('reach') ?? [],
-    tracker: (latest('tracker') ?? []).map(({id, count, usual}) => ({id, count, usual})),
+    homes: fresh('atlas')?.homes ?? [],
+    globalping: fresh('globalping') ?? [],
+    blocks: fresh('ioda')?.blocks ?? [],
+    routing: fresh('routing') ?? [],
+    reach: fresh('reach') ?? [],
+    tracker: (fresh('tracker') ?? []).map(({id, count, usual}) => ({id, count, usual})),
     partners: (latest('partners') ?? []).filter((topic) => topic.created).map(
         ({id, title, url, network, active, created, solved, replies, summary, town}) => (
           {id, title, url, network, active, created, solved, replies, summary, town})),

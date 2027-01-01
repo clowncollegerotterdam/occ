@@ -1,6 +1,6 @@
 /** Sources, limits, and thresholds. Change behavior here, not in the collectors. */
 
-export const VERSION = '15.2';
+export const VERSION = '15.3';
 
 export const MINUTE = 60_000;
 export const HOUR = 60 * MINUTE;
@@ -65,7 +65,7 @@ export const LIMITS = {
   topicsKept: 400,
   eventsKept: 400,
   /** Postcodes that are looked up per run. */
-  lookups: 60,
+  lookups: 150,
   geoCache: 4000,
   requestMs: 20_000,
   bodyBytes: 8_000_000,

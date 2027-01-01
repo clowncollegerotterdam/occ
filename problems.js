@@ -89,12 +89,15 @@ export function searchProblems(entries, query) {
   const text = normalize(query);
   const found = SYMPTOMS.filter(({pattern}) => pattern.test(text));
   // The words that name the problem are replaced by the kind of problem.
-  const rest = found.reduce((left, {pattern}) => left.replace(new RegExp(pattern, 'gi'), ' '), text)
+  const rest = found.reduce((left, {pattern}) =>
+    left.replace(new RegExp(`(?:${pattern.source})[a-z]*`, 'gi'), ' '), text)
       .split(/[^a-z0-9]+/).filter((word) => word.length > 2 && !FILLER.has(word));
   if (!found.length && !rest.length) return null;
   const ids = found.map(({id}) => id);
   return entries.filter((entry) => ids.every((id) => entry.symptoms.includes(id)) &&
-      rest.every((word) => entry.search.includes(word)));
+      rest.every((word) => word.length > 3 ? entry.search.includes(word) :
+        // A short word such as "ing" is part of many others.
+        new RegExp(`\\b${word}\\b`).test(entry.search)));
 }
 
 /**

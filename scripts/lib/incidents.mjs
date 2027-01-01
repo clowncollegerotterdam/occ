@@ -19,7 +19,9 @@ const NO_HISTORY = new Set(['warning']);
 const REOPEN_MS = 30 * MINUTE;
 /** Planned work is listed once it is this close. */
 const PLANNED_AHEAD_MS = 12 * HOUR;
-const MAX_POSTCODE_LOOKUPS = 6;
+const MAX_POSTCODE_LOOKUPS = 20;
+/** After a longer break, such as the night, the end of an incident is a guess. */
+const BREAK_MS = HOUR;
 /** Operators sometimes leave an outage listed long after it ended. */
 const OVERDUE_MS = 12 * HOUR;
 
@@ -511,6 +513,14 @@ export function neededLookups({power = [], nlalert: nlAlert = [], topics = []},
   ].map((lookup) => [lookup.key, lookup])).values()];
 }
 
+/** Finds out when an incident ended that the last run still had. */
+function findEnd({overdue, eta, lastSeen}, now) {
+  // An operator can list an outage long after its end.
+  if (overdue) return {ended: eta};
+  if (!lastSeen || now - lastSeen <= BREAK_MS) return {ended: now};
+  return {ended: eta > lastSeen && eta < now ? eta : lastSeen, isEndGuess: true};
+}
+
 /** Keeps the facts of a past incident that help to recognize it. */
 function toHistory(item, now) {
   const {id, type, network = '', title, place, province, zips, customers, level, url} = item;
@@ -519,8 +529,7 @@ function toHistory(item, now) {
   return {
     id, type, service: item.service ?? 'internet', network, title, towns, towers, place: place ?? '', province: province ?? '', zips: (zips ?? []).slice(0, 20),
     customers: customers ?? null, level, url, started: item.started ?? item.seen ?? now,
-    // An operator can list an outage long after its end.
-    ended: item.overdue ? item.eta : now,
+    ...findEnd(item, now),
   };
 }
 
@@ -572,6 +581,6 @@ export function trackChanges(current, state, sources, now, past = []) {
   state.incidents = open.sort((a, b) =>
     b.level - a.level || (b.started ?? b.seen) - (a.started ?? a.seen));
   state.history = history.filter((item) => now - (item.ended ?? item.started) < HISTORY_MS)
-      .slice(0, MAX_HISTORY);
+      .sort((a, b) => b.started - a.started).slice(0, MAX_HISTORY);
   state.events = events.slice(0, LIMITS.eventsKept);
 }

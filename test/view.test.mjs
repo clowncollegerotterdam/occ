@@ -46,7 +46,7 @@ test('finds the caller without a house number and without a request', () => {
 
 test('summarizes measurements per network, with their area', () => {
   const probe = (fields) => ({name: 'x', place: 'Leiden', isp: 'Odido', access: 'fiber', owner: 'KPN',
-    state: 'ok', ms: 5, ...fields});
+    state: 'ok', ms: 5, confirmed: true, ...fields});
   const home = (asn, province, state = 'ok') => ({asn, town: 'x', province, state, confirmed: true, ms: 9});
   const [odido, owners] = view.summarizeNetworks({routing: [], atlas: [],
     globalping: [{asn: 50266, town: 'Venlo', count: 2}],

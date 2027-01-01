@@ -37,6 +37,8 @@ that there is no outage.
 - **Drops** on each network card count how often its measured lines lost their connection in a day,
   a week, and 30 days, also on lines over ODF, WBA, and DFN. **Line drops** in the history lists every time that a measured line lost its connection, with the
   number of drops, so that a flapping line stands out.
+- **Old data** says so: after 45 minutes, for example at night, the page shows at what time it was
+  true, and hides the banner. A source that stopped answering no longer counts as **Works**.
 - **Copy note** puts the facts, the source, and the time on your clipboard for the ticket.
 - **Alert me** shows a notification when a new incident needs attention. Keep the tab open.
 

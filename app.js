@@ -10,10 +10,10 @@ import {
   collectProblems, countSymptoms, describeProblems, searchProblems,
 } from './problems.js';
 import {
-  CATEGORIES, MINUTE, SERVICES, affects, areasAtRisk, categoryOf, describeFreshness,
-  describeOnline, distanceKm, formatAge, countMasts, formatClock, formatDay, formatTime,
-  hasTowerRisk, isNew, isRecentRelease, matchPlace, networkNote, onlineText, spotsOf,
-  summarizeAll, summarizeNetworks, summarizeServices, ticketNote, translateStatus,
+  CATEGORIES, MINUTE, SERVICES, affects, areasAtRisk, categoryOf, countMasts, describeFreshness,
+  describeOnline, distanceKm, formatAge, formatClock, formatDay, formatDuration, formatTime,
+  hasTowerRisk, isNew, isOld, isPlannedNow, isRecentRelease, matchPlace, networkNote, onlineText,
+  spotsOf, summarizeAll, summarizeNetworks, summarizeServices, ticketNote, translateStatus,
 } from './view.js';
 
 const IS_LOCAL = ['localhost', '127.0.0.1'].includes(location.hostname);
@@ -176,11 +176,13 @@ function incidentCard(item, now, label) {
   if (levelName) {
     what.append(el('span', {className: `badge level-${item.level}`, textContent: levelName}), ' ');
   }
+  // Labels go first, because a long title is cut off.
+  if (hasTowerRisk(item)) {
+    what.append(el('span', {className: 'badge risk',
+      textContent: 'Mobile and Klik&Klaar at risk'}), ' ');
+  }
   what.append(item.title);
   if (item.network) what.append(el('span', {className: 'badge other', textContent: 'Not Odido’s network'}));
-  if (hasTowerRisk(item)) {
-    what.append(el('span', {className: 'badge risk', textContent: 'Mobile and Klik&Klaar at risk'}));
-  }
   if (item.customers) what.append(`, ${item.customers} customers`);
   const earlier = findEarlier(item, pastIncidents);
   if (earlier.items.length) {
@@ -243,7 +245,8 @@ const empty = (text) => el('li', {className: 'body-medium muted', textContent: t
 function renderSummary() {
   const summary = summarizeAll(status);
   const headline = byId('headline');
-  headline.textContent = summary.text;
+  headline.textContent = isOld(status, Date.now()) ?
+    `At ${formatTime(status.at, Date.now())}: ${summary.text}` : summary.text;
   headline.className = `label-large level-${summary.level}`;
   byId('services').replaceChildren(...summarizeServices(status).map(({id, name, text, level, isIssue}) => {
     const tile = el('button', {type: 'button', className: `tile level-${level}`});
@@ -262,7 +265,8 @@ function renderSummary() {
 /** Warns about banks, streaming services, and others that have trouble themselves. */
 function renderOnline() {
   const {online} = status;
-  byId('online').hidden = !online.length;
+  // Reports of hours ago say nothing about now.
+  byId('online').hidden = !online.length || isOld(status, Date.now());
   const kinds = {bank: 'bank', tv: 'tv', gov: 'gov'};
   byId('online-list').replaceChildren(...online.map((item) => {
     const chip = link(item.url, '', 'chip');
@@ -290,7 +294,8 @@ function renderIncidents(now) {
   // Planned work goes last; the collector already sorts by importance.
   const items = visibleIncidents();
   const active = items.filter((item) => item.level > 0).length;
-  byId('now-title').textContent = `Happening now (${active})`;
+  byId('now-title').textContent = isOld(status, now) ?
+    `Last known at ${formatTime(status.at, now)} (${active})` : `Happening now (${active})`;
   byId('incidents').replaceChildren(...(items.length ?
     items.map((item) => incidentCard(item, now)) :
     [empty('Nothing is reported for this selection.')]));
@@ -497,8 +502,9 @@ function networkItem(network) {
   const button = el('button', {type: 'button', className: 'network-head',
     title: isOpen ? 'Show less' : 'Show every line and home'},
   el('span', {className: 'title-small', textContent: network.name}),
-  el('span', {className: `status ${network.isBad ? 'bad' : ''}`},
-      icon(network.isBad ? 'error' : 'check'), network.isBad ? 'Trouble' : 'Works'),
+  el('span', {className: `status ${network.isBad ? 'bad' : network.isMeasured ? '' : 'unknown'}`},
+      network.isMeasured || network.isBad ? icon(network.isBad ? 'error' : 'check') : null,
+      network.isBad ? 'Trouble' : network.isMeasured ? 'Works' : 'Not measured'),
   el('span', {className: 'metrics body-medium'},
       lines.length ? metric('line', `${network.working}/${lines.length}`, 'Lines that work') : null,
       homes.length ? metric('home', `${network.replying}/${homes.length}`, 'Homes that reply') : null,
@@ -536,7 +542,7 @@ function networkItem(network) {
     pillRow('home', 'Measured homes by province', provinces.map(({name, total, bad}) =>
       pill(name, bad ? `${total - bad}/${total}` : total, bad ? 'loss' : 'ok')), MAX_PROVINCE_PILLS));
   }
-  const drops = countDrops(network.id, pastIncidents, status.probes, Date.now());
+  const drops = countDrops(network.id, pastIncidents, status.probes, status.at);
   const dropLine = drops && el('p', {className: 'body-small muted',
     textContent: dropsText(drops), title: 'The count started on 29 December 2026.'});
   return el('li', {className: `net-card ${network.isBad ? 'bad' : ''} ${isOpen ? 'open' : ''}`},
@@ -663,7 +669,11 @@ const pastRow = (item) => el('li', {className: 'past body-medium'}, categoryIcon
           `${plural(item.towers, 'cell tower')} at risk`}) : null,
         item.zips.length ? el('span', {className: 'muted',
           textContent: ` ${item.zips.slice(0, 3).join(', ')}`}) : null),
-    el('span', {className: 'body-small muted when', textContent: formatClock(item.started)}));
+    el('span', {className: 'body-small muted when', textContent: [formatClock(item.started),
+      // Old entries have no end, and a line drop has its own description.
+      !item.note && item.ended - item.started > MINUTE &&
+        `${item.isEndGuess ? 'about ' : ''}${formatDuration(item.ended - item.started)}`]
+        .filter(Boolean).join(', ')}));
 
 /** Shows problems that came back, all changes, or all past incidents. */
 function renderHistory(now) {
@@ -804,16 +814,20 @@ function serviceContent(id, now) {
   active.length ? el('ol', {}, ...active.map((item) =>
     incidentCard(item, now, CATEGORIES[categoryOf(item)].name))) : note(`${text}.`));
   issues.className = active.length ? 'issues' : '';
+  const planned = status.incidents.filter((item) => affects(item, id) && item.level === 0 &&
+      isPlannedNow(item, now));
 
   const networks = networkGroups.flatMap((group) => group.networks)
       .filter((network) => SERVICE_NETWORKS[id]?.includes(network.id));
   const reports = problems.filter(({topic}) => topic?.fault && topic.service === id);
   const past = pastIncidents.filter((item) => affectedPast(item, id));
   return [issues,
+    planned.length ? section('Planned work', el('ol', {}, ...planned.map((item) =>
+      incidentCard(item, now, 'Planned')))) : null,
     networks.length ? section('Measured now', el('ul', {}, ...networks.map((network) => {
-      const drops = countDrops(network.id, pastIncidents, status.probes, now);
+      const drops = countDrops(network.id, pastIncidents, status.probes, status.at);
       return el('li', {className: 'problem body-medium'}, el('b', {textContent: network.name}),
-          `: ${network.isBad ? 'trouble' : 'works'}. `,
+          `: ${network.isBad ? 'trouble' : network.isMeasured ? 'works' : 'not measured'}. `,
           drops ? el('span', {className: 'muted', textContent: `${dropsText(drops)}.`}) : null);
     }))) : null,
     ['tv', 'app'].includes(id) ? note('Each app has its own known issues, under Apps and TV software.') : null,
@@ -970,12 +984,17 @@ function renderSources(now) {
 
 /** Answers a search that is not a place: part of a town, or a problem. */
 function renderUnknownPlace(box, text, now) {
-  const towns = places?.suggest(text) ?? [];
+  if (!places && findPostcode(text)) {
+    box.replaceChildren(el('p', {className: 'body-medium', textContent:
+      'The list of towns did not load. Refresh the page to check a postcode.'}));
+    return;
+  }
+  const services = findServices(text);
+  const towns = services.length ? [] : places?.suggest(text) ?? [];
   const matches = searchProblems(problems, text);
   const verdict = firmwareVerdict(text);
-  const services = findServices(text);
   const nodes = [verdict, ...services.map((service) => {
-    const {isBad, text: answer} = describeOnline(service, status);
+    const {isBad, text: answer} = describeOnline(service, status, now);
     return el('p', {className: `title-medium ${isBad ? 'known-verdict' : ''}`, textContent: answer});
   })].filter(Boolean);
   if (towns.length) {
@@ -1013,7 +1032,7 @@ function renderCaller(now) {
     renderUnknownPlace(box, text, now);
     return;
   }
-  const {incidents, topics} = matchPlace(caller, status);
+  const {incidents, topics} = matchPlace(caller, status, now);
   const reports = problems.filter((entry) => topics.includes(entry.topic));
   const name = [caller.zip || caller.area, caller.town].filter(Boolean).join(' ');
   const isLocal = incidents.some((match) => match.rank < 4);
@@ -1222,14 +1241,18 @@ async function getJson(url) {
 async function main() {
   bindEvents();
   const loading = load();
-  try {
-    let table;
-    [map, {pops}, table, {devices: firmware}, {masts}] = await Promise.all(
-        ['map', 'pops', 'places', 'firmware', 'masts'].map((name) => getJson(`data/${name}.json`)));
-    places = new Places(table);
-  } catch (error) {
-    console.error(error); // The list still works without the map.
-  }
+  // If one file fails, the page only misses what that file is for.
+  const [shapes, popList, table, versions, mastList] = (await Promise.allSettled(
+      ['map', 'pops', 'places', 'firmware', 'masts'].map((name) => getJson(`data/${name}.json`))))
+      .map(({value, reason}) => {
+        if (reason) console.error(reason);
+        return value;
+      });
+  map = shapes ?? null;
+  pops = popList?.pops ?? [];
+  places = table ? new Places(table) : null;
+  firmware = versions?.devices ?? {};
+  masts = mastList?.masts ?? [];
   await loading;
   // The status can have loaded before the firmware file.
   addMentions(firmware, status?.firmware ?? []);
