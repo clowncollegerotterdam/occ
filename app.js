@@ -461,20 +461,25 @@ function topicItem({topic}, now) {
 const problemItem = (entry, now) => entry.topic ? topicItem(entry, now) : odidoItem(entry);
 
 /**
- * Lists what customers report, with a filter per kind of problem. Known issues
- * aren't here, because every product already shows its own.
+ * Lists the topics on the community, with a filter per kind of problem. Known
+ * issues aren't here, because every product already shows its own. Questions and
+ * orders are behind a filter, so that they don't bury the problems.
  */
 function renderReports(now) {
   const reports = problems.filter((entry) => entry.topic);
-  const shown = reports.filter((entry) => !filters.symptom ||
-      (filters.symptom === 'live' ? entry.topic.live : entry.symptoms.includes(filters.symptom)));
-  const live = reports.filter((entry) => entry.topic.live).length;
-  byId('symptoms').replaceChildren(filterChip('symptom', 'live', `Last 48 hours ${live}`),
+  const others = status.topics.filter((topic) => !topic.fault).map((topic) => ({topic}));
+  const live = reports.filter((entry) => entry.topic.live);
+  const lists = {'': reports, live, 'other': others};
+  const shown = lists[filters.symptom] ??
+      reports.filter((entry) => entry.symptoms.includes(filters.symptom));
+  byId('symptoms').replaceChildren(
+      filterChip('symptom', 'live', `Last 48 hours ${live.length}`),
       ...countSymptoms(reports).map(({id, name, count}) =>
-        filterChip('symptom', id, `${name} ${count}`)));
+        filterChip('symptom', id, `${name} ${count}`)),
+      filterChip('symptom', 'other', `Other topics ${others.length}`));
   byId('reports').replaceChildren(...(shown.length ?
     shown.slice(0, MAX_REPORTS).map((entry) => topicItem(entry, now)) :
-    [empty('No reports of this kind.')]));
+    [empty('No topics of this kind.')]));
 }
 
 const CHANGE_NAMES = {start: 'Started', worse: 'Got worse', end: 'Ended'};
