@@ -1,7 +1,7 @@
 name: Maintain
 
 # Keeps the monitor working without anyone looking after it. Every day, this
-# looks for new router firmware, reports sources that stopped working, and keeps
+# looks for new firmware, reports sources that stopped working, and keeps
 # GitHub from switching off the schedules, which it does after 60 days without
 # activity. Every month, it also refreshes the towns, postcode areas, and telecom
 # buildings.
@@ -21,7 +21,7 @@ permissions: {}
 jobs:
   maintain:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 45
     permissions:
       actions: write   # Keep the schedules on, and restart the refresh chain.
       contents: write  # Commit refreshed data.
@@ -58,9 +58,11 @@ jobs:
             gh issue close "$issue" --comment 'All sources work again.'
           fi
 
-      - name: Look for new router firmware
+      - name: Look for new firmware
         if: always()
-        run: node scripts/update-firmware.mjs | tee -a "$GITHUB_STEP_SUMMARY"
+        run: |
+          set -o pipefail
+          node scripts/update-firmware.mjs "$RUNNER_TEMP/status.json" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Refresh the towns and telecom buildings
         if: always()
@@ -77,9 +79,11 @@ jobs:
         run: |
           node --test
           if git diff --quiet; then exit 0; fi
-          git -c user.name='odido-monitor-bot' \
-              -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
-              commit -qam "Refresh data"
+          git config user.name 'odido-monitor-bot'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -qam "Refresh data"
           auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
           echo "::add-mask::$auth"
+          # Somebody can have changed the code while this was reading.
+          git pull -q --rebase origin main
           git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" push -q origin HEAD:main

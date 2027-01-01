@@ -11,6 +11,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {findVersions} from '../firmware.js';
 import {
   collectStatusThreads, collectTopics, isLive,
 } from './lib/community.mjs';
@@ -108,6 +109,13 @@ function publicTopic(topic, now) {
     created, service, fault, zip, town, province, answer, live: isLive(topic, now)};
 }
 
+/** Reads the firmware of TV equipment from Odido's own changelog. */
+function officialFirmware(products) {
+  return products.flatMap(({versions, url}) =>
+    versions.filter(({name}) => name === 'Firmware').flatMap(({version, released}) =>
+      findVersions(version).map((found) => ({...found, time: released, url}))));
+}
+
 async function main() {
   const outDir = path.resolve(process.argv[2] ?? path.join(ROOT, 'out'));
   await fs.mkdir(outDir, {recursive: true});
@@ -117,7 +125,7 @@ async function main() {
   // An old state would report everything that changed since as new.
   // The history is valid in every version.
   if (state.version !== VERSION || now - state.at > 3 * DAY) {
-    state = {history: state.history, events: state.events};
+    state = {history: state.history, events: state.events, firmware: state.firmware};
   }
   state.sources ??= {};
   const pops = (await readJson(path.join(ROOT, 'data', 'pops.json'), {pops: []})).pops;
@@ -157,6 +165,7 @@ async function main() {
     routing: latest('routing') ?? [],
     reach: latest('reach') ?? [],
     products: latest('products') ?? [],
+    firmware: [...(state.firmware ?? []), ...officialFirmware(latest('products') ?? [])],
     topics: (state.topics ?? []).slice(0, MAX_TOPICS_SHOWN)
         .map((topic) => publicTopic(topic, now)),
   };

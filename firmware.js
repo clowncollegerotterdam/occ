@@ -1,93 +1,120 @@
 /**
- * Compares firmware versions of Odido's routers. The versions come from posts of
- * customers, so the list can miss one. Shared by the page and the collector.
+ * Compares firmware versions of Odido's equipment. The versions come from posts
+ * of customers, so the list can miss one. Shared by the page and the collector.
  */
 
 /**
- * Routers and mesh points, by the four letters that Zyxel puts in every version,
- * such as V5.70(ACEA.0)T56C_b29.
+ * Equipment, the newest first. `codes` are the four letters that Zyxel puts in a
+ * version, and `mark` is how Odido's own software names the device in it, such as
+ * V5.70(ACEA.0)T56C_b29. Without a known code, the mark is enough.
  */
-export const MODELS = {
-  ABPY: {name: 'T-50', pattern: /t-?\s?50|vmg8825/i,
-    model: 'Zyxel VMG8825-T50'},
-  ABZC: {name: 'T-54', pattern: /t-?\s?54|dx5401/i,
-    model: 'Zyxel DX5401-B1'},
-  ACEA: {name: 'T-56', pattern: /t-?\s?56|ex5601/i,
-    model: 'Zyxel EX5601-T1'},
-  ACJG: {name: 'Klik&Klaar router', pattern: /nr-?5307|klic?k/i,
-    model: 'Zyxel NR5307'},
-  ABTB: {name: 'Wi-Fi point WAP6807', pattern: /wap-?6807/i,
-    model: 'Zyxel WAP6807'},
-  ACDW: {name: 'Wi-Fi point WX5600', pattern: /wx-?5600/i,
-    model: 'Zyxel WX5600'},
-};
+export const DEVICES = [
+  {id: 't-75', name: 'T-75', kind: 'router', codes: [], mark: 'T75C_', pattern: /\bt-?\s?75\b/i},
+  {id: 't-65', name: 'T-65', kind: 'router', codes: [], mark: 'T65C_', pattern: /\bt-?\s?65\b/i},
+  {id: 't-56', name: 'T-56', model: 'Zyxel EX5601-T1', kind: 'router', codes: ['ACEA'],
+    mark: 'T56C_', pattern: /\bt-?\s?56\b|ex5601/i},
+  {id: 't-54', name: 'T-54', model: 'Zyxel DX5401-B1', kind: 'router', codes: ['ABZC'],
+    mark: 'T54C_', pattern: /\bt-?\s?54\b|dx5401/i},
+  {id: 't-50', name: 'T-50', model: 'Zyxel VMG8825-T50', kind: 'router', codes: ['ABPY'],
+    mark: '', pattern: /\bt-?\s?50\b|vmg8825/i},
+  {id: 'nr5307', name: 'Klik&Klaar', model: 'Zyxel NR5307', kind: '5g', codes: ['ACJG'],
+    mark: 'NR53_', dateMark: 'D', pattern: /nr-?\s?5307|klic?k ?(?:&|en|-)? ?klaar/i},
+  {id: 'wx5600', name: 'Wi-Fi point WX5600', model: 'Zyxel WX5600', kind: 'wifi', codes: ['ACDW'],
+    mark: '', pattern: /wx-?\s?5600/i},
+  {id: 'wap6807', name: 'Wi-Fi point WAP6807', model: 'Zyxel WAP6807', kind: 'wifi',
+    codes: ['ABTB'], mark: '', pattern: /wap-?\s?6807/i},
+  {id: 'mediabox', name: 'Mediabox', kind: 'tv', codes: [], pattern: /mediabox/i},
+];
 
-const VERSION_RE =
-  /\bV?(\d\.\d{2}) ?\(([A-Z]{4})\.(\d{1,2}(?:\.\d{1,2})?)\)(?:T\d{2}C?_?|NR\d{2}_?|_)?(?:(b\d{1,2})W?)?(?:[_D](?:E\d+_)?(\d{4,8}))?/gi;
+const ZYXEL_RE =
+  /\bV?(\d)\.(\d{2}) ?\(([A-Z]{4})\.(\d{1,2})\)(?:(T\d{2})C?_?|(NR\d{2})_?|_)?b(\d{1,2})W?(?:[_D](?:E\d+_)?(\d{4,8}))?/gi;
+const MEDIABOX_RE = /\b12\.8\.(\d{4,5})\b/g;
 
 /**
- * Finds the complete versions in a text. Odido has its own software, which has a
- * build number with a "b". Zyxel's releases for shops end in "C0", never run on a
+ * Finds the versions in a text. Odido has its own software, which has a build
+ * number with a "b". Zyxel's releases for shops end in "C0", never run on a
  * router of Odido, and are left out.
+ * @return {!Array<{device: string, text: string, order: !Array<number>, date: string}>}
  */
 export function findVersions(text) {
-  return [...text.matchAll(VERSION_RE)].flatMap(([, release, code, branch, build = '', date = '']) => {
-    const id = code.toUpperCase();
-    if (!(id in MODELS) || !build) return [];
-    return [{code: id, release, branch, build: build.toLowerCase(), date}];
-  });
+  const zyxel = [...text.matchAll(ZYXEL_RE)].flatMap(
+      ([, major, minor, letters, branch, router = '', , build, date = '']) => {
+        const code = letters.toUpperCase();
+        const device = DEVICES.find(({codes}) => codes.includes(code)) ??
+          DEVICES.find(({mark = ''}) => router && mark.startsWith(router.toUpperCase()));
+        return device ? [{
+          device: device.id, text: `V${major}.${minor}(${code}.${branch})${device.mark}b${build}`,
+          order: [major, minor, branch, build].map(Number), date,
+        }] : [];
+      });
+  const mediabox = [...text.matchAll(MEDIABOX_RE)].map(([version, build]) => (
+    {device: 'mediabox', text: version, order: [12, 8, Number(build)], date: ''}));
+  return [...zyxel, ...mediabox];
 }
 
-export const isSameBuild = (a, b) =>
-  a.release === b.release && a.branch === b.branch && a.build === b.build;
+/** Writes a version the way that the device shows it. */
+export function formatVersion({text, date}, deviceId) {
+  const {dateMark = '_'} = DEVICES.find(({id}) => id === deviceId);
+  return date ? `${text}${dateMark}${date}` : text;
+}
 
-/** Writes a version the way the router shows it, without its model part. */
-export const formatVersion = ({code, release, branch, build, date}) =>
-  `V${release}(${code}.${branch})${build}${date ? `_${date}` : ''}`;
-
-/** Compares two versions of one model: first the release, and then the build. */
+/** Compares two versions of one device. */
 export function compareVersions(a, b) {
-  const numbers = ({release, branch, build}) => [
-    ...release.split('.'), ...branch.split('.'), build.slice(1)].map(Number);
-  const [left, right] = [numbers(a), numbers(b)];
-  for (let i = 0; i < Math.max(left.length, right.length); i++) {
-    const difference = (left[i] ?? 0) - (right[i] ?? 0);
-    if (difference) return difference;
-  }
-  return 0;
+  const i = a.order.findIndex((number, k) => number !== b.order[k]);
+  return i < 0 ? 0 : a.order[i] - b.order[i];
 }
 
 /**
- * Finds the version that an agent typed: a complete one, or a model with a
- * build such as "T56 b10_0410".
+ * Adds mentions to the versions per device, and keeps the first mention of each.
+ * Some builds exist with several dates, such as b10_0410 and b10_0818. A mention
+ * without a date only counts if no dated version of that build is known.
+ * @param {!Object<string, !Array>} devices Versions per device, changed here.
  */
-function readVersion(text) {
-  const [full] = findVersions(text);
-  if (full) return full;
-  const code = Object.keys(MODELS).find((id) => MODELS[id].pattern.test(text));
-  const build = /\b(b\d{1,2})(?:[_d](\d{4,8}))?\b/i.exec(text);
-  return code && build ? {code, build: build[1].toLowerCase(), date: build[2] ?? ''} : null;
+export function addMentions(devices, mentions) {
+  for (const {device, time, url, ...version} of mentions) {
+    const versions = devices[device] ??= [];
+    const builds = versions.filter((item) => compareVersions(item, version) === 0);
+    const known = builds.find((item) => item.date === version.date) ??
+        (version.date ? builds.find((item) => !item.date) : builds[0]);
+    if (!known) {
+      versions.push({...version, first: time, url});
+      continue;
+    }
+    if (version.date) known.date = version.date;
+    if (time < known.first && (version.date || builds.length === 1)) {
+      Object.assign(known, {first: time, url});
+    }
+  }
+  for (const versions of Object.values(devices)) {
+    versions.sort((a, b) => compareVersions(b, a) || b.first - a.first);
+  }
+  return devices;
 }
 
 /**
- * Tells how far behind a version is.
- * @param {!Object<string, !Array>} models Versions per model code, newest first.
- * @return {?{code: string, latest: !Object, behind: number, known: ?Object}}
+ * Tells how far behind a version is. The text has a complete version, or a
+ * device with a build such as "T56 b10_0410".
+ * @param {!Object<string, !Array>} devices Versions per device, newest first.
+ * @return {?{device: !Object, latest: !Object, behind: number, known: ?Object}}
  *     Null if the text has no version. `behind` counts the newer versions, and
  *     `known` is the entry of the version itself, if somebody mentioned it.
  */
-export function judgeVersion(text, models) {
-  const typed = readVersion(text);
-  const versions = typed && models[typed.code];
-  if (!versions?.length) return null;
-  const sameBuild = versions.filter((item) => item.build === typed.build &&
-      (!typed.release || isSameBuild(item, typed)));
+export function judgeVersion(text, devices) {
+  const [full] = findVersions(text);
+  const device = DEVICES.find(({id, pattern}) => full ? id === full.device : pattern.test(text));
+  const versions = device && devices[device.id];
+  const short = /\bb(\d{1,2})(?:[_d](\d{4,8}))?\b/i.exec(text);
+  if (!versions?.length || (!full && !short)) return null;
+  const date = full ? full.date : short[2] ?? '';
+  const isBuild = (item) => full ? compareVersions(item, full) === 0 :
+    item.order.at(-1) === Number(short[1]);
+  const builds = versions.filter(isBuild);
   // Without a date, the oldest version of that build is the careful choice.
-  const known = sameBuild.find((item) => item.date === typed.date) ??
-      (typed.date ? null : sameBuild.at(-1)) ?? null;
-  const reference = known ?? {...versions[0], ...typed,
-    release: typed.release ?? versions[0].release, branch: typed.branch ?? versions[0].branch};
-  const behind = known ? versions.indexOf(known) :
-    versions.filter((item) => compareVersions(item, reference) > 0).length;
-  return {code: typed.code, latest: versions[0], behind, known};
+  const known = builds.find((item) => item.date === date) ?? (date ? null : builds.at(-1)) ?? null;
+  const order = full?.order ?? [...versions[0].order.slice(0, -1), Number(short[1])];
+  return {
+    device, latest: versions[0], known,
+    behind: known ? versions.indexOf(known) :
+      versions.filter((item) => compareVersions(item, {order}) > 0).length,
+  };
 }

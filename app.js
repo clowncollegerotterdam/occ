@@ -1,5 +1,5 @@
 /** Outage monitor page: loads the status every minute and draws it. */
-import {MODELS, formatVersion, judgeVersion} from './firmware.js';
+import {DEVICES, addMentions, formatVersion, judgeVersion} from './firmware.js';
 import {findEarlier, findPastAt, findRecurring, ordinal} from './history.js';
 import {ICONS} from './icons.js';
 import {Places, findPostcode} from './places.js';
@@ -50,8 +50,10 @@ const SERVICE_ICONS = {internet: 'wifi', fwa: 'fwa', tv: 'tv', mobile: 'mobile',
 
 const PRODUCT_ICONS = {'odido-app': 'app', 'mediabox': 'mediabox', 'android-tv': 'androidTv',
   'samsung-lg': 'smartTv', 'fire-tv': 'stick', 'online-tv': 'onlineTv', 'klik-klaar': 'router'};
-/** Model codes of the routers that customers have most. They go first. */
-const MAIN_ROUTERS = ['ACEA', 'ABZC', 'ABPY', 'ACJG'];
+const DEVICE_KINDS = {
+  'router': {name: 'Routers', icon: 'router'}, '5g': {name: '5G router', icon: 'fwa'},
+  'wifi': {name: 'Wi-Fi points', icon: 'wifi'}, 'tv': {name: 'TV box', icon: 'mediabox'},
+};
 /** Words that connect reports to a product. */
 const PRODUCT_WORDS = {
   'odido-app': /odido app|mijn odido/i, 'mediabox': /mediabox|tv.?box|kastje|afstands?bediening/i,
@@ -71,7 +73,7 @@ let networkGroups = [];
 let problems = [];
 /** Incidents that ended in the past 30 days. */
 let pastIncidents = [];
-/** Router firmware that customers mentioned, per model code. */
+/** Firmware versions that customers mentioned, per device. */
 let firmware = {};
 let map = null;
 let pops = [];
@@ -543,18 +545,16 @@ function newBadge(released, now) {
     el('span', {className: 'badge', textContent: 'New'}) : null;
 }
 
-/** Draws the button for the router firmware, with the newest version in it. */
+/** Draws the button for the firmware of all equipment. */
 function firmwareButton(now) {
-  const code = MAIN_ROUTERS.filter((id) => firmware[id])
-      .sort((a, b) => firmware[b][0].first - firmware[a][0].first)[0];
-  const [newest] = firmware[code];
+  const lists = Object.values(firmware).filter((versions) => versions.length);
+  const newest = Math.max(...lists.map(([latest]) => latest.first));
   const button = el('button', {type: 'button', className: 'product-button'},
       el('span', {className: 'product'}, icon('router')),
-      el('span', {className: 'name body-small', textContent: 'Router firmware'}),
-      el('span', {}, el('b', {textContent: `${MODELS[code].name} ${newest.build}`}),
-          newBadge(newest.first, now)),
-      el('b', {textContent: formatDate(newest.first)}));
-  button.dataset.key = 'product:router';
+      el('span', {className: 'name body-small', textContent: 'Equipment firmware'}),
+      el('span', {}, el('b', {textContent: `${lists.length} devices`}), newBadge(newest, now)),
+      el('b', {textContent: formatDate(newest)}));
+  button.dataset.key = 'product:firmware';
   button.setAttribute('aria-haspopup', 'dialog');
   button.addEventListener('click', openFirmware);
   return button;
@@ -579,7 +579,7 @@ function renderProducts(now) {
         button.setAttribute('aria-haspopup', 'dialog');
         button.addEventListener('click', () => openProduct(product));
         return el('li', {}, button);
-      }), ...(firmware.ACEA ? [el('li', {}, firmwareButton(now))] : []));
+      }), ...(Object.keys(firmware).length ? [el('li', {}, firmwareButton(now))] : []));
 }
 
 /** Turns **stars** into bold words and line breaks into new lines. */
@@ -635,54 +635,69 @@ function openDialog(iconName, title, ...content) {
 const plural = (count, word) =>
   `${count} ${count === 1 ? word : word.replace(/y$/, 'ie')}${count === 1 ? '' : 's'}`;
 
-/** Says how far behind a router is, or returns null without a version. */
+/** Says how far behind a device is, or returns null without a version. */
 function firmwareVerdict(text) {
   const result = judgeVersion(text, firmware);
   if (!result) return null;
-  const {code, latest, behind, known} = result;
-  const describe = (version) => [el('b', {textContent: formatVersion({code, ...version})}),
+  const {device, latest, behind, known} = result;
+  const describe = (version) => [el('b', {textContent: formatVersion(version, device.id)}),
     `, first mentioned on ${formatDate(version.first)}`];
   const isLatest = !behind && known;
   return el('div', {className: `firmware-verdict ${isLatest ? 'latest' : ''}`},
-      el('p', {className: 'title-medium', textContent: `${MODELS[code].name}: ${
-        isLatest ? 'this is the latest version that we know' :
-          behind ? `${plural(behind, 'version')} behind` :
-            'newer than any version that customers mentioned'}`}),
+      el('p', {className: 'title-medium verdict-title'}, icon(DEVICE_KINDS[device.kind].icon),
+          `${device.name}: ${isLatest ? 'this is the latest version that we know' :
+            behind ? `${plural(behind, 'version')} behind` :
+              'newer than any version that customers mentioned'}`),
       behind ? el('p', {className: 'body-medium'}, 'Latest: ', ...describe(latest), '.') : null,
       known ? el('p', {className: 'body-medium'}, 'This one: ', ...describe(known), '.') :
         el('p', {className: 'body-medium', textContent: 'Nobody mentioned this exact version yet.'}));
 }
 
-/** Lists the versions of one router, newest first. */
-function firmwareTable(code, versions) {
-  const rows = versions.map((version, i) => el('tr', {className: i ? '' : 'newest'},
-      el('td', {}, el('b', {textContent: formatVersion({code, ...version})}),
-          i ? null : el('span', {className: 'badge', textContent: 'Latest'})),
-      el('td', {}, link(version.url, formatDate(version.first))),
-      el('td', {textContent: i ? `${i} behind` : ''})));
-  return section(`${MODELS[code].name} (${MODELS[code].model})`, el('table', {className: 'body-medium'},
-      el('thead', {}, el('tr', {}, ...['Version', 'First mentioned', 'Position'].map((text) =>
-        el('th', {scope: 'col', textContent: text})))),
-      el('tbody', {}, ...rows)));
+/** Draws a card for a device: its latest version, and the ones before it. */
+function deviceCard(device, now) {
+  const versions = firmware[device.id] ?? [];
+  const [latest, ...older] = versions;
+  const head = el('div', {className: 'device-head'},
+      el('span', {className: 'product'}, icon(DEVICE_KINDS[device.kind].icon)),
+      el('div', {}, el('h4', {className: 'title-small', textContent: device.name}),
+          el('p', {className: 'body-small muted', textContent: device.model ?? ''})),
+      latest ? el('div', {className: 'latest-version'},
+          el('p', {}, el('b', {textContent: formatVersion(latest, device.id)}),
+              newBadge(latest.first, now) ?? el('span', {className: 'badge', textContent: 'Latest'})),
+          el('p', {className: 'body-small'}, 'First mentioned ',
+              link(latest.url, formatDate(latest.first)))) :
+        el('p', {className: 'body-small muted', textContent: 'Nobody mentioned a version yet.'}));
+  return el('article', {className: 'device'}, head, older.length ?
+    el('table', {className: 'body-medium'},
+        el('caption', {className: 'sr', textContent: `Older versions of the ${device.name}`}),
+        el('tbody', {}, ...older.map((version, i) => el('tr', {},
+            el('th', {scope: 'row', textContent: formatVersion(version, device.id)}),
+            el('td', {}, link(version.url, formatDate(version.first))),
+            el('td', {className: 'muted', textContent: `${i + 1} behind`}))))) : null);
 }
 
-/** Opens the list of router firmware, with a check for the caller's version. */
+/** Opens the firmware of all equipment, with a check for the caller's version. */
 function openFirmware() {
+  const now = Date.now();
   const answer = el('div', {role: 'status'});
+  // A normal text field, so that Escape closes the dialog and not only the text.
   const input = el('input', {type: 'text', maxLength: 60, className: 'field',
     placeholder: 'T56 b10, or the full version'});
-  input.setAttribute('aria-label', 'Version of the caller’s router');
+  input.setAttribute('aria-label', 'Version of the caller’s device');
   input.addEventListener('input', () => {
     answer.replaceChildren(firmwareVerdict(input.value) ?? (input.value.trim() ? el('p', {
-      className: 'body-medium muted', textContent: 'Type the router and the build, such as T56 b10.',
+      className: 'body-medium muted', textContent: 'Type the device and the build, such as T56 b10.',
     }) : ''));
   });
-  const codes = [...new Set([...MAIN_ROUTERS, ...Object.keys(firmware)])]
-      .filter((code) => firmware[code]);
-  openDialog('router', 'Router firmware', el('div', {className: 'firmware-check'}, input, answer),
+  // Devices of which nobody mentioned a version go last.
+  const devices = DEVICES.toSorted((a, b) => Boolean(firmware[b.id]) - Boolean(firmware[a.id]));
+  const kinds = Object.entries(DEVICE_KINDS).map(([kind, {name}]) => section(name,
+      ...devices.filter((device) => device.kind === kind)
+          .map((device) => deviceCard(device, now))));
+  openDialog('router', 'Equipment firmware',
+      el('div', {className: 'firmware-check'}, input, answer),
       el('p', {className: 'body-medium muted', textContent: 'From posts of customers, not from an ' +
-        'official list, so a version can be missing. Odido rolls out updates in stages.'}),
-      ...codes.map((code) => firmwareTable(code, firmware[code])));
+        'official list, so a version can be missing. Odido rolls out updates in stages.'}), ...kinds);
 }
 
 /** Fills and opens the dialog of a product. */
@@ -922,6 +937,7 @@ async function load() {
       status = {products: [], ...next};
       networkGroups = summarizeNetworks(status);
       problems = collectProblems(status);
+      addMentions(firmware, status.firmware ?? []);
       await loadHistory();
       notify();
       render();
@@ -978,13 +994,15 @@ async function main() {
   const loading = load();
   try {
     let table;
-    [map, {pops}, table, {models: firmware}] = await Promise.all(
+    [map, {pops}, table, {devices: firmware}] = await Promise.all(
         ['data/map.json', 'data/pops.json', 'data/places.json', 'data/firmware.json'].map(getJson));
     places = new Places(table);
   } catch (error) {
     console.error(error); // The list still works without the map.
   }
   await loading;
+  // The status can have loaded before the firmware file.
+  addMentions(firmware, status?.firmware ?? []);
   checkCaller();
   render();
   setInterval(refresh, POLL_MS);

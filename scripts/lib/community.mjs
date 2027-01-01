@@ -1,12 +1,13 @@
 /** Finds live fault reports among the topics on community.odido.nl. */
 import {COMMUNITY, DAY, HOUR, LIMITS, STATUS_THREADS, THRESHOLDS} from './config.mjs';
+import {parseMentions} from './firmware.mjs';
 import {getText, mapLimited} from './http.mjs';
 import {TOWNS} from './places.mjs';
 import {clip, decodeEntities, dutchTime, htmlToText} from './text.mjs';
 
 const FEEDS = [
-  `${COMMUNITY}/activity/recent?sort=lastActivityAt`,
-  `${COMMUNITY}/activity/recent?sort=lastActivityAt&page=2`,
+  `${COMMUNITY}/activity/recent`,
+  `${COMMUNITY}/activity/recent?page=2`,
   `${COMMUNITY}/activity/unanswered`,
   `${COMMUNITY}/tv-493`,
   `${COMMUNITY}/mijn-odido-omgeving-591`,
@@ -15,6 +16,7 @@ const TOPIC_TTL_MS = 30 * DAY;
 /** Topics are read again after this time if they got new replies. */
 const REREAD_MS = 2 * HOUR;
 const MAX_TOPIC_FAILURES = 3;
+const FIRMWARE_KEPT_MS = 7 * DAY;
 
 /** Something does not work, as opposed to a question or a complaint. */
 const FAULT = new RegExp([
@@ -230,15 +232,22 @@ export async function collectTopics(state, now) {
       (topic.created === null || hasNews(topic));
   const queue = [...topics.values()].filter(wantsRead)
       .sort((a, b) => b.fault - a.fault || b.active - a.active).slice(0, LIMITS.topicPages);
+  const mentions = [];
   await mapLimited(queue, 3, async (topic) => {
     topic.readAt = now;
     topic.readReplies = topic.replies;
     try {
-      Object.assign(topic, parseTopic(await getText(topic.url)));
+      const html = await getText(topic.url);
+      mentions.push(...parseMentions(html, topic.url));
+      Object.assign(topic, parseTopic(html));
     } catch {
       topic.failures++;
     }
   });
+
+  // The maintenance workflow moves these to data/firmware.json every day.
+  state.firmware = [...mentions, ...(state.firmware ?? [])]
+      .filter((item) => now - (item.found ??= now) < FIRMWARE_KEPT_MS);
 
   state.topics = [...topics.values()].filter((topic) => now - topic.active < TOPIC_TTL_MS)
       .sort((a, b) => b.active - a.active).slice(0, LIMITS.topicsKept);
