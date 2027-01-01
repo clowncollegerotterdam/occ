@@ -18,7 +18,7 @@ export const DEVICES = [
   {id: 't-50', name: 'T-50', model: 'Zyxel VMG8825-T50', kind: 'router', codes: ['ABPY'],
     mark: '', pattern: /\bt-?\s?50\b|vmg8825/i},
   {id: 'nr5307', name: 'Klik&Klaar', model: 'Zyxel NR5307', kind: '5g', codes: ['ACJG'],
-    mark: 'NR53_', dateMark: 'D', pattern: /nr-?\s?5307|klic?k ?(?:&|en|-)? ?klaar/i},
+    mark: 'NR53_', dateMark: 'D', pattern: /nr-?\s?5307|\bklic?k(?:\b|klaar)/i},
   {id: 'wx5600', name: 'Wi-Fi point WX5600', model: 'Zyxel WX5600', kind: 'wifi', codes: ['ACDW'],
     mark: '', pattern: /wx-?\s?5600/i},
   {id: 'wap6807', name: 'Wi-Fi point WAP6807', model: 'Zyxel WAP6807', kind: 'wifi',

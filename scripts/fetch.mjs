@@ -15,12 +15,15 @@ import {findVersions} from '../firmware.js';
 import {
   collectStatusThreads, collectTopics, isLive,
 } from './lib/community.mjs';
-import {DAY, HOUR, MINUTE, VERSION, WORK_HOURS} from './lib/config.mjs';
+import {DAY, HOUR, MAINTENANCE_THREAD, MINUTE, VERSION, WORK_HOURS} from './lib/config.mjs';
 import {resolveLocations} from './lib/geo.mjs';
 import {buildIncidents, neededLookups, trackChanges} from './lib/incidents.mjs';
 import {
   collectAtlas, collectGlobalping, collectIoda, collectProbes, collectRouting,
 } from './lib/network.mjs';
+import {
+  collectMaintenance, collectPartnerTopics, collectProviderNotices, collectReportCounts,
+} from './lib/partners.mjs';
 import {GRID_OPERATORS, dedupe} from './lib/power.mjs';
 import {collectProducts} from './lib/products.mjs';
 import {
@@ -41,6 +44,8 @@ const SOURCES = [
     site: 'https://community.odido.nl/algemeen-490/is-er-een-storing-bij-internet-tv-van-odido-284385'},
   {id: 'topics', name: 'Odido Community topics', collect: collectTopics,
     site: 'https://community.odido.nl/activity/recent'},
+  {id: 'maintenance', name: 'Odido maintenance thread', collect: collectMaintenance, every: 3 * HOUR,
+    site: MAINTENANCE_THREAD},
   {id: 'reach', name: 'Odido website checks', collect: collectReachability,
     site: 'https://www.odido.nl/storingen-en-onderhoud'},
   {id: 'apps', name: 'App Store ratings', collect: collectReviews, every: 30 * MINUTE,
@@ -59,6 +64,12 @@ const SOURCES = [
     site: 'https://ioda.inetintel.cc.gatech.edu/asn/50266'},
   {id: 'freedom', name: 'Freedom Internet notices', collect: collectFreedom,
     site: 'https://freedom.nl/storingen'},
+  {id: 'providers', name: 'Fiber NL, SNLLR, and TriNed notices', collect: collectProviderNotices,
+    site: 'https://status.fiber.nl/'},
+  {id: 'partners', name: 'KPN and Delta communities', collect: collectPartnerTopics,
+    every: 20 * MINUTE, site: 'https://community.kpn.com/internet-9'},
+  {id: 'tracker', name: 'Storingvandaag reports', collect: collectReportCounts, every: 20 * MINUTE,
+    site: 'https://storingvandaag.nl/odido-storing/'},
   {id: 'cloudflare', name: 'Cloudflare status', collect: collectCloudflare,
     site: 'https://www.cloudflarestatus.com/'},
   {id: 'weather', name: 'Weather warnings', collect: collectWeather, every: 20 * MINUTE,
@@ -130,6 +141,8 @@ async function main() {
   state.sources ??= {};
   const pops = (await readJson(path.join(ROOT, 'data', 'pops.json'), {pops: []})).pops;
 
+  const {masts} = await readJson(path.join(ROOT, 'data', 'masts.json'), {masts: []});
+
   const results = Object.fromEntries(await Promise.all(SOURCES.map(
       async (source) => [source.id, await runSource(source, state, now)])));
   if (!Object.values(results).some(Boolean)) throw new Error('No source answered');
@@ -141,7 +154,7 @@ async function main() {
     topics: results.topics ?? state.topics,
   };
   const geo = await resolveLocations(neededLookups(findings, now), state);
-  trackChanges(buildIncidents(findings, {geo, pops}, now), state, state.sources, now);
+  trackChanges(buildIncidents(findings, {geo, pops, masts}, now), state, state.sources, now);
 
   const latest = (id) => state.sources[id]?.data;
   const status = {
@@ -164,6 +177,10 @@ async function main() {
     blocks: latest('ioda')?.blocks ?? [],
     routing: latest('routing') ?? [],
     reach: latest('reach') ?? [],
+    tracker: latest('tracker') ?? [],
+    partners: (latest('partners') ?? []).filter((topic) => topic.created).map(
+        ({id, title, url, network, active, created, solved, replies, summary, town}) => (
+          {id, title, url, network, active, created, solved, replies, summary, town})),
     products: latest('products') ?? [],
     firmware: [...(state.firmware ?? []), ...officialFirmware(latest('products') ?? [])],
     topics: (state.topics ?? []).slice(0, MAX_TOPICS_SHOWN)

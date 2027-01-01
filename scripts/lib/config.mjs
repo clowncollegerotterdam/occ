@@ -1,6 +1,6 @@
 /** Sources, limits, and thresholds. Change behavior here, not in the collectors. */
 
-export const VERSION = '14.3';
+export const VERSION = '14.4';
 
 export const MINUTE = 60_000;
 export const HOUR = 60 * MINUTE;
@@ -38,6 +38,9 @@ export const STATUS_THREADS = [
         'is-er-een-storing-met-de-mobiele-diensten-van-odido-383670'},
 ];
 
+/** Pinned thread in which Odido lists the nights with maintenance. */
+export const MAINTENANCE_THREAD = `${COMMUNITY}/algemeen-490/onderhoud-op-ons-netwerk-364237`;
+
 /** Public Odido services that a visitor can reach without signing in. */
 export const REACHABILITY = [
   {id: 'www', service: 'app', name: 'odido.nl and My Odido', url: 'https://www.odido.nl/'},
@@ -57,6 +60,8 @@ export const LIMITS = {
   gridPlaces: 60,
   /** Topic pages that are read per run. */
   topicPages: 12,
+  /** Pages that are read per run at each other network. */
+  partnerPages: 5,
   topicsKept: 400,
   eventsKept: 400,
   /** Postcodes that are looked up per run. */
@@ -83,6 +88,10 @@ export const THRESHOLDS = {
   /** Different kinds of evidence this close together support each other. */
   supportMs: 3 * HOUR,
   reportWindowMs: 12 * HOUR,
+  /** Reports at an outage tracker: at least this many, and this many times the usual. */
+  trackerReports: 30,
+  trackerFactor: 3,
+  trackerLarge: 150,
   /** RIPE Atlas probes in one province that dropped off together. */
   atlasProbes: 3,
   /** Share of lost pings at which a home counts as unreachable. */
@@ -104,6 +113,8 @@ export const THRESHOLDS = {
   lowReviews: 4,
   /** Distance between a power cut and a telecom building worth mentioning. */
   popKm: 0.5,
+  /** Cell towers this close to a power cut can lose their power too. */
+  mastKm: 0.5,
   largePowerCut: 250,
   /** About 250 homes, for operators that don't publish customer numbers. */
   largePowerCutPostcodes: 15,

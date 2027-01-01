@@ -1,18 +1,8 @@
 /** Measurements of Odido's network by independent parties. */
-import fs from 'node:fs/promises';
-import {Places} from '../../places.js';
 import {HOUR, MINUTE, ODIDO_ASNS, OTHER_NETWORKS, THRESHOLDS} from './config.mjs';
+import {loadPlaces} from './geo.mjs';
 import {getJson, mapLimited} from './http.mjs';
 import {clip} from './text.mjs';
-
-let placesPromise;
-
-/** Reads the bundled table of towns once. */
-function loadPlaces() {
-  placesPromise ??= fs.readFile(new URL('../../data/places.json', import.meta.url), 'utf8')
-      .then((text) => new Places(JSON.parse(text)));
-  return placesPromise;
-}
 
 const PINGSCOPE = 'https://smokeping.hostio.solutions/api';
 const PINGSCOPE_HEADERS = {'x-pingscope': '1'};

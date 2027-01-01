@@ -1,9 +1,20 @@
 /** Finds coordinates, towns, and provinces through PDOK, the Dutch map service. */
+import fs from 'node:fs/promises';
+import {Places} from '../../places.js';
 import {LIMITS} from './config.mjs';
 import {getJson, mapLimited} from './http.mjs';
 
 const BASE = 'https://api.pdok.nl/bzk/locatieserver/search/v3_1';
 const FIELDS = 'centroide_ll,woonplaatsnaam,gemeentenaam,provincienaam';
+
+let placesPromise;
+
+/** Reads the bundled table of towns once. */
+export function loadPlaces() {
+  placesPromise ??= fs.readFile(new URL('../../data/places.json', import.meta.url), 'utf8')
+      .then((text) => new Places(JSON.parse(text)));
+  return placesPromise;
+}
 
 /**
  * Does one lookup: an exact postcode, a town name, or a {lat, lon} point.

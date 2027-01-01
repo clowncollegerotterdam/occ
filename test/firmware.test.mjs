@@ -62,6 +62,14 @@ test('tells how far behind a version is', () => {
   assert.equal(behind('Zwolle'), undefined);
 });
 
+test('the 5G router is known by its short name', () => {
+  const nr5307 = DEVICES.find(({id}) => id === 'nr5307');
+  for (const name of ['klik b9', 'Klik&Klaar b9', 'klik en klaar', 'klikklaar', 'NR5307']) {
+    assert.match(name, nr5307.pattern);
+  }
+  assert.doesNotMatch('klikken', nr5307.pattern);
+});
+
 test('the published list is complete and in order', () => {
   const {devices} = JSON.parse(
       fs.readFileSync(new URL('../data/firmware.json', import.meta.url), 'utf8'));

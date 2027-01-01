@@ -41,6 +41,7 @@ along with packet loss. Most thresholds compare with what is usual, and are in
 | Source | What it tells you |
 | --- | --- |
 | Odido status threads | Odido's own dated status for internet, TV, and mobile |
+| Odido maintenance thread | The nights with planned maintenance, shown from 12 hours before to 12 hours after |
 | Odido Community | Fault reports; questions, billing, moving, and travel topics are filtered out |
 | Website checks, App Store | Whether odido.nl and Odido TV answer; app versions, release notes, and sudden low ratings |
 | Odido's TV changelog and product threads | Versions, changes, known issues, and workarounds of the TV software |
@@ -50,14 +51,23 @@ along with packet loss. Most thresholds compare with what is usual, and are in
 | RIPEstat, IODA | Whether these networks are visible on the internet, and how many address blocks answer pings |
 | Posts about equipment on the community | Firmware versions per device, with the date of the first mention; not an official list |
 | Freedom Internet | Faults on the KPN, Delta, and Open Dutch Fiber lines that Odido also uses |
+| Fiber NL, SNLLR, TriNed | Faults on Open Dutch Fiber and other fiber that these providers share with Odido, often with the postcode areas |
+| KPN Community, forum for Delta customers | Internet fault reports of customers on those networks |
+| Storingvandaag.nl | How many customers of Odido, KPN, Delta, and Caiway reported a problem in two hours, and where |
 | Liander, Stedin, Enexis, Coteq, Westland Infra | Power and gas interruptions by postcode |
 | MeteoAlarm, NL-Alert, Cloudflare | Possible causes |
 | OpenStreetMap, PeeringDB | Locations of telecom buildings |
+| Antenneregister (RDI) | Cell towers that send on Odido's frequencies. The register doesn't name operators |
 
-Allestoringen and RENDO block automated access, so they aren't read. The page links to
+An incident with the label **Not Odido's network** is at KPN, Open Dutch Fiber, Delta Fiber, or
+another provider. Odido rents lines on the first three, so its customers there can have the same
+fault. Such an incident never turns the Odido status red by itself.
+
+Allestoringen, RENDO, and delta.nl block automated access, and Antennekaart.nl forbids it, so they
+aren't read. The page links to
 Allestoringen and to gasenstroomstoringen.nl, which refers to every grid operator. Allestoringen
-only offers its data through the paid Downdetector API. Delta Fiber, Open Dutch Fiber, and KPN
-have no public list of faults that can be read reliably, so their lines are measured instead. The map of
+only offers its data through the paid Downdetector API. Open Dutch Fiber and Delta have no community
+or outage list of their own that can be read, so other providers on their fiber stand in. The map of
 telecom buildings is incomplete, because OpenStreetMap volunteers maintain it.
 
 ## Layout
@@ -97,7 +107,7 @@ day:
 - It opens an issue if a source failed for three days, and closes it when the source works again.
   Until then, the page shows **Not fully checked** for the services that depend on it.
 - It keeps GitHub from switching off the schedules after 60 days without activity.
-- Once a month, it refreshes the towns, postcode areas, and telecom buildings.
+- Once a month, it refreshes the towns, postcode areas, telecom buildings, and cell towers.
 
 If a run fails, the next one still starts. If the chain ever breaks, the schedule restarts it. The
 workflows use no third-party actions or packages, so there is nothing to upgrade.

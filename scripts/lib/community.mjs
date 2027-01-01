@@ -82,6 +82,12 @@ export function findPlace(title, text = '') {
   };
 }
 
+/** Lists every town in a text, such as "Rotterdam, Vlaardingen en Schiedam". */
+export function findTowns(text) {
+  const names = [...text.matchAll(new RegExp(TOWN_RE, 'gu'))].map(([town]) => town);
+  return [...new Set(names)].map((town) => ({town, province: TOWN_PROVINCE.get(town)}));
+}
+
 /**
  * Decides whether a topic reports a fault, and in which service.
  * The title decides. The text only counts if the title is vague.
@@ -133,14 +139,15 @@ export function summarize(text, title) {
   return summary.length < 20 || summary === title ? '' : summary;
 }
 
-/** Reads the topic cards on an activity page. */
-export function parseFeed(html) {
+/** Reads the topic cards on a page of a community that uses Odido's forum software. */
+export function parseFeed(html, origin = COMMUNITY) {
   const starts = [...html.matchAll(/class="[^"]*\bjs-thread-id-(\d+)\b/g)];
   if (!starts.length) throw new Error('Page not recognized');
   return starts.map((match, i) => {
     const card = html.slice(match.index, starts[i + 1]?.index ?? match.index + 20_000);
     const pick = (pattern) => decodeEntities(pattern.exec(card)?.[1] ?? '');
-    const url = pick(/href="(https:\/\/community\.odido\.nl\/[a-z0-9-]+\/[a-z0-9-]+-\d+)"[^>]*class="[^"]*qa-topic-title/);
+    const address = pick(/href="(https:\/\/[a-z.]+\/[a-z0-9-]+\/[a-z0-9-]+-\d+)"[^>]*class="[^"]*qa-topic-title/);
+    const url = address.startsWith(`${origin}/`) ? address : '';
     const title = clip(htmlToText(pick(/thread-list-block__title-link"[^>]*>([\s\S]*?)<\/span>/)), 140);
     const times = [...card.matchAll(/<time[^>]*\sdatetime="([^"]+)"/gi)]
         .map(([, time]) => Date.parse(time)).filter(Boolean);

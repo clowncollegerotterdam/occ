@@ -5,7 +5,7 @@
  * Levels: 3 is a large or national outage, 2 needs attention, 1 is local,
  * and 0 is planned work.
  */
-import {DAY, HOUR, LIMITS, MINUTE, ODIDO_ASNS, OTHER_NETWORKS, THRESHOLDS} from './config.mjs';
+import {DAY, HOUR, LIMITS, MAINTENANCE_THREAD, MINUTE, ODIDO_ASNS, OTHER_NETWORKS, THRESHOLDS} from './config.mjs';
 import {findClusters, isLive} from './community.mjs';
 import {distanceKm, placeName} from './text.mjs';
 
@@ -31,7 +31,7 @@ export function customerCount(value) {
   return numbers ? Math.max(...numbers.map(Number)) : 0;
 }
 
-function fromPower(item, geo, pops, now) {
+function fromPower(item, geo, pops, masts, now) {
   const points = item.zips.map((zip) => geo[zip]).filter(Boolean);
   const nearby = pops
       .map((pop) => ({pop, km: Math.min(...points.map((point) => distanceKm(point, pop)))}))
@@ -41,6 +41,14 @@ function fromPower(item, geo, pops, now) {
   const isPower = item.energy === 'power';
   const overdue = item.eta !== null && now - item.eta > OVERDUE_MS;
   const atRisk = isPower && !item.planned && !overdue && nearby;
+  const towers = !isPower || item.planned || overdue ? 0 : masts.filter(([lat, lon]) =>
+    points.some((spot) => distanceKm(spot, {lat, lon}) <= THRESHOLDS.mastKm)).length;
+  const risks = [
+    atRisk && `${nearby.pop.name} (${nearby.pop.operator}) is ${Math.round(nearby.km * 1000)} m ` +
+      'away. Internet nearby can be affected.',
+    towers && `Odido has ${towers} cell ${towers === 1 ? 'tower' : 'towers'} within ` +
+      `${THRESHOLDS.mastKm * 1000} m. Mobile and 5G internet can get worse if the power stays off.`,
+  ];
   const isLarge = customers >= THRESHOLDS.largePowerCut ||
       item.zips.length >= THRESHOLDS.largePowerCutPostcodes;
   return {
@@ -56,8 +64,7 @@ function fromPower(item, geo, pops, now) {
     zips: item.zips, streets: item.streets, customers: item.customers,
     started: item.started, eta: item.eta, status: item.status, url: item.url,
     detail: overdue ? `${item.operator} still lists this, but its end time has passed.` :
-      atRisk ? `${nearby.pop.name} (${nearby.pop.operator}) is ` +
-      `${Math.round(nearby.km * 1000)} m away. Internet nearby can be affected.` : '',
+      risks.filter(Boolean).join(' '),
   };
 }
 
@@ -82,6 +89,8 @@ function fromProbes(probes) {
   const incidents = [];
   const add = (id, service, title, bad, level) => incidents.push({
     id: `lines:${id}`, type: 'probe', source: 'pingscope', service, level, title,
+    // Trouble on lines of other providers only is not trouble at Odido yet.
+    network: bad.some((probe) => probe.isp === 'Odido') ? '' : bad[0].owner,
     place: bad.length === 1 ? placeName(bad[0].place) : '',
     started: Math.min(...bad.map((probe) => probe.since ?? Infinity)),
     detail: bad.slice(0, 4).map(describeLine).join(' '), url: PINGSCOPE_URL,
@@ -136,7 +145,7 @@ function fromHomes({networks, homes}) {
         const odido = ODIDO_ASNS.find(({asn}) => asn === network.asn);
         return {
           id: `atlas:${network.asn}`, type: 'atlas', source: 'atlas', level: odido ? 2 : 1,
-          service: odido?.service ?? 'internet',
+          service: odido?.service ?? 'internet', network: odido ? '' : network.name,
           title: `Fewer ${odido ? 'Odido' : network.name} homes online than usual`,
           started: network.offline.length ?
             Math.min(...network.offline.map((probe) => probe.since)) : null,
@@ -186,7 +195,7 @@ function fromHomes({networks, homes}) {
     if (bad.length < THRESHOLDS.homesMinimum ||
         bad.length < all.length * THRESHOLDS.homesShare) continue;
     incidents.push({
-      id: `homes:${asn}`, type: 'atlas', service: 'internet', source: 'atlas', level: 1,
+      id: `homes:${asn}`, type: 'atlas', service: 'internet', source: 'atlas', level: 1, network: name,
       title: `${bad.length} of ${all.length} measured ${name} homes have trouble`,
       detail: describe(bad), url: url(asn),
     });
@@ -197,18 +206,21 @@ function fromHomes({networks, homes}) {
 /** Kinds of evidence that don't depend on each other. */
 const EVIDENCE = {official: 'Odido', probe: 'line measurements', atlas: 'home probes',
   reports: 'customer reports', routing: 'internet routing', line: 'another provider',
-  site: 'website checks', app: 'app ratings'};
+  site: 'website checks', app: 'app ratings', tracker: 'an outage tracker'};
 
 /**
  * Raises an incident by one level if a different kind of evidence points to the
- * same service at the same time. A weak signal alone stays weak.
+ * same service at the same time. A weak signal alone stays weak. Trouble on
+ * another network only supports a signal at Odido in the same town, or if a
+ * provider on that network confirmed it.
  */
 export function corroborate(incidents, now) {
   const time = (item) => item.started ?? now;
   return incidents.map((item) => {
-    if (!EVIDENCE[item.type] || item.level === 0 || item.level === 3) return item;
+    if (!EVIDENCE[item.type] || item.network || item.level === 0 || item.level === 3) return item;
     const support = new Set(incidents.filter((other) => other.type !== item.type &&
         EVIDENCE[other.type] && other.level > 0 && other.service === item.service &&
+        (!other.network || other.type === 'line' || (item.place && item.place === other.place)) &&
         Math.abs(time(other) - time(item)) < THRESHOLDS.supportMs &&
         (!item.place || !other.place || item.place === other.place))
         .map((other) => EVIDENCE[other.type]));
@@ -231,11 +243,83 @@ function fromReports(topics, geo, now) {
   }));
 }
 
+/** Describes where something is: on the map, and as a town if there is only one. */
+const at = (spots) => ({spots, place: spots.length === 1 ? spots[0].town : '',
+  province: spots.length && spots.every(({province}) => province === spots[0].province) ?
+    spots[0].province : ''});
+
+/** Turns the notices of providers on the same fiber into incidents. */
+function fromNotices(notices, now) {
+  return notices.filter((item) => !(item.started > now + PLANNED_AHEAD_MS)).map((item) => ({
+    id: `notice:${item.id}`, type: 'line', service: 'internet', source: item.source,
+    level: item.planned ? 0 : 2, planned: item.planned,
+    network: item.network || `Network of ${item.provider}`,
+    title: `${item.network || 'Fiber'} ${item.planned ? 'maintenance' : 'fault'}, reported by ${item.provider}`,
+    ...at(item.spots), zips: item.zips, started: item.started, eta: item.eta,
+    detail: [item.title, item.text].filter((text, i) => text && (i || !item.text.startsWith(text)))
+        .join('. '), url: item.url,
+  }));
+}
+
+/** Turns fault reports on the communities of other networks into incidents. */
+function fromPartnerTopics(topics, now) {
+  const live = topics.filter((topic) => !topic.solved && topic.created &&
+      now - topic.created < 2 * DAY);
+  const describe = (reports) => reports.slice(0, 3).map(({title}) => `“${title}”`).join(' ');
+  const incidents = [];
+  for (const [network, all] of Map.groupBy(live, (topic) => topic.network)) {
+    const base = {type: 'reports', service: 'internet', source: 'partners', network};
+    const count = (number) =>
+      `${number} recent ${network} fault ${number === 1 ? 'report' : 'reports'}`;
+    const local = Map.groupBy(all.filter((topic) => topic.spots.length), (topic) => topic.town);
+    for (const [town, reports] of local) {
+      incidents.push({...base, id: `partner:${network}:${town}`, ...at(reports[0].spots),
+        level: reports.length >= THRESHOLDS.townReports ? 2 : 1, title: count(reports.length),
+        started: Math.min(...reports.map((topic) => topic.created)),
+        detail: describe(reports), url: reports[0].url});
+    }
+    const recent = all.filter((topic) => now - topic.created < THRESHOLDS.reportWindowMs);
+    if (recent.length >= THRESHOLDS.nationalReports) {
+      incidents.push({...base, id: `partner:${network}`, level: 2, title: count(recent.length),
+        started: Math.min(...recent.map((topic) => topic.created)),
+        detail: describe(recent), url: recent[0].url});
+    }
+  }
+  return incidents;
+}
+
+/** Finds unusual numbers of reports at an outage tracker. */
+function fromTracker(counts) {
+  return counts.filter(({count, usual}) => count >= THRESHOLDS.trackerReports &&
+      count >= usual * THRESHOLDS.trackerFactor)
+      .map(({id, name, network, url, count, usual, spots}) => ({
+    id: `tracker:${id}`, type: 'tracker', service: 'internet', source: 'tracker', network,
+    level: count >= THRESHOLDS.trackerLarge ? 3 : 2,
+    title: `${count} ${name} reports in two hours`, ...at(spots), url,
+    detail: `Usually about ${usual}. The latest came from ${spots.map(({town}) => town).join(', ')}.`,
+  }));
+}
+
+/** How long customers can still call about a night with maintenance. */
+const MAINTENANCE_AFTER_MS = 12 * HOUR;
+
+/** Lists Odido's own maintenance, shortly before and shortly after it. */
+function fromMaintenance(nights, now) {
+  return nights.filter(({started, eta}) => started < now + PLANNED_AHEAD_MS &&
+      now < eta + MAINTENANCE_AFTER_MS).map(({started, eta}) => ({
+    id: `maintenance:${started}`, type: 'official', service: 'internet', source: 'maintenance',
+    level: 0, planned: true, title: 'Odido network maintenance', started, eta,
+    detail: 'Internet, TV, and landline stop for up to 15 minutes. If they stay off, restart the ' +
+      'modem and the media converter: unplug them for 10 seconds.', url: MAINTENANCE_THREAD,
+  }));
+}
+
 /** Builds the incidents that are going on according to this run's findings. */
 export function buildIncidents({power = [], probes = [], atlas = {networks: [], homes: []},
   routing = [], ioda = {alerts: [], blocks: []}, threads = [], reach = [], apps = [],
       cloudflare = [], freedom = [],
-  weather = [], nlalert: nlAlert = [], topics = []}, {geo = {}, pops = []}, now) {
+  weather = [], nlalert: nlAlert = [], topics = [], providers = [], partners = [], tracker = [],
+  maintenance = []}, {geo = {}, pops = [], masts = []}, now) {
   return corroborate([
     ...threads.filter((thread) => thread.state === 'issue').map((thread) => ({
       id: `thread:${thread.id}`, type: 'official', service: thread.service, source: 'threads',
@@ -255,14 +339,14 @@ export function buildIncidents({power = [], probes = [], atlas = {networks: [], 
       url: `https://stat.ripe.net/AS${network.asn}`,
     })),
     ...ioda.alerts.map((alert) => ({
-      id: `ioda:${alert.asn}:${alert.source}`, type: 'routing', source: 'ioda',
+      network: isOdido(alert) ? '' : alert.name, id: `ioda:${alert.asn}:${alert.source}`, type: 'routing', source: 'ioda',
       service: alert.asn === 31615 ? 'mobile' : 'internet', level: isOdido(alert) ? 2 : 1,
       title: `IODA measures an outage at ${isOdido(alert) ? `Odido (${alert.name})` : alert.name}`,
       started: alert.time, detail: `Signal: ${alert.source}.`,
       url: `https://ioda.inetintel.cc.gatech.edu/asn/${alert.asn}`,
     })),
     ...ioda.blocks.filter((item) => item.state === 'reduced').map((item) => ({
-      id: `blocks:${item.asn}`, type: 'routing', source: 'ioda', service: 'internet',
+      network: isOdido(item) ? '' : item.name, id: `blocks:${item.asn}`, type: 'routing', source: 'ioda', service: 'internet',
       level: isOdido(item) ? 2 : 1, title: `Fewer ${item.name} addresses answer pings`,
       detail: `${item.answering} address blocks answer IODA; usually ${item.usual}.`,
       url: `https://ioda.inetintel.cc.gatech.edu/asn/${item.asn}`,
@@ -281,12 +365,11 @@ export function buildIncidents({power = [], probes = [], atlas = {networks: [], 
       title: 'Cloudflare has a major incident', started: item.started, url: item.url,
       detail: `${item.title}. Cloudflare serves odido.nl.`,
     })),
-    ...freedom.filter((item) => item.started < now + PLANNED_AHEAD_MS).map((item) => ({
-      id: `freedom:${item.id}`, type: 'line', service: 'internet', source: 'freedom',
-      level: item.planned ? 0 : 2, planned: item.planned,
-      title: `${item.network} ${item.planned ? 'maintenance' : 'fault'}, reported by Freedom`,
-      started: item.started, eta: item.eta, detail: `${item.title}. ${item.text}`, url: item.url,
-    })),
+    ...fromNotices([...freedom.map((item) => ({...item, source: 'freedom'})),
+      ...providers.map((item) => ({...item, source: 'providers'}))], now),
+    ...fromPartnerTopics(partners, now),
+    ...fromTracker(tracker),
+    ...fromMaintenance(maintenance, now),
     ...weather.map((warning) => ({
       id: `weather:${warning.id}`, type: 'warning', service: 'power', source: 'weather',
       level: warning.level === 'red' ? 2 : 1,
@@ -301,7 +384,8 @@ export function buildIncidents({power = [], probes = [], atlas = {networks: [], 
       started: alert.started, detail: alert.text, url: 'https://crisis.nl/nl-alert',
     })),
     ...power.filter((item) => !item.planned || (!(item.eta < now) &&
-        !(item.started > now + PLANNED_AHEAD_MS))).map((item) => fromPower(item, geo, pops, now)),
+        !(item.started > now + PLANNED_AHEAD_MS)))
+        .map((item) => fromPower(item, geo, pops, masts, now)),
   ], now);
 }
 
@@ -324,9 +408,9 @@ export function neededLookups({power = [], nlalert: nlAlert = [], topics = []},
 
 /** Keeps the facts of a past incident that help to recognize it. */
 function toHistory(item, now) {
-  const {id, type, title, place, province, zips, customers, level, url} = item;
+  const {id, type, network = '', title, place, province, zips, customers, level, url} = item;
   return {
-    id, type, title, place: place ?? '', province: province ?? '', zips: (zips ?? []).slice(0, 20),
+    id, type, network, title, place: place ?? '', province: province ?? '', zips: (zips ?? []).slice(0, 20),
     customers: customers ?? null, level, url, started: item.started ?? item.seen ?? now,
     // An operator can list an outage long after its end.
     ended: item.overdue ? item.eta : now,

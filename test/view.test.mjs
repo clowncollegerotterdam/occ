@@ -77,6 +77,7 @@ test('gives every kind of incident a category with an icon', () => {
   for (const type of ['official', 'probe', 'atlas', 'routing', 'line']) {
     assert.equal(view.categoryOf({type}), 'network');
   }
+  assert.equal(view.categoryOf({type: 'line', network: 'KPN'}), 'partner');
   assert.equal(view.categoryOf({type: 'app'}), 'site');
   assert.equal(view.categoryOf({type: 'power'}), 'power');
   for (const {icon} of Object.values(view.CATEGORIES)) assert.ok(ICONS[icon], icon);

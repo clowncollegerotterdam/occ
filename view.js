@@ -24,13 +24,27 @@ export const CATEGORIES = {
   power: {name: 'Power outage', icon: 'power'},
   gas: {name: 'Gas interruption', icon: 'gas'},
   reports: {name: 'Customer reports', icon: 'reports'},
+  partner: {name: 'Other network', icon: 'partner'},
   site: {name: 'App or website', icon: 'site'},
   warning: {name: 'Weather or NL-Alert', icon: 'warning'},
 };
 
 /** Everything that is measured in the network has the same color. */
-export const categoryOf = ({type}) => type === 'app' ? 'site' :
-  type in CATEGORIES ? type : 'network';
+export const categoryOf = ({type, network}) => network ? 'partner' : type === 'app' ? 'site' :
+  type === 'tracker' ? 'reports' : type in CATEGORIES ? type : 'network';
+
+/** What Odido calls its lines on the fiber of other companies. */
+const LINE_NAMES = {'KPN': 'WBA', 'Open Dutch Fiber': 'ODF', 'Delta Fiber': 'DFN'};
+
+/** Explains what trouble on another network means for a customer of Odido. */
+export function networkNote({network}) {
+  if (!network) return '';
+  const line = LINE_NAMES[network];
+  return `${network.startsWith('Network of') ? network : `${network}’s network`}, not Odido’s. ${
+    line ? `Odido customers on a ${line} line here can have the same problem.` :
+      network === 'VodafoneZiggo' ? 'Odido has no lines on it, so this is only for comparison.' :
+        'It only matters if the caller’s line runs over the same fiber.'}`;
+}
 
 const TIME_ZONE = 'Europe/Amsterdam';
 const clock = new Intl.DateTimeFormat('en-GB',
@@ -77,7 +91,9 @@ export const isNew = (incident, now) => now - incident.seen < NEW_MS;
 export function summarizeServices(status) {
   const sourceOk = new Map(status.sources.map((source) => [source.id, source.ok]));
   return SERVICES.map(({id, name, needs}) => {
-    const active = status.incidents.filter((item) => item.service === id && item.level > 0);
+    const all = status.incidents.filter((item) => item.service === id && item.level > 0);
+    const active = all.filter((item) => !item.network);
+    const other = all.find((item) => item.network && item.level > 1);
     const level = Math.max(0, ...active.map((item) => item.level));
     const broken = needs.filter((source) => !sourceOk.get(source)).length;
     let text;
@@ -89,17 +105,19 @@ export function summarizeServices(status) {
       text = active.length > 1 ? `${active.length} signals` : worst.title;
     } else if (broken) {
       text = 'Not fully checked';
+    } else if (other) {
+      text = `Trouble at ${other.network}`;
     } else {
       text = level ? 'Minor signals only' : 'No known problems';
     }
-    return {id, name, text, level: level || (broken ? 1 : 0)};
+    return {id, name, text, level: level || (broken || other ? 1 : 0)};
   });
 }
 
 /** Writes the one line that an agent reads first. */
 export function summarizeAll(status) {
-  const odido = status.incidents.filter((item) => item.service !== 'power');
-  const official = odido.find((item) => item.type === 'official');
+  const odido = status.incidents.filter((item) => item.service !== 'power' && !item.network);
+  const official = odido.find((item) => item.type === 'official' && item.level > 0);
   if (official) {
     return {level: 3, text: `Odido reports a problem with ${
       official.service === 'mobile' ? 'mobile' : 'internet and TV'}`};
@@ -115,7 +133,10 @@ export function summarizeAll(status) {
   if (failed > status.sources.length / 3) {
     return {level: 2, text: 'Too many sources failed to judge the status'};
   }
-  return {level: 0, text: 'No known Odido outage'};
+  const others = [...new Set(status.incidents.filter((item) => item.network && item.level > 1)
+      .map((item) => item.network))];
+  return {level: 0, text: others.length ?
+    `No known Odido outage, but trouble at ${others.join(' and ')}` : 'No known Odido outage'};
 }
 
 /** Describes how fresh the data is, and if it should be fresher. */
@@ -139,6 +160,15 @@ export function distanceKm(a, b) {
   return 2 * 6371.0088 * Math.asin(Math.sqrt(h));
 }
 
+/** Lists the points of an incident on the map. */
+export const spotsOf = (item) => item.spots?.length ? item.spots : item.lat ? [item] : [];
+
+/** Counts the cell towers around a place, and how many have 5G. */
+export function countMasts(masts, place, km) {
+  const near = masts.filter(([lat, lon]) => distanceKm({lat, lon}, place) <= km);
+  return {all: near.length, with5g: near.filter(([, , flags]) => flags & 6).length};
+}
+
 const sameText = (a, b) => Boolean(a && b) &&
     a.localeCompare(b, 'nl', {sensitivity: 'base'}) === 0;
 
@@ -150,8 +180,9 @@ export function matchPlace(place, status) {
   const rank = (item) => {
     if (place.zip && item.zips?.includes(place.zip)) return 0;
     if (place.area && item.zips?.some((zip) => zip.startsWith(place.area))) return 1;
-    if (sameText(item.place, place.town)) return 2;
-    if (item.lat && place.lat && distanceKm(item, place) <= NEAR_KM) return 3;
+    if (sameText(item.place, place.town) ||
+        item.spots?.some((spot) => sameText(spot.town, place.town))) return 2;
+    if (place.lat && spotsOf(item).some((spot) => distanceKm(spot, place) <= NEAR_KM)) return 3;
     const isNational = !item.place && !item.zips?.length && item.level >= 2;
     if (isNational && (!item.province || item.province === place.province)) return 4;
     return null;
@@ -176,10 +207,16 @@ export function ticketNote(item, now) {
     item.started ? `Since ${formatTime(item.started, now)}.` : '',
     item.eta ? `Expected end: ${formatTime(item.eta, now)}.` : '',
     item.customers ? `Customers: ${item.customers}.` : '',
+    networkNote(item),
     `Source: ${item.url}`,
     `Checked ${formatDay(now)}, ${formatClock(now)}.`,
   ].filter(Boolean).join(' ');
 }
+
+/** The names at the outage tracker that belong to a network card. */
+const TRACKERS = {fiber: ['odido'], kpn: ['kpn'], dfn: ['delta', 'caiway']};
+/** The names in incidents that belong to a network card. */
+const CARD_NETWORKS = {kpn: 'KPN', odf: 'Open Dutch Fiber', dfn: 'Delta Fiber'};
 
 const isBadState = (state) => state === 'loss' || state === 'slow';
 
@@ -196,7 +233,8 @@ function countProvinces(homes) {
  * follow the question that an agent has: is it Odido, the company behind the
  * line, or everybody?
  */
-export function summarizeNetworks({probes, homes, atlas, routing, globalping}) {
+export function summarizeNetworks({probes, homes, atlas, routing, globalping, tracker = [],
+  incidents = []}) {
   const live = probes.filter((probe) => !['dead', 'unknown'].includes(probe.state));
   const median = (values) => values.length ?
     values.toSorted((a, b) => a - b)[Math.floor(values.length / 2)] : null;
@@ -207,13 +245,18 @@ export function summarizeNetworks({probes, homes, atlas, routing, globalping}) {
     const judged = own.filter((home) => home.state !== 'unknown');
     const replying = judged.filter((home) => home.state !== 'loss');
     const delays = [...lines, ...judged].map((item) => item.ms).filter((ms) => ms !== null);
+    const counts = tracker.filter((item) => TRACKERS[id]?.includes(item.id));
+    const sum = (key) => counts.reduce((total, item) => total + item[key], 0);
     const extra = globalping.filter((item) => asns.includes(item.asn));
     return {
       id, name, lines, homes: judged, working: lines.filter((line) => line.state === 'ok').length,
+      reports: counts.length ? {count: sum('count'), usual: sum('usual')} : null,
       replying: replying.length, provinces: countProvinces(judged), ms: median(delays),
       extraTowns: [...new Set(extra.map((item) => item.town))].sort((a, b) => a.localeCompare(b)),
       extraHomes: extra.reduce((sum, item) => sum + item.count, 0),
       isBad: lines.some((line) => line.state !== 'ok') ||
+        incidents.some((item) => item.level > 1 && item.network &&
+          item.network === CARD_NETWORKS[id]) ||
         judged.some((home) => home.confirmed && isBadState(home.state)) ||
         [...atlas, ...routing].some((item) => asns.includes(item.asn) && item.state === 'reduced'),
     };

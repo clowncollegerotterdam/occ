@@ -3,14 +3,14 @@ name: Maintain
 # Keeps the monitor working without anyone looking after it. Every day, this
 # looks for new firmware, reports sources that stopped working, and keeps
 # GitHub from switching off the schedules, which it does after 60 days without
-# activity. Every month, it also refreshes the towns, postcode areas, and telecom
-# buildings.
+# activity. Every month, it also refreshes the towns, postcode areas, telecom
+# buildings, and cell towers.
 
 on:
   workflow_dispatch:
     inputs:
       refresh_data:
-        description: Refresh the towns and telecom buildings now
+        description: Refresh the towns, buildings, and cell towers now
         type: boolean
         default: false
   schedule:
@@ -64,7 +64,7 @@ jobs:
           set -o pipefail
           node scripts/update-firmware.mjs "$RUNNER_TEMP/status.json" | tee -a "$GITHUB_STEP_SUMMARY"
 
-      - name: Refresh the towns and telecom buildings
+      - name: Refresh the towns, buildings, and cell towers
         if: always()
         env:
           FORCE: ${{ inputs.refresh_data }}
@@ -72,6 +72,7 @@ jobs:
           if [ "$FORCE" != true ] && [ "$(date +%-d)" != 1 ]; then exit 0; fi
           # Each script leaves its file alone if the answer looks incomplete.
           node scripts/update-pops.mjs || echo '::warning::Telecom buildings not refreshed'
+          node scripts/update-masts.mjs || echo '::warning::Cell towers not refreshed'
           node scripts/update-places.mjs || echo '::warning::Towns not refreshed'
 
       - name: Publish changes

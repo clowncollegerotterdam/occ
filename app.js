@@ -8,8 +8,8 @@ import {
 } from './problems.js';
 import {
   CATEGORIES, MINUTE, SERVICES, categoryOf, describeFreshness, distanceKm, formatAge,
-  formatClock, formatDay, formatTime, isNew, isRecentRelease, matchPlace, summarizeAll,
-  summarizeNetworks, summarizeServices, ticketNote, translateStatus,
+  countMasts, formatClock, formatDay, formatTime, isNew, isRecentRelease, matchPlace, networkNote,
+  spotsOf, summarizeAll, summarizeNetworks, summarizeServices, ticketNote, translateStatus,
 } from './view.js';
 
 const IS_LOCAL = ['localhost', '127.0.0.1'].includes(location.hostname);
@@ -31,6 +31,7 @@ const MAX_DATES = 6;
 const MAX_PAST = 5;
 const POP_NEAR_KM = 10;
 const HOMES_NEAR_KM = 15;
+const MASTS_NEAR_KM = 2;
 /** Odido's own network numbers. */
 const OWN_NETWORKS = [50266, 31615, 13127];
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -42,6 +43,7 @@ const MANUAL_CHECKS = [
   ['Delta', 'https://www.delta.nl/klantenservice/storingen/'],
   ['Power and gas', 'https://gasenstroomstoringen.nl/'],
   ['Allestoringen', 'https://allestoringen.nl/storing/odido/'],
+  ['Cell towers', 'https://antennekaart.nl/kaart/4g'],
   ['Delay graphs', 'https://smokeping.trans-ix.nl/cgi-bin/smokeping.cgi?target=Netherlands.Odido'],
 ];
 
@@ -63,7 +65,8 @@ const PRODUCT_WORDS = {
 };
 
 const byId = (id) => document.getElementById(id);
-const filters = {service: '', province: '', symptom: '', history: 'recurring', pops: false, network: 'fiber'};
+const filters = {service: '', province: '', symptom: '', history: 'recurring', pops: false, masts: false,
+  network: 'fiber'};
 /** The network whose separate lines and homes are listed. */
 let openNetwork = '';
 let status = null;
@@ -77,6 +80,8 @@ let pastIncidents = [];
 let firmware = {};
 let map = null;
 let pops = [];
+/** Odido's cell towers, as [latitude, longitude, flags]. */
+let masts = [];
 let places = null;
 /** The caller's area, if the agent entered one. */
 let caller = null;
@@ -157,6 +162,7 @@ function incidentCard(item, now, label) {
     what.append(el('span', {className: `badge level-${item.level}`, textContent: levelName}), ' ');
   }
   what.append(item.title);
+  if (item.network) what.append(el('span', {className: 'badge other', textContent: 'Not Odido’s network'}));
   if (item.customers) what.append(`, ${item.customers} customers`);
   const earlier = findEarlier(item, pastIncidents);
   if (earlier.items.length) {
@@ -188,6 +194,7 @@ function incidentCard(item, now, label) {
   copyButton.addEventListener('click', () => copy(copyButton, ticketNote(item, Date.now())));
   const details = el('div', {className: 'details body-medium'},
       el('p', {className: 'muted', textContent: facts.join(' · ')}),
+      item.network && el('p', {}, el('b', {textContent: networkNote(item)})),
       item.detail && el('p', {textContent: item.detail}),
       earlier.items.length ? el('p', {}, el('b', {textContent: `Earlier at ${earlier.where}: `}),
           listDates(earlier.items)) : null,
@@ -292,14 +299,21 @@ function renderMap() {
   });
   const buildings = filters.pops ? pops.map((pop) =>
     svg('circle', {...position(pop), r: 1.8, class: 'pop'}, `${pop.name} (${pop.operator})`)) : [];
-  const incidents = visibleIncidents().filter((item) => item.lat && item.level > 0)
-      .reverse().map((item) => {
+  // One path for all towers, because thousands of circles are slow to draw.
+  const towers = filters.masts ? [svg('path', {class: 'masts', d: masts.map(([lat, lon]) => {
+    const {cx, cy} = position({lat, lon});
+    return `M${cx} ${cy}h0`;
+  }).join('')})] : [];
+  const incidents = visibleIncidents().filter((item) => item.level > 0).reverse()
+      .flatMap((item) => spotsOf(item).map((spot) => {
         const category = categoryOf(item);
-        const dot = marker(position(item), 5 + item.level * 1.5, category,
-            CATEGORIES[category].icon, `${item.title}, ${item.place}`);
+        const text = [item.title, spot.town ?? item.place, networkNote(item)]
+            .filter(Boolean).join('. ');
+        const dot = marker(position(spot), 5 + item.level * 1.5, category,
+            CATEGORIES[category].icon, text);
         dot.addEventListener('click', () => pick(item.id));
         return dot;
-      });
+      }));
   const network = selectedNetwork();
   const isBad = (point) => point.state === 'loss' || point.state === 'slow';
   // Lines and homes are drawn at the center of their town.
@@ -319,7 +333,8 @@ function renderMap() {
   byId('map-trouble').textContent = count ? `${plural(count, 'place')} with trouble` : 'No trouble now';
   byId('map-trouble').parentElement.classList.toggle('present', count > 0);
   const here = caller?.lat ? [svg('circle', {...position(caller), r: 9, class: 'here'})] : [];
-  root.replaceChildren(...shapes, ...buildings, ...working, ...incidents, ...trouble, ...here);
+  root.replaceChildren(...shapes, ...towers, ...buildings, ...working, ...incidents, ...trouble,
+      ...here);
 }
 
 function pick(id) {
@@ -371,7 +386,9 @@ function networkItem(network) {
   el('span', {className: 'metrics body-medium'},
       lines.length ? metric('line', `${network.working}/${lines.length}`, 'Lines that work') : null,
       homes.length ? metric('home', `${network.replying}/${homes.length}`, 'Homes that reply') : null,
-      network.ms === null ? null : metric('timer', formatMs(network.ms), 'Usual delay now')));
+      network.ms === null ? null : metric('timer', formatMs(network.ms), 'Usual delay now'),
+      network.reports && metric('reports', String(network.reports.count),
+          `Reports at storingvandaag.nl in two hours. Usually about ${network.reports.usual}.`)));
   button.setAttribute('aria-pressed', String(network.id === filters.network));
   button.setAttribute('aria-expanded', String(isOpen));
   button.addEventListener('click', () => {
@@ -460,6 +477,17 @@ function topicItem({topic}, now) {
       el('p', {className: 'body-small muted', textContent: facts.join(' · ')}));
 }
 
+/** Draws a fault report from the community of another network. */
+function partnerItem(topic, now) {
+  const facts = [topic.network, topic.town, `opened ${formatAge(now - topic.created)}`,
+    topic.replies && plural(topic.replies, 'reply')].filter(Boolean);
+  return el('li', {className: 'problem body-medium'},
+      el('p', {}, el('span', {className: 'badge other', textContent: 'Not Odido’s network'}), ' ',
+          link(topic.url, topic.title)),
+      topic.summary ? el('p', {className: 'extract', lang: 'nl', textContent: topic.summary}) : null,
+      el('p', {className: 'body-small muted', textContent: facts.join(' · ')}));
+}
+
 const problemItem = (entry, now) => entry.topic ? topicItem(entry, now) : odidoItem(entry);
 
 /**
@@ -478,7 +506,15 @@ function renderReports(now) {
       filterChip('symptom', 'live', `Last 48 hours ${live.length}`),
       ...countSymptoms(reports).map(({id, name, count}) =>
         filterChip('symptom', id, `${name} ${count}`)),
+      filterChip('symptom', 'partners', `KPN and Delta ${status.partners.length}`),
       filterChip('symptom', 'other', `Other topics ${others.length}`));
+  if (filters.symptom === 'partners') {
+    byId('reports').replaceChildren(...(status.partners.length ?
+      status.partners.toSorted((a, b) => b.created - a.created)
+          .map((topic) => partnerItem(topic, now)) :
+      [empty('No fault reports in the past week.')]));
+    return;
+  }
   byId('reports').replaceChildren(...(shown.length ?
     shown.slice(0, MAX_REPORTS).map((entry) => topicItem(entry, now)) :
     [empty('No topics of this kind.')]));
@@ -831,6 +867,12 @@ function renderCaller(now) {
       `Nearest mapped telecom building: ${nearest.pop.name} (${nearest.pop.operator}), about ` +
       `${Math.max(1, Math.round(nearest.km))} km. The caller’s line may use a different one.`}));
   }
+  if (masts.length && caller.lat) {
+    const {all, with5g} = countMasts(masts, caller, MASTS_NEAR_KM);
+    nodes.push(el('p', {className: 'body-medium muted'}, el('b', {textContent: String(all)}),
+        ` Odido cell ${all === 1 ? 'tower' : 'towers'} within ${MASTS_NEAR_KM} km of the middle of ${
+          caller.area ?? caller.town}, ${with5g} with 5G.`));
+  }
   const past = findPastAt(caller, pastIncidents);
   if (past.items.length) {
     nodes.push(el('h3', {className: 'title-medium',
@@ -934,7 +976,7 @@ async function load() {
     loadError = false;
     if (next.at !== status?.at) {
       // GitHub can serve an older file for a few minutes after an update.
-      status = {products: [], ...next};
+      status = {products: [], partners: [], ...next};
       networkGroups = summarizeNetworks(status);
       problems = collectProblems(status);
       addMentions(firmware, status.firmware ?? []);
@@ -966,11 +1008,13 @@ function bindEvents() {
   });
   byId('check-clear').addEventListener('click', clearCaller);
   byId('alerts').addEventListener('click', toggleAlerts);
-  byId('show-pops').addEventListener('click', () => {
-    filters.pops = !filters.pops;
-    byId('show-pops').setAttribute('aria-pressed', String(filters.pops));
-    renderMap();
-  });
+  for (const layer of ['pops', 'masts']) {
+    byId(`show-${layer}`).addEventListener('click', ({currentTarget}) => {
+      filters[layer] = !filters[layer];
+      currentTarget.setAttribute('aria-pressed', String(filters[layer]));
+      renderMap();
+    });
+  }
   const dialog = byId('product');
   byId('product-close').addEventListener('click', () => dialog.close());
   dialog.addEventListener('click', (event) => {
@@ -994,8 +1038,8 @@ async function main() {
   const loading = load();
   try {
     let table;
-    [map, {pops}, table, {devices: firmware}] = await Promise.all(
-        ['data/map.json', 'data/pops.json', 'data/places.json', 'data/firmware.json'].map(getJson));
+    [map, {pops}, table, {devices: firmware}, {masts}] = await Promise.all(
+        ['map', 'pops', 'places', 'firmware', 'masts'].map((name) => getJson(`data/${name}.json`)));
     places = new Places(table);
   } catch (error) {
     console.error(error); // The list still works without the map.

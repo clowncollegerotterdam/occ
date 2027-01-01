@@ -1,6 +1,8 @@
 /** Status of apps and websites, and official notices and warnings. */
+import {findTowns} from './community.mjs';
 import {APPS, DAY, HOUR, REACHABILITY} from './config.mjs';
 import {getJson, getText, mapLimited, request} from './http.mjs';
+import {locate, networkIn} from './partners.mjs';
 import {clip, decodeEntities, htmlToText, parseDutchTime} from './text.mjs';
 
 const REVIEW_DAYS = 14;
@@ -89,21 +91,20 @@ export function parseFreedom(xml, now) {
     const expires = ended ?? started + 2 * DAY;
     if (!started || expires < now || started > now + 3 * DAY) return [];
     const url = field(item, 'link').trim();
-    const network = /kpn/i.test(title + text) ? 'KPN' :
-      /open dutch|\bodf\b/i.test(title + text) ? 'Open Dutch Fiber' :
-      /delta|caiway/i.test(title + text) ? 'Delta Fiber' :
-      /glasdraad|fiber operator/i.test(title + text) ? 'Glasdraad' : '';
+    const network = networkIn(`${title} ${text}`);
     // Faults in Freedom's own systems say nothing about Odido.
     if (!network) return [];
     return [{
       id: url.split('/').pop(), title, text: clip(text, 400), network, planned, started,
-      eta: ended, url: url.startsWith('https://freedom.nl/') ? url : 'https://freedom.nl/storingen',
+      eta: ended, provider: 'Freedom', zips: [], towns: findTowns(title), url: url.startsWith('https://freedom.nl/') ? url : 'https://freedom.nl/storingen',
     }];
   });
 }
 
 export async function collectFreedom(state, now) {
-  return parseFreedom(await getText('https://freedom.nl/storingen/rss/feed.xml'), now);
+  const notices = parseFreedom(await getText('https://freedom.nl/storingen/rss/feed.xml'), now);
+  return Promise.all(notices.map(async ({towns, ...notice}) => (
+    {...notice, spots: await locate(towns)})));
 }
 
 /** Gets orange and red weather warnings. Yellow is too common to act on. */
