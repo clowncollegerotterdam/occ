@@ -85,6 +85,7 @@ test('combines an outage that is listed under two places', () => {
 test('separates live faults from questions and complaints', () => {
   const fault = (title, text = '') => classify({title, text}).fault;
   for (const title of ['Geen internet sinds vandaag 12:00 uur', 'Internet storing 6846',
+    'No Wifi today',
     'Mobiel internet werkt niet, bellen wel', 'Geen internet en geen TV', 'Internet valt weg',
     'geen internet, LOS lampje knippert rood', 'No internet on fiber']) {
     assert.ok(fault(title), title);

@@ -165,3 +165,24 @@ test('logs past outages of other networks once, and finds them for a caller', ()
   assert.equal(findPastAt({zip: '', area: '1011', town: 'Amsterdam'}, state.history)
       .filter(({label}) => label === 'Same town').length, 0);
 });
+
+test('reads the forum of Freedom, and recognizes a signal without the word fault', () => {
+  const topic = (id, title, fields) => ({id, title, slug: 'x', created_at: '2027-01-01T10:00:00Z',
+    last_posted_at: '2027-01-01T12:00:00Z', posts_count: 3, ...fields});
+  const topics = partners.parseFreedomForum({topic_list: {topics: [
+    topic(1, 'Internetverbinding ODF netwerk omgeving Beverwijk'), topic(2, 'Vraag over Fritzbox'),
+    topic(3, 'Regels', {pinned: true})]}});
+  assert.deepEqual(topics.map(({id, replies}) => [id, replies]), [['freedom-1', 2], ['freedom-2', 2]]);
+  assert.deepEqual(topics.map(partners.isSignal), [true, false]);
+  assert.throws(() => partners.parseFreedomForum({}));
+});
+
+test('counts mobile trouble at Simpel as a signal for Odido’s network', () => {
+  const title = 'Geen bereik in Schiedam';
+  assert.equal(partners.isSignal({title, network: 'Simpel'}), true);
+  assert.equal(partners.isSignal({title, network: 'KPN'}), false);
+  const [item] = build({partners: [{network: 'Simpel', service: 'mobile', source: 'shared', title,
+    town: 'Schiedam', created: NOW - HOUR, solved: false, spots: [SCHIEDAM], url: ''}]});
+  assert.deepEqual([item.service, item.source, item.level], ['mobile', 'shared', 1]);
+  assert.match(networkNote(item), /^Simpel uses Odido’s mobile network/);
+});

@@ -29,7 +29,7 @@ const FAULT = new RegExp([
   '\\b(ligt|lag)\\s+(\\w+\\s+)?(eruit|plat|uit)\\b', '\\bonbereikbaar\\b', '\\boffline\\b',
   '\\bverbreekt\\b', '\\bverbindingsproblem', '\\binternetproblem',
   '\\b(los|pon|alarm)[- ]?(lampje|lamp|led)?\\b.{0,20}\\b(rood|knippert|uit)\\b',
-  '\\bknippert?\\s+rood\\b', '\\bno\\s+(internet|connection|signal|service)\\b',
+  '\\bknippert?\\s+rood\\b', '\\bno\\s+(internet|connection|signal|service|wi-?fi|network)\\b',
   '\\b(outage|is down|not working|keeps dropping|disconnect)', '\\bfoutmelding\\b',
   '\\bspontaan\\s+weg\\b', '\\b(internet|tv|netwerk|glasvezel|wifi)\\s?problemen\\b',
   '\\bproblemen\\s+(met\\s+)?(\\w+\\s+)?(internet|tv|netwerk|glasvezel|verbinding)\\b',

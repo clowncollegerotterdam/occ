@@ -47,9 +47,16 @@ export const affects = (item, service) => item.service === service ||
 export const areasAtRisk = ({incidents}) =>
   [...new Set(incidents.filter(hasTowerRisk).map((item) => item.place || item.province))];
 
+/** Labels what belongs to another network, so that nobody takes it for Odido's. */
+export const networkBadge = (network) =>
+  network === 'Simpel' ? 'Simpel, on Odido’s network' : 'Not Odido’s network';
+
 /** Explains what trouble on another network means for a customer of Odido. */
 export function networkNote({network}) {
   if (!network) return '';
+  if (network === 'Simpel') {
+    return 'Simpel uses Odido’s mobile network, so Odido customers here can have the same problem.';
+  }
   const line = LINE_NAMES[network];
   return `${network.startsWith('Network of') ? network : `${network}’s network`}, not Odido’s. ${
     line ? `Odido customers on a ${line} line here can have the same problem.` :

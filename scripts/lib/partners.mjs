@@ -6,11 +6,13 @@
 import {classify, findPlace, findTowns, parseFeed, parseTopic, summarize} from './community.mjs';
 import {DAY, HOUR, LIMITS, MAINTENANCE_THREAD, THRESHOLDS} from './config.mjs';
 import {loadPlaces} from './geo.mjs';
-import {getText, mapLimited} from './http.mjs';
+import {getJson, getText, mapLimited} from './http.mjs';
 import {clip, decodeEntities, dutchTime, htmlToText, parseDutchTime} from './text.mjs';
 
 const KPN = 'https://community.kpn.com';
-const KPN_FEEDS = [`${KPN}/activity/recent`, `${KPN}/internet-9`];
+const KPN_FEEDS = [`${KPN}/activity/recent`, `${KPN}/internet-9`, `${KPN}/thuisnetwerk-72`];
+const FREEDOM = 'https://community.freedom.nl';
+const SIMPEL = 'https://community.simpel.nl';
 const DELTA_FORUM = 'https://delta.gebruikers.eu/forum/';
 const FIBER_NL = 'https://status.fiber.nl';
 const TRACKER = 'https://storingen.nl';
@@ -56,24 +58,39 @@ export function parseDeltaForum(html) {
   });
 }
 
-/** Reads the fault reports on KPN's community and on the forum for Delta. */
-export async function collectPartnerTopics(state, now) {
-  const [forum, ...pages] = await Promise.all([
-    getText(`${DELTA_FORUM}viewforum.php?forum_id=6`).then(parseDeltaForum),
-    ...KPN_FEEDS.map(async (url) => parseFeed(await getText(url), KPN)),
-  ]);
-  const known = new Map((state.partnerTopics ?? []).map((topic) => [topic.id, topic]));
-  const found = [
-    ...forum.map((topic) => ({...topic, network: 'Delta Fiber'})),
-    ...pages.flat().map((topic) => ({...topic, id: `kpn-${topic.id}`, network: 'KPN'})),
-  ];
+/** Reads the topics on Freedom's forum, which uses the software Discourse. */
+export function parseFreedomForum(data) {
+  const topics = data.topic_list?.topics;
+  if (!Array.isArray(topics) || !topics.length) throw new Error('Page not recognized');
+  return topics.filter((topic) => !topic.pinned && !topic.closed).map((topic) => ({
+    id: `freedom-${topic.id}`, title: clip(decodeEntities(topic.title), 140), text: '',
+    board: 'Internet',
+    created: Date.parse(topic.created_at), active: Date.parse(topic.last_posted_at),
+    solved: Boolean(topic.has_accepted_answer), replies: Math.max(0, topic.posts_count - 1),
+    url: `${FREEDOM}/t/${encodeURIComponent(topic.slug)}/${Number(topic.id)}`,
+  }));
+}
+
+/**
+ * Tells whether a topic can point to an outage. A title such as "Internetverbinding
+ * ODF netwerk omgeving Beverwijk" has no word for a fault, but a network and a town.
+ */
+export function isSignal(topic) {
+  const {service, fault, reason} = classify(topic);
+  const isAboutArea = !reason && networkIn(topic.title) && findPlace(topic.title).town;
+  return Boolean(fault || isAboutArea) && (service === 'internet' ||
+    (service === 'mobile' && topic.network === 'Simpel'));
+}
+
+/** Keeps the fault reports of other communities, and looks up when they began. */
+async function keepSignals(found, key, state, now) {
+  const known = new Map((state[key] ?? []).map((topic) => [topic.id, topic]));
   for (const item of found) {
-    const {service, fault} = classify(item);
-    if (!fault || service !== 'internet' || now - (item.active ?? now) > TOPIC_TTL_MS) continue;
+    if (!isSignal(item) || now - (item.active ?? now) > TOPIC_TTL_MS) continue;
     const {id, title, url, network, active, solved, replies} = item;
     known.set(id, {created: item.created ?? null, failures: 0, ...known.get(id), id, title, url,
       network, active: active ?? now, solved, replies, summary: summarize(item.text, title),
-      ...findPlace(title, item.text)});
+      service: classify(item).service, ...findPlace(title, item.text)});
   }
   const unread = [...known.values()].filter((topic) => topic.created === null && topic.failures < 2)
       .slice(0, LIMITS.partnerPages);
@@ -84,10 +101,38 @@ export async function collectPartnerTopics(state, now) {
       topic.failures++;
     }
   });
-  state.partnerTopics = [...known.values()].filter((topic) => now - topic.active < TOPIC_TTL_MS);
-  return Promise.all(state.partnerTopics.map(async (topic) => (
+  state[key] = [...known.values()].filter((topic) => now - topic.active < TOPIC_TTL_MS);
+  return Promise.all(state[key].map(async (topic) => (
     {...topic, spots: await locate(
         topic.town ? [{town: topic.town, zip: topic.zip.slice(0, 4)}] : [])})));
+}
+
+/** Reads the fault reports on KPN's community and on the forum for Delta. */
+export async function collectPartnerTopics(state, now) {
+  const [forum, ...pages] = await Promise.all([
+    getText(`${DELTA_FORUM}viewforum.php?forum_id=6`).then(parseDeltaForum),
+    ...KPN_FEEDS.map(async (url) => parseFeed(await getText(url), KPN)),
+  ]);
+  return keepSignals([
+    ...forum.map((topic) => ({...topic, network: 'Delta Fiber'})),
+    ...pages.flat().map((topic) => ({...topic, id: `kpn-${topic.id}`, network: 'KPN'})),
+  ], 'partnerTopics', state, now);
+}
+
+/**
+ * Reads the communities of two providers that share lines with Odido. Freedom
+ * sells fiber of KPN, Open Dutch Fiber, and Delta, and Simpel is a brand of Odido
+ * that uses its mobile network. Open Dutch Fiber has no community of its own.
+ */
+export async function collectSharedTopics(state, now) {
+  const [freedom, simpel] = await Promise.all([
+    getJson(`${FREEDOM}/c/internet/52.json`).then(parseFreedomForum),
+    getText(`${SIMPEL}/activity/recent`).then((html) => parseFeed(html, SIMPEL)),
+  ]);
+  return keepSignals([
+    ...freedom.map((topic) => ({...topic, network: networkIn(topic.title) || 'Freedom'})),
+    ...simpel.map((topic) => ({...topic, id: `simpel-${topic.id}`, network: 'Simpel'})),
+  ], 'sharedTopics', state, now);
 }
 
 /** Turns "1940-1948" into the postcode areas 1940 to 1948. */

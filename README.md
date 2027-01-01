@@ -74,6 +74,8 @@ along with packet loss. Most thresholds compare with what is usual, and are in
 | Freedom Internet | Faults on the KPN, Delta, and Open Dutch Fiber lines that Odido also uses |
 | Fiber NL, SNLLR, TriNed | Faults on Open Dutch Fiber and other fiber that these providers share with Odido, often with the postcode areas |
 | KPN Community, forum for Delta customers | Internet fault reports of customers on those networks |
+| Freedom Community | Fault reports of customers on KPN, Open Dutch Fiber, and Delta lines. Open Dutch Fiber has no community of its own |
+| Simpel Community | Fault reports about mobile and internet. Simpel is a brand of Odido on the same mobile network |
 | Storingen.nl | How many customers of Odido, KPN, Open Dutch Fiber, and Delta reported a problem in the last hour, and where |
 | Logius, iDEAL | What DigiD and the banks themselves say about outages |
 | Livestoringen.nl | Outages at Odido, KPN, Delta, and 49 other services, and whether the service confirmed them. It reads the open file behind the site, not the closed API |

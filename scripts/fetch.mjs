@@ -24,6 +24,7 @@ import {
 } from './lib/network.mjs';
 import {
   collectMaintenance, collectPartnerTopics, collectProviderNotices, collectReportCounts,
+  collectSharedTopics, networkIn,
 } from './lib/partners.mjs';
 import {
   collectIdeal, collectLive, collectLogius, collectOverview, collectStoringNu, liveServices,
@@ -73,6 +74,8 @@ const SOURCES = [
     site: 'https://status.fiber.nl/'},
   {id: 'partners', name: 'KPN and Delta communities', collect: collectPartnerTopics,
     every: 20 * MINUTE, site: 'https://community.kpn.com/internet-9'},
+  {id: 'shared', name: 'Freedom and Simpel communities', collect: collectSharedTopics,
+    every: 20 * MINUTE, site: 'https://community.freedom.nl/c/internet/52'},
   {id: 'tracker', name: 'Storingen.nl reports', collect: collectReportCounts, every: 20 * MINUTE,
     site: 'https://storingen.nl/storing/odido/'},
   {id: 'logius', name: 'Logius (DigiD)', collect: collectLogius,
@@ -132,7 +135,8 @@ function publicTopic(topic, now) {
   const {id, title, url, board, summary = '', devices = [], replies, views = 0, solved,
     hasOdidoReply = false, active, created, service, fault, zip, town, province, answer} = topic;
   return {id, title, url, board, summary, devices, replies, views, solved, hasOdidoReply, active,
-    created, service, fault, zip, town, province, answer, live: isLive(topic, now)};
+    created, service, fault, zip, town, province, answer, live: isLive(topic, now),
+    carrier: networkIn(`${title} ${summary}`)};
 }
 
 /** Reads the firmware of TV equipment from Odido's own changelog. */
@@ -167,6 +171,8 @@ async function main() {
   const findings = {
     ...results,
     probes: results.pingscope,
+    partners: [...(results.partners ?? []),
+      ...(results.shared ?? []).map((topic) => ({...topic, source: 'shared'}))],
     power: dedupe(GRID_OPERATORS.flatMap(({id}) => results[id] ?? [])),
     topics: results.topics ?? state.topics,
   };
@@ -203,7 +209,8 @@ async function main() {
     routing: fresh('routing') ?? [],
     reach: fresh('reach') ?? [],
     tracker: (fresh('tracker') ?? []).map(({id, count, usual}) => ({id, count, usual})),
-    partners: (latest('partners') ?? []).filter((topic) => topic.created).map(
+    partners: [...(latest('partners') ?? []), ...(latest('shared') ?? [])]
+        .filter((topic) => topic.created).map(
         ({id, title, url, network, active, created, solved, replies, summary, town}) => (
           {id, title, url, network, active, created, solved, replies, summary, town})),
     products: latest('products') ?? [],

@@ -355,20 +355,22 @@ function fromPartnerTopics(topics, now) {
       now - topic.created < 2 * DAY);
   const describe = (reports) => reports.slice(0, 3).map(({title}) => `“${title}”`).join(' ');
   const incidents = [];
-  for (const [network, all] of Map.groupBy(live, (topic) => topic.network)) {
-    const base = {type: 'reports', service: 'internet', source: 'partners', network};
+  for (const all of Map.groupBy(live, ({network, service}) => `${network}|${service}`).values()) {
+    const [{network, service = 'internet', source = 'partners'}] = all;
+    const base = {type: 'reports', service, source, network};
+    const key = service === 'internet' ? network : `${network}:${service}`;
     const count = (number) =>
       `${number} recent ${network} fault ${number === 1 ? 'report' : 'reports'}`;
     const local = Map.groupBy(all.filter((topic) => topic.spots.length), (topic) => topic.town);
     for (const [town, reports] of local) {
-      incidents.push({...base, id: `partner:${network}:${town}`, ...at(reports[0].spots),
+      incidents.push({...base, id: `partner:${key}:${town}`, ...at(reports[0].spots),
         level: reports.length >= THRESHOLDS.townReports ? 2 : 1, title: count(reports.length),
         started: Math.min(...reports.map((topic) => topic.created)),
         detail: describe(reports), url: reports[0].url});
     }
     const recent = all.filter((topic) => now - topic.created < THRESHOLDS.reportWindowMs);
     if (recent.length >= THRESHOLDS.nationalReports) {
-      incidents.push({...base, id: `partner:${network}`, level: 2, title: count(recent.length),
+      incidents.push({...base, id: `partner:${key}`, level: 2, title: count(recent.length),
         started: Math.min(...recent.map((topic) => topic.created)),
         detail: describe(recent), url: recent[0].url});
     }

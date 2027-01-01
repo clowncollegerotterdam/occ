@@ -12,7 +12,8 @@ import {
 import {
   CATEGORIES, MINUTE, SERVICES, affects, areasAtRisk, categoryOf, countMasts, describeFreshness,
   describeOnline, distanceKm, formatAge, formatClock, formatDay, formatDuration, formatTime,
-  hasTowerRisk, isNew, isOld, isPlannedNow, isRecentRelease, matchPlace, networkNote, onlineText,
+  hasTowerRisk, isNew, isOld, isPlannedNow, isRecentRelease, matchPlace, networkBadge, networkNote,
+  onlineText,
   spotsOf, summarizeAll, summarizeNetworks, summarizeServices, ticketNote, translateStatus,
 } from './view.js';
 
@@ -200,7 +201,8 @@ function incidentCard(item, now, label = '', isDetailed = false) {
       textContent: 'Mobile and Klik&Klaar at risk'}), ' ');
   }
   what.append(item.title);
-  if (item.network) what.append(el('span', {className: 'badge other', textContent: 'Not Odido’s network'}));
+  if (item.network) what.append(el('span', {className: 'badge other',
+    textContent: networkBadge(item.network)}));
   if (item.customers) what.append(`, ${item.customers} customers`);
   const earlier = findEarlier(item, pastIncidents);
   if (earlier.items.length) {
@@ -697,7 +699,8 @@ function topicItem({topic}, now) {
   const [state, label] = topic.solved ? ['solved', 'Solved'] :
     topic.hasOdidoReply ? ['answered', 'Odido replied'] : ['open', 'Open'];
   const facts = [
-    SERVICES.find(({id}) => id === topic.service)?.name, ...topic.devices,
+    SERVICES.find(({id}) => id === topic.service)?.name,
+    topic.carrier && `mentions ${topic.carrier}`, ...topic.devices,
     [topic.zip, topic.town].filter(Boolean).join(' '),
     topic.created && `opened ${formatAge(now - topic.created)}`,
     topic.replies && `${plural(topic.replies, 'reply')}, last ${formatAge(now - topic.active)}`,
@@ -718,7 +721,7 @@ function partnerItem(topic, now) {
   const facts = [topic.network, topic.town, `opened ${formatAge(now - topic.created)}`,
     topic.replies && plural(topic.replies, 'reply')].filter(Boolean);
   return el('li', {className: 'problem body-medium'},
-      el('p', {}, el('span', {className: 'badge other', textContent: 'Not Odido’s network'}), ' ',
+      el('p', {}, el('span', {className: 'badge other', textContent: networkBadge(topic.network)}), ' ',
           link(topic.url, topic.title)),
       topic.summary ? el('p', {className: 'extract', lang: 'nl', textContent: topic.summary}) : null,
       el('p', {className: 'body-small muted', textContent: facts.join(' · ')}));
@@ -735,12 +738,15 @@ function renderReports(now) {
   const reports = problems.filter((entry) => entry.topic);
   const others = status.topics.filter((topic) => !topic.fault).map((topic) => ({topic}));
   const live = reports.filter((entry) => entry.topic.live);
+  // Posts on other communities, and posts at Odido that name the network.
+  const onLines = [...status.partners,
+    ...reports.map(({topic}) => topic).filter((topic) => topic.carrier)];
   const lists = {'': reports, live, 'other': others};
   const shown = lists[filters.symptom] ??
       reports.filter((entry) => entry.symptoms.includes(filters.symptom));
   const chips = [
     filterChip('symptom', 'live', `Last 48 hours ${live.length}`),
-    filterChip('symptom', 'partners', `KPN and Delta ${status.partners.length}`),
+    filterChip('symptom', 'partners', `KPN, ODF, Delta ${onLines.length}`),
     ...countSymptoms(reports).map(({id, name, count}) =>
       filterChip('symptom', id, `${name} ${count}`)),
     filterChip('symptom', 'other', `Other topics ${others.length}`)];
@@ -756,9 +762,9 @@ function renderReports(now) {
   byId('symptoms').replaceChildren(...chips.filter((chip, i) => showsAllSymptoms ||
       i <= MAX_SYMPTOMS || chip.getAttribute('aria-pressed') === 'true'), more);
   if (filters.symptom === 'partners') {
-    byId('reports').replaceChildren(...(status.partners.length ?
-      status.partners.toSorted((a, b) => b.created - a.created)
-          .map((topic) => partnerItem(topic, now)) :
+    byId('reports').replaceChildren(...(onLines.length ?
+      onLines.toSorted((a, b) => b.created - a.created).map((topic) =>
+        topic.carrier ? topicItem({topic}, now) : partnerItem(topic, now)) :
       [empty('No fault reports in the past week.')]));
     return;
   }
