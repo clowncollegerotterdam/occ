@@ -1,0 +1,77 @@
+name: Refresh status
+
+# GitHub starts frequent schedules hours late, so the schedule is only a safety
+# net. Each run starts the next one instead. The wait between runs is the timer
+# of a deployment environment, which uses no runner time:
+#
+#   paced      10 minutes, during work hours
+#   overnight  570 minutes, from 22:00 to 07:30
+#
+# Work hours are in scripts/lib/config.mjs. Results go to the data branch, which
+# always has one commit, so the repository doesn't grow and Pages doesn't rebuild.
+
+on:
+  workflow_dispatch:
+    inputs:
+      wait:
+        description: Wait before the run
+        type: choice
+        options: [none, paced, overnight]
+        default: none
+  schedule:
+    - cron: '13 5-19/2 * * *'
+
+# At most one run waits behind the current one, so the runs can't pile up.
+concurrency:
+  group: refresh
+
+permissions: {}
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: ${{ inputs.wait != 'none' && inputs.wait || '' }}
+    permissions:
+      actions: write   # Start the next run.
+      contents: write  # Push the data branch.
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Get the previous data
+        run: |
+          mkdir out
+          gh api "repos/$GITHUB_REPOSITORY/contents/state.json?ref=data" \
+            -H "Accept: application/vnd.github.raw" > out/state.json || rm -f out/state.json
+
+      - name: Collect
+        run: |
+          set -o pipefail
+          node scripts/fetch.mjs out | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish to the data branch
+        working-directory: out
+        run: |
+          git init -q -b data
+          git add status.json state.json
+          git -c user.name='odido-monitor-bot' \
+              -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit -qm 'Update status'
+          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          echo "::add-mask::$auth"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" \
+            push -qf "https://github.com/$GITHUB_REPOSITORY.git" data
+
+      - name: Start the next run
+        if: always()
+        run: |
+          wait=$(node scripts/next-run.mjs)
+          echo "Next: $wait"
+          if [ "$wait" != stop ]; then
+            gh workflow run refresh.yml --repo "$GITHUB_REPOSITORY" --ref main -f wait="$wait"
+          fi

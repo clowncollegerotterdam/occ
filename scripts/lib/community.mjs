@@ -1,0 +1,217 @@
+/** Finds live fault reports among the topics on community.odido.nl. */
+import {COMMUNITY, DAY, HOUR, LIMITS, STATUS_THREADS, THRESHOLDS} from './config.mjs';
+import {getText, mapLimited} from './http.mjs';
+import {TOWNS} from './places.mjs';
+import {clip, decodeEntities, dutchTime, htmlToText} from './text.mjs';
+
+const FEEDS = [
+  `${COMMUNITY}/activity/recent?sort=lastActivityAt`,
+  `${COMMUNITY}/activity/recent?sort=lastActivityAt&page=2`,
+  `${COMMUNITY}/activity/unanswered`,
+];
+const TOPIC_TTL_MS = 30 * DAY;
+/** Topics are read again after this time if they got new replies. */
+const REREAD_MS = 2 * HOUR;
+const MAX_TOPIC_FAILURES = 3;
+
+/** Something does not work, as opposed to a question or a complaint. */
+const FAULT = new RegExp([
+  '\\bstoring(en)?\\b', '\\bstoort\\b', '\\b(uit|weg)ge?vallen\\b', '\\buitval\\b',
+  '\\bgeen\\s+(\\w+\\s+){0,2}(internet|internetverbinding|verbinding|netwerk|signaal|' +
+      'bereik|tv|beeld|ontvangst|diensten|data|5g|4g|wifi|kiestoon)\\b',
+  '\\b(internet|verbinding|netwerk|wifi|tv|app|beeld|bellen|mediabox|website|modem)\\b' +
+      '.{0,40}\\b(werkt|werken|doet|doen|laadt|start)\\b.{0,12}\\b(niet|niets)\\b',
+  '\\b(valt|vallen|viel)\\b.{0,30}\\b(weg|uit|eruit)\\b', '\\bwegvallen',
+  '\\b(ligt|lag)\\s+(\\w+\\s+)?(eruit|plat|uit)\\b', '\\bonbereikbaar\\b', '\\boffline\\b',
+  '\\bverbreekt\\b', '\\bverbindingsproblem', '\\binternetproblem',
+  '\\b(los|pon|alarm)[- ]?(lampje|lamp|led)?\\b.{0,20}\\b(rood|knippert|uit)\\b',
+  '\\bknippert?\\s+rood\\b', '\\bno\\s+(internet|connection|signal|service)\\b',
+  '\\b(outage|is down|not working|keeps dropping|disconnect)', '\\bfoutmelding\\b',
+  '\\bspontaan\\s+weg\\b', '\\b(internet|tv|netwerk|glasvezel|wifi)\\s?problemen\\b',
+  '\\bproblemen\\s+(met\\s+)?(\\w+\\s+)?(internet|tv|netwerk|glasvezel|verbinding)\\b',
+  '\\b(internet|tv|netwerk|glasvezel|verbindings)probleem\\b', '\\bzonder\\s+internet\\b',
+  '\\b(zwak|slecht)\\b.{0,20}\\b(signaal|bereik|ontvangst)\\b', '\\biemand\\s+anders\\s+ook\\b',
+  '\\b(extreem|onwerkbaar|plotseling|ineens)\\b.{0,15}\\b(traag|gedaald|langzaam)\\b',
+  '\\bhapert\\b', '\\binstabiel', '\\bzwart\\s+(beeld|scherm)\\b', '\\bpakketverlies\\b',
+].join('|'), 'i');
+
+/** Titles that say too little, so that the text has to decide. */
+const VAGUE_TITLE = /^\W*(help|hulp|internet|wifi|tv|verbinding|netwerk|odido|vraag|modem|geen idee|probleem|problemen)?\b.{0,12}$/i;
+
+/** The topic is about something else, even if it mentions a fault. */
+const NOT_A_FAULT = [
+  {reason: 'abroad', pattern: /\b(buitenland|abroad|roaming|duitsland|germany|belgi[eë]|frankrijk|franse|spanje|itali[eë]|zwitserland|oostenrijk|turkije|engeland|portugal|griekenland|marokko|curacao|bonaire|aruba|suriname|vakantie)\b/i},
+  {reason: 'compensation', pattern: /\b(compensatie|vergoeding|schadevergoeding|compensation)\b/i},
+  {reason: 'billing', pattern: /\b(factu(ur|ren)|betal(ing|en)|ideal|ideallink|incasso|blokkade|geblokkeerd|aanmaning|abonnementskosten|opzeg\w*)\b/i},
+  {reason: 'order or move', pattern: /\b(overstap\w*|overgestapt|verhui\w+|oplever\w*|bestelling|levering|geleverd|aanvragen|installatieafspraak|nieuwe aansluiting|activat\w+|nummerbehoud)\b/i},
+  {reason: 'equipment question', pattern: /\b(vervang\w*|omruil\w*|eigen (modem|router)|bridge|port ?forward\w*|vpn|pi-?hole|retour\w*|return|ipv6|dmz|upgrade)\b/i},
+];
+
+const SERVICES = [
+  {id: 'tv', pattern: /\b(tv|televisie|mediabox|zenders?|beeld|afstandsbediening|npo|videoland|hbo)\b/i, board: /tv/i},
+  {id: 'app', pattern: /\b(mijn odido|my odido|odido app|inloggen|login|website|webshop)\b/i, board: /mijn odido/i},
+  {id: 'phone', pattern: /\b(vaste? (telefoon|bellen|nummer|lijn)|voip|kiestoon|huistelefoon)\b/i, board: /vast bellen/i},
+  {id: 'mobile', pattern: /\b(mobiel\w*|4g|5g|bereik|sim|esim|zendmast|sms|data ?verbinding|telefoon)\b/i, board: /netwerk en verbinding|prepaid/i},
+  {id: 'internet', pattern: /\b(internet|wifi|glasvezel|modem|router|ont|pon|los|verbinding|klik ?(&|en) ?klaar)\b/i, board: /internet|wifi|thuisnetwerk|klik/i},
+];
+
+const TOWN_PROVINCE = new Map(Object.entries(TOWNS)
+    .flatMap(([province, towns]) => towns.map((town) => [town, province])));
+const TOWN_RE = new RegExp(`(?<![\\p{L}-])(${[...TOWN_PROVINCE.keys()]
+    .sort((a, b) => b.length - a.length)
+    .map((town) => town.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})(?![\\p{L}-])`, 'u');
+
+/** Finds a postcode or a town. Town names have to be capitalized ("Best"). */
+export function findPlace(title, text = '') {
+  const full = /\b([1-9]\d{3}) ?([A-Z]{2})\b/.exec(`${title} ${text}`);
+  // A bare number in the title of a fault report is a postcode area, not a year.
+  const area = /(?<![\p{L}\d.,-])([1-9]\d{3})(?![\p{L}\d.,]|\s*(mbps|mbit|mb|gb|ghz|euro|uur|kbps))/iu
+      .exec(title)?.[1];
+  const isYear = area >= '1990' && area <= '2039';
+  const town = (TOWN_RE.exec(title) ?? TOWN_RE.exec(text))?.[1] ?? '';
+  return {
+    zip: full ? `${full[1]} ${full[2]}` : area && !isYear ? area : '',
+    town, province: TOWN_PROVINCE.get(town) ?? '',
+  };
+}
+
+/**
+ * Decides whether a topic reports a fault, and in which service.
+ * The title decides. The text only counts if the title is vague.
+ */
+export function classify({title, text = '', board = ''}) {
+  const service = SERVICES.find(({pattern}) => pattern.test(title))?.id ??
+      SERVICES.find((item) => item.board.test(board))?.id ??
+      SERVICES.find(({pattern}) => pattern.test(text))?.id ?? 'other';
+  const inTitle = FAULT.test(title);
+  const other = NOT_A_FAULT.find(({pattern}) => pattern.test(title)) ??
+      (inTitle ? null : NOT_A_FAULT.find(({pattern}) => pattern.test(text)));
+  const isFault = !other &&
+      (inTitle || (VAGUE_TITLE.test(title) && FAULT.test(text.slice(0, 300))));
+  return {service, fault: isFault, reason: other?.reason ?? ''};
+}
+
+/** Reads the topic cards on an activity page. */
+export function parseFeed(html) {
+  const starts = [...html.matchAll(/class="[^"]*\bjs-thread-id-(\d+)\b/g)];
+  if (!starts.length) throw new Error('Page not recognized');
+  return starts.map((match, i) => {
+    const card = html.slice(match.index, starts[i + 1]?.index ?? match.index + 20_000);
+    const pick = (pattern) => decodeEntities(pattern.exec(card)?.[1] ?? '');
+    const url = pick(/href="(https:\/\/community\.odido\.nl\/[a-z0-9-]+\/[a-z0-9-]+-\d+)"[^>]*class="[^"]*qa-topic-title/);
+    const title = clip(htmlToText(pick(/thread-list-block__title-link"[^>]*>([\s\S]*?)<\/span>/)), 140);
+    const times = [...card.matchAll(/<time[^>]*\sdatetime="([^"]+)"/gi)]
+        .map(([, time]) => Date.parse(time)).filter(Boolean);
+    return {
+      id: match[1], title, url,
+      board: clip(pick(/item_category-link">([^<]*)</), 40),
+      text: clip(htmlToText(pick(/qa-topic-content">([\s\S]*?)<\/p>/)), 600),
+      replies: Number(/aria-label="(\d+) reacties/.exec(card)?.[1] ?? 0),
+      solved: card.includes('icon--thread-solved'),
+      active: Math.max(0, ...times) || null,
+    };
+  }).filter((topic) => topic.title && topic.url);
+}
+
+/** Reads the creation date and the accepted answer from a topic page. */
+export function parseTopic(html) {
+  const created = Date.parse(/"dateCreated"\s*:\s*"([^"]+)"/.exec(html)?.[1]);
+  if (!created) throw new Error('Page not recognized');
+  const best = html.indexOf('post--bestanswer');
+  const answer = best < 0 ? '' :
+    /class="post__content[^"]*"[^>]*>([\s\S]{0,9000}?)<\/div>/.exec(html.slice(best))?.[1] ?? '';
+  // Leave out the greeting, because it names a member.
+  const text = htmlToText(answer).replace(/\u200b/g, '')
+      .replace(/^(hi|hoi|hey|hallo|dag|beste|goede\w+)\b[^,!.]{0,60}[,!.]+\s*/i, '')
+      .replace(/\s*@[\w.-]+(\s\p{Lu}[\p{L}-]+)?/gu, '').replace(/\s+([,.!?])/g, '$1');
+  // "I sent you a private message" helps nobody else.
+  const isPersonal = new RegExp('priv[eé]\\s?bericht|private message|\\bpm\\b|verifi[eë]ren|' +
+      'alle informatie|(needed|your) details|je gegevens', 'i').test(text);
+  return {created, answer: isPersonal ? '' : clip(text, 320)};
+}
+
+/**
+ * Reads Odido's dated status line, such as
+ * "[01-01-2027] Op dit moment zijn er geen algemene problemen ...".
+ */
+export function parseStatusThread(html) {
+  const text = htmlToText(html);
+  const lines = [...text.matchAll(/\[(\d{1,2})-(\d{1,2})-(\d{4})\]\s*([^[]{10,500})/g)]
+      .map(([, day, month, year, line]) => ({
+        date: dutchTime(Number(year), Number(month), Number(day)), line: clip(line, 320),
+      }));
+  if (!lines.length) throw new Error('Status line not found');
+  // The thread can quote older lines, so the newest date counts.
+  const latest = lines.reduce((a, b) => b.date > a.date ? b : a);
+  const first = latest.line.split(/[.!?]\s/)[0];
+  const clear = /\bgeen\b.{0,30}\b(problemen|storing(en)?)\b|\b(opgelost|verholpen)\b/i.test(first);
+  return {date: latest.date, text: latest.line, state: clear ? 'ok' : 'issue'};
+}
+
+export async function collectStatusThreads() {
+  return mapLimited(STATUS_THREADS, 2, async ({id, service, name, url}) => (
+    {id, service, name, url, ...parseStatusThread(await getText(url))}));
+}
+
+/** True for a fault report that can still be going on. */
+export function isLive(topic, now) {
+  return topic.fault && !topic.solved && topic.created !== null &&
+      now - topic.created < 2 * DAY;
+}
+
+export async function collectTopics(state, now) {
+  const pages = await mapLimited(FEEDS, 3, async (url) => parseFeed(await getText(url)));
+  const topics = new Map((state.topics ?? []).map((topic) => [topic.id, topic]));
+  const pinned = new Set(STATUS_THREADS.map((thread) => thread.id));
+  for (const item of pages.flat()) {
+    if (pinned.has(item.id)) continue;
+    const known = topics.get(item.id);
+    const {text, ...fields} = item;
+    topics.set(item.id, {
+      created: null, answer: '', readAt: 0, readReplies: -1, failures: 0, ...known, ...fields,
+      active: Math.max(item.active ?? 0, known?.active ?? 0) || now,
+      ...classify(item), ...findPlace(item.title, text),
+    });
+  }
+
+  const wantsRead = (topic) => topic.failures < MAX_TOPIC_FAILURES &&
+      (topic.created === null || (topic.solved && !topic.answer && topic.readReplies !== topic.replies)) &&
+      now - topic.readAt > (topic.created === null ? 0 : REREAD_MS);
+  const queue = [...topics.values()].filter(wantsRead)
+      .sort((a, b) => b.fault - a.fault || b.active - a.active).slice(0, LIMITS.topicPages);
+  await mapLimited(queue, 3, async (topic) => {
+    topic.readAt = now;
+    topic.readReplies = topic.replies;
+    try {
+      Object.assign(topic, parseTopic(await getText(topic.url)));
+    } catch {
+      topic.failures++;
+    }
+  });
+
+  state.topics = [...topics.values()].filter((topic) => now - topic.active < TOPIC_TTL_MS)
+      .sort((a, b) => b.active - a.active).slice(0, LIMITS.topicsKept);
+  return state.topics;
+}
+
+/**
+ * Turns separate reports into signals: several in one town, or many at once.
+ * @return {!Array<{service: string, town: string, topics: !Array}>}
+ */
+export function findClusters(topics, now) {
+  const recent = topics.filter((topic) => isLive(topic, now) &&
+      now - topic.created < THRESHOLDS.reportWindowMs && topic.service !== 'other');
+  const clusters = [];
+  const groupBy = (key) => Map.groupBy(recent.filter((topic) => key(topic)), key);
+  for (const [town, reports] of groupBy((topic) => topic.town)) {
+    if (reports.length >= THRESHOLDS.townReports) {
+      clusters.push({service: reports[0].service, town, topics: reports});
+    }
+  }
+  for (const [service, reports] of groupBy((topic) => topic.service)) {
+    if (reports.length >= THRESHOLDS.nationalReports) {
+      clusters.push({service, town: '', topics: reports});
+    }
+  }
+  return clusters;
+}

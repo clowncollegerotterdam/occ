@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' https://raw.githubusercontent.com https://api.pdok.nl; img-src 'self' data:; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<meta name="color-scheme" content="light dark">
+<title>Odido outage monitor</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M1 9h3l2-6 4 10 2-4h3' fill='none' stroke='%232563c9' stroke-width='2' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<a class="skip" href="#now">Skip to current incidents</a>
+<header>
+  <h1>Odido outage monitor</h1>
+  <p id="age" role="status">Loading…</p>
+  <button type="button" id="alerts" aria-pressed="false">Alert me</button>
+</header>
+<main>
+  <section aria-labelledby="headline">
+    <h2 id="headline">Loading the latest status…</h2>
+    <ul id="services"></ul>
+  </section>
+
+  <section id="check" aria-labelledby="check-title">
+    <h2 id="check-title">Check a caller’s area</h2>
+    <form id="check-form" autocomplete="off">
+      <label for="place">Postcode or town</label>
+      <input id="place" maxlength="60" placeholder="1012 HX or Zwolle" enterkeyhint="search">
+      <button type="submit">Check</button>
+      <button type="button" id="check-clear" class="quiet" hidden>Clear</button>
+    </form>
+    <div id="check-result" aria-live="polite"></div>
+  </section>
+
+  <div class="columns">
+    <section id="now" aria-labelledby="now-title" tabindex="-1">
+      <div class="heading">
+        <h2 id="now-title">Happening now</h2>
+        <label>Service <select id="service"><option value="">All</option></select></label>
+        <label>Province <select id="province"><option value="">All</option></select></label>
+      </div>
+      <ol id="incidents"></ol>
+      <details id="planned-box">
+        <summary id="planned-title">Planned work and overdue listings</summary>
+        <ol id="planned"></ol>
+      </details>
+    </section>
+
+    <aside aria-labelledby="map-title">
+      <h2 id="map-title">Map</h2>
+      <svg id="map" aria-hidden="true"></svg>
+      <ul class="legend">
+        <li><i class="dot level-3"></i>Large</li>
+        <li><i class="dot level-2"></i>Needs attention</li>
+        <li><i class="dot level-1"></i>Local</li>
+        <li><label><input type="checkbox" id="show-pops"> Telecom buildings</label></li>
+      </ul>
+      <h2>Line measurements</h2>
+      <table id="lines"></table>
+      <p class="hint" id="lines-note"></p>
+    </aside>
+  </div>
+
+  <section aria-labelledby="community-title">
+    <div class="heading">
+      <h2 id="community-title">Community topics</h2>
+      <label>Show
+        <select id="topic-filter">
+          <option value="live">Open faults, last 48 hours</option>
+          <option value="faults">All faults</option>
+          <option value="solved">Faults with an answer</option>
+          <option value="other">Other topics</option>
+        </select>
+      </label>
+      <label>Search <input type="search" id="topic-search" maxlength="60"></label>
+    </div>
+    <ul id="topics"></ul>
+    <button type="button" id="topics-more" class="quiet" hidden>Show more</button>
+  </section>
+
+  <div class="columns even">
+    <section aria-labelledby="timeline-title">
+      <h2 id="timeline-title">Changes</h2>
+      <ol id="timeline"></ol>
+    </section>
+    <section aria-labelledby="versions-title">
+      <h2 id="versions-title">App and TV software versions</h2>
+      <table id="versions"></table>
+      <details id="sources-box">
+        <summary id="sources-title">Sources</summary>
+        <table id="sources"></table>
+      </details>
+    </section>
+  </div>
+  <noscript><p>This page needs JavaScript to show the status.</p></noscript>
+</main>
+<footer>
+  <p>Not an official Odido product. Only public sources are used, so a quiet page doesn’t prove
+    that there is no outage. Postcodes that you check go to PDOK, the Dutch government map
+    service, and aren’t stored.</p>
+  <p>Telecom buildings © OpenStreetMap contributors. Provinces: CBS and Kadaster, CC BY 4.0.
+    Weather warnings: MeteoAlarm.</p>
+</footer>
+</body>
+</html>

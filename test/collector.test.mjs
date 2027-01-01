@@ -1,0 +1,202 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  classify, findClusters, findPlace, parseStatusThread, parseTopic,
+} from '../scripts/lib/community.mjs';
+import {ODIDO_ASNS} from '../scripts/lib/config.mjs';
+import {assertAllowed} from '../scripts/lib/http.mjs';
+import {buildIncidents, customerCount, trackChanges} from '../scripts/lib/incidents.mjs';
+import {judgeProbes, judgeRouting, summarizeAtlas} from '../scripts/lib/network.mjs';
+import {
+  dedupe, parseCoteq, parseEnexisPlace, parseEnexisPlaces, parseLiander, parseStedin,
+} from '../scripts/lib/power.mjs';
+import {parseFreedom, parseNlAlert, parseWeather, summarizeReviews} from '../scripts/lib/services.mjs';
+import {dutchTime, parseDutchTime, placeName} from '../scripts/lib/text.mjs';
+import {nextRun} from '../scripts/next-run.mjs';
+
+const NOW = Date.parse('2027-01-01T16:45:00Z'); // 17:45 in the Netherlands.
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+
+test('reads Dutch times, with winter and summer time', () => {
+  assert.equal(parseDutchTime('vandaag om 14:31u', NOW), Date.parse('2027-01-01T13:31:00Z'));
+  assert.equal(parseDutchTime('gisteren om 23:05u', NOW), Date.parse('2026-12-31T22:05:00Z'));
+  assert.equal(parseDutchTime('24-12-2026 | 19:10'), Date.parse('2026-12-24T18:10:00Z'));
+  assert.equal(parseDutchTime('maandag 21 december 2026 11.42 Eindtijd'),
+      Date.parse('2026-12-21T10:42:00Z'));
+  assert.equal(parseDutchTime('Onbekend', NOW), null);
+  assert.equal(dutchTime(2027, 7, 1, 12), Date.parse('2027-07-01T10:00:00Z'));
+  assert.equal(placeName('HOORN NH'), 'Hoorn');
+  assert.equal(placeName('ALPHEN AAN DEN RIJN'), 'Alphen aan den Rijn');
+});
+
+test('reads each grid operator', () => {
+  const [liander] = parseLiander({outages: [{outageNumber: 1, reportTime: 'vandaag om 14:31u',
+    estimatedEndTime: 'vandaag, 18:30u', cause: 'Spontane storing', energyType: 'Elektriciteit',
+    affectedCustomers: '< 50', affectedPostalCodes: '1012HX;1012HZ', affectedStreets: 'Warmoesstraat',
+    affectedPlaces: 'AMSTERDAM', status: 'monteur ter plaatse'}]}, NOW);
+  assert.deepEqual([liander.place, liander.zips, liander.planned, liander.customers],
+      ['Amsterdam', ['1012 HX', '1012 HZ'], false, '< 50']);
+  const [stedin] = parseStedin([{id: 'a', incidentType: 'Interruption', utility: 'Electricity',
+    startTime: '2027-01-01T16:11:06Z', postalCodes: ['2628 VN'],
+    timeIndication: '01-01-2027 tussen 23:00 en 23:30 uur'}], 'Delft');
+  assert.equal(stedin.eta, Date.parse('2027-01-01T22:30:00Z'));
+  const cell = (part, field, text) =>
+    `<td data-test="${part}-2027-106-${field}">${text}</td>`;
+  const row = cell('title', 'type', 'Stroomstoring') + cell('value', 'type', 'Wij zijn aan het werk') +
+      cell('value', 'recoveryDate', 'Vandaag, 21:45 uur') + cell('value', 'postalCodes', '6093AG');
+  const [enexis] = parseEnexisPlace(row, 'heythuysen', NOW);
+  assert.deepEqual([enexis.place, enexis.zips, enexis.eta],
+      ['Heythuysen', ['6093 AG'], Date.parse('2027-01-01T20:45:00Z')]);
+  assert.equal(parseEnexisPlace(row.replace('Wij zijn aan het werk', 'De storing is opgelost'),
+      'x', NOW).length, 0);
+  const coteq = 'Storingen Het kan gebeuren dat. Elektriciteit Postcode 7577CA Van 01-01-2027 | 10:00 ' +
+      'Plaats en wijk/buurt Oldenzaal Getroffen klanten 15 Oorzaak Onbekend 103 Opgeloste storingen ' +
+      'Postcode 7573AR Van 24-12-2026 | 07:18 Tot 24-12-2026 | 08:18 Plaats en wijk/buurt Oldenzaal Getroffen klanten 18';
+  assert.deepEqual(parseCoteq(coteq).map((item) => item.zips), [['7577 CA']]);
+});
+
+test('treats an unknown page as an error and not as "no outages"', () => {
+  for (const parse of [parseCoteq, parseEnexisPlaces, parseStatusThread]) {
+    assert.throws(() => parse('<html>Just a moment...</html>'));
+  }
+});
+
+test('combines an outage that is listed under two places', () => {
+  const item = (zips) => ({id: 'Liander:1', zips});
+  assert.deepEqual(dedupe([item(['1012 HX']), item(['1012 HZ'])])[0].zips, ['1012 HX', '1012 HZ']);
+});
+
+test('separates live faults from questions and complaints', () => {
+  const fault = (title, text = '') => classify({title, text}).fault;
+  for (const title of ['Geen internet sinds vandaag 12:00 uur', 'Internet storing 6846',
+    'Mobiel internet werkt niet, bellen wel', 'Geen internet en geen TV', 'Internet valt weg',
+    'geen internet, LOS lampje knippert rood', 'No internet on fiber']) {
+    assert.ok(fault(title), title);
+  }
+  for (const title of ['Geen netwerk in Zwitserland', 'Compensatie geen diensten', 'Extra kosten',
+    '4 dagen geen internet na overstap', 'Verzoek om vervanging Zyxel T50', 'VPN werkt niet bij collega',
+    'Factuur betalen, link ideal werkt niet in app']) {
+    assert.ok(!fault(title), title);
+  }
+  assert.ok(fault('Help', 'Sinds vanmorgen geen internet'));
+  assert.equal(classify({title: 'Geen 5G'}).service, 'mobile');
+});
+
+test('finds places but not model numbers or years', () => {
+  assert.equal(findPlace('Internet storing 6846').zip, '6846');
+  assert.equal(findPlace('Zyxel EX5601-T1 valt uit').zip, '');
+  assert.equal(findPlace('Storing 2026').zip, '');
+  assert.equal(findPlace('1000 Mbps haal ik niet').zip, '');
+  assert.equal(findPlace('Geen diensten Alphen aan den Rijn').town, 'Alphen aan den Rijn');
+  assert.equal(findPlace('wat is het best').town, '');
+});
+
+test('reads the newest line of a status thread', () => {
+  const read = (text) => parseStatusThread(text).state;
+  assert.equal(read('[01-01-2027] Op dit moment zijn er geen algemene problemen met Internet.'), 'ok');
+  assert.equal(read('[31-12-2026] Er zijn geen problemen. [01-01-2027] Er is een storing in Zwolle.'), 'issue');
+});
+
+test('reports several topics in one town, and ignores old ones', () => {
+  const topic = (id, hours, town) => ({id, title: id, fault: true, solved: false,
+    created: NOW - hours * HOUR, service: 'internet', town});
+  assert.equal(findClusters([topic('a', 1, 'Zwolle'), topic('b', 3, 'Zwolle')], NOW).length, 1);
+  assert.equal(findClusters([topic('a', 1, 'Zwolle'), topic('b', 30, 'Zwolle')], NOW).length, 0);
+});
+
+test('tells packet loss, slowness, and dead probes apart', () => {
+  const tree = (loss, hour, median) => ({groups: [{id: 1, name: 'Odido'}], targets: [{id: 9, group_id: 1,
+    name: 'Odido Leiden FttH XGS-PON ODF', series: [{loss_1h: hour, last: {ts: NOW / 1000, loss, median}}]}]});
+  const judge = (args, started, baseline = {9: 6}) => judgeProbes(tree(...args),
+      {alerts: started ? [{target_id: 9, started: started / 1000, ended: null}] : []}, baseline, NOW)[0];
+  assert.equal(judge([0, 0, 6]).state, 'ok');
+  assert.equal(judge([0, 0, 6]).place, 'Leiden');
+  assert.equal(judge([100, 99.5, null], NOW - HOUR).state, 'loss');
+  assert.equal(judge([100, 100, null], NOW - 48 * HOUR).state, 'dead');
+  assert.equal(judge([0, 0, 60]).state, 'slow');
+});
+
+test('notices missing routes and probes that drop off', () => {
+  const data = (ips, peers) => ({announced_space: {v4: {ips, prefixes: 9}},
+    visibility: {v4: {ris_peers_seeing: peers, total_ris_peers: 300}}});
+  const network = ODIDO_ASNS[0];
+  assert.equal(judgeRouting(network, data(1000, 300), {usual: 1000}).state, 'ok');
+  assert.equal(judgeRouting(network, data(500, 300), {usual: 1000}).state, 'reduced');
+  assert.equal(judgeRouting(network, data(1000, 100), {usual: 1000}).state, 'reduced');
+  const probe = (name, hours) => ({id: hours, country_code: 'NL', geometry: {coordinates: [5, 52]},
+    status: {name, since: new Date(NOW - hours * HOUR).toISOString()}});
+  const atlas = summarizeAtlas([probe('Connected', 9), probe('Disconnected', 1), probe('Disconnected', 99)], NOW);
+  assert.deepEqual([atlas.online, atlas.offline.length], [1, 1]);
+});
+
+test('reads notices, warnings, alerts, and ratings', () => {
+  const item = (title, text) => `<rss><item><title>${title}</title><link>https://freedom.nl/storing/x</link>` +
+      `<description>${text}</description></item></rss>`;
+  const open = 'Begintijd : vrijdag 1 januari 2027 16.00 Op het netwerk van KPN';
+  assert.equal(parseFreedom(item('Storing', open), NOW)[0].network, 'KPN');
+  assert.equal(parseFreedom(item('Storing', `${open} Eindtijd : vrijdag 1 januari 2027 17.00`), NOW).length, 0);
+  assert.equal(parseFreedom(item('Helpdesk', 'Begintijd : vrijdag 1 januari 2027 16.00'), NOW).length, 0);
+  const entry = (severity) => `<feed><entry><cap:event>Wind</cap:event><cap:severity>${severity}</cap:severity>` +
+      '<cap:expires>2027-01-02T00:00:00Z</cap:expires><cap:areaDesc>Zeeland</cap:areaDesc></entry></feed>';
+  assert.equal(parseWeather(entry('Moderate'), NOW).length, 0);
+  assert.equal(parseWeather(entry('Severe'), NOW)[0].level, 'orange');
+  assert.equal(parseNlAlert({data: [{id: 1, message: 'Brand', start_at: '2027-01-01T16:00:00Z',
+    area: ['52.0,5.0 52.2,5.2']}]}, NOW)[0].lat, 52.1);
+  const review = (rating) => ({'im:rating': {label: rating}, 'updated': {label: '2027-01-01T10:00:00Z'}});
+  assert.equal(summarizeReviews({feed: {entry: [review('1'), review('5')]}}, NOW).low24h, 1);
+});
+
+test('raises a power cut next to a telecom building', () => {
+  const item = {id: 'Liander:1', operator: 'Liander', planned: false, energy: 'power', place: 'Lisse',
+    zips: ['2161 AA'], streets: [], customers: '< 50', started: NOW, eta: NOW + HOUR, status: '', url: ''};
+  const geo = {'2161 AA': {lat: 52.26, lon: 4.557, town: 'Lisse', province: 'Zuid-Holland'}};
+  const pops = [{name: 'Lisse', operator: 'KPN', lat: 52.2601, lon: 4.558}];
+  const build = (fields, sites) => buildIncidents({power: [{...item, ...fields}]}, {geo, pops: sites}, NOW)[0];
+  assert.equal(build({}, []).level, 1);
+  assert.equal(build({}, pops).level, 2);
+  assert.match(build({}, pops).detail, /^Lisse \(KPN\)/);
+  assert.equal(build({eta: NOW - 24 * HOUR}, pops).level, 0);
+  assert.equal(build({planned: true}, pops).level, 0);
+  assert.equal(customerCount('1.000 - 2.500'), 2500);
+});
+
+test('tracks start and end, and keeps incidents while a source fails', () => {
+  const incident = {id: 'a', source: 's', level: 2, service: 'internet', title: 'Fault', url: ''};
+  const state = {};
+  trackChanges([], state, {}, NOW);
+  trackChanges([incident], state, {s: {ok: true}}, NOW);
+  assert.deepEqual(state.events.map((event) => event.kind), ['start']);
+  trackChanges([], state, {s: {ok: false}}, NOW + 10 * MINUTE);
+  assert.equal(state.incidents[0].stale, true);
+  trackChanges([], state, {s: {ok: true}}, NOW + 20 * MINUTE);
+  assert.equal(state.incidents.length, 0);
+  assert.equal(state.cleared[0].clearedAt, NOW + 20 * MINUTE);
+  trackChanges([incident], state, {s: {ok: true}}, NOW + 30 * MINUTE);
+  assert.equal(state.incidents[0].seen, NOW);
+  assert.deepEqual(state.events.map((event) => event.kind), ['end', 'start']);
+});
+
+test('only contacts listed hosts over HTTPS', () => {
+  assertAllowed('https://www.odido.nl/x');
+  for (const url of ['http://www.odido.nl/', 'https://169.254.169.254/', 'https://localhost/',
+    'https://www.odido.nl.evil.example/', 'https://a@www.odido.nl/', 'https://www.odido.nl:8443/']) {
+    assert.throws(() => assertAllowed(url), url);
+  }
+});
+
+test('plans the next run around work hours', () => {
+  assert.equal(nextRun(new Date('2027-01-01T11:00:00Z')), 'paced');
+  assert.equal(nextRun(new Date('2027-01-01T05:45:00Z')), 'paced'); // 06:45
+  assert.equal(nextRun(new Date('2027-01-01T03:00:00Z')), 'stop');
+  assert.equal(nextRun(new Date('2027-01-01T21:05:00Z')), 'overnight');
+  assert.equal(nextRun(new Date('2027-07-01T20:05:00Z')), 'overnight'); // Summer time.
+});
+
+test('keeps useful answers without names, and drops personal ones', () => {
+  const answer = (text) => parseTopic('"dateCreated":"2026-12-30T21:42:48+00:00"' +
+      `<div class="post--bestanswer"><div class="post__content">${text}</div></div>`).answer;
+  assert.equal(answer('Hi @Jan Jansen, zet de router uit en weer aan. Groet'),
+      'zet de router uit en weer aan. Groet');
+  assert.equal(answer('Hoi Piet! Ik heb je een privébericht gestuurd.'), '');
+});

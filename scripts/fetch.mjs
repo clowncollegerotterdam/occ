@@ -1,0 +1,164 @@
+#!/usr/bin/env node
+/**
+ * Collects all sources once and writes two files:
+ *
+ *   status.json  What the page shows.
+ *   state.json   What the next run needs, such as caches and running averages.
+ *
+ *   node scripts/fetch.mjs [OUTPUT_DIR]
+ */
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {
+  collectStatusThreads, collectTopics, isLive,
+} from './lib/community.mjs';
+import {DAY, HOUR, MINUTE, VERSION, WORK_HOURS} from './lib/config.mjs';
+import {resolveLocations} from './lib/geo.mjs';
+import {buildIncidents, neededLookups, trackChanges} from './lib/incidents.mjs';
+import {collectAtlas, collectIoda, collectProbes, collectRouting} from './lib/network.mjs';
+import {GRID_OPERATORS, dedupe} from './lib/power.mjs';
+import {
+  collectApps, collectCloudflare, collectFreedom, collectNlAlert, collectReachability,
+  collectVersions, collectWeather,
+} from './lib/services.mjs';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const MAX_EVENTS_SHOWN = 120;
+const MAX_TOPICS_SHOWN = 200;
+
+/**
+ * `every` limits how often a source is read, for data that changes slowly.
+ * `site` is where an agent can check the same information by hand.
+ */
+const SOURCES = [
+  {id: 'threads', name: 'Odido status threads', collect: collectStatusThreads,
+    site: 'https://community.odido.nl/algemeen-490/is-er-een-storing-bij-internet-tv-van-odido-284385'},
+  {id: 'topics', name: 'Odido Community topics', collect: collectTopics,
+    site: 'https://community.odido.nl/activity/recent'},
+  {id: 'reach', name: 'Odido website checks', collect: collectReachability,
+    site: 'https://www.odido.nl/storingen-en-onderhoud'},
+  {id: 'apps', name: 'App Store ratings', collect: collectApps, every: 30 * MINUTE,
+    site: 'https://apps.apple.com/nl/app/id484504034'},
+  {id: 'versions', name: 'Odido TV changelog', collect: collectVersions, every: 12 * HOUR,
+    site: 'https://www.odido.nl/service/tv/software-update'},
+  {id: 'pingscope', name: 'PingScope line probes', collect: collectProbes,
+    site: 'https://smokeping.hostio.solutions/'},
+  {id: 'atlas', name: 'RIPE Atlas probes', collect: collectAtlas,
+    site: 'https://atlas.ripe.net/probes/public?search=50266'},
+  {id: 'routing', name: 'RIPEstat routing', collect: collectRouting,
+    site: 'https://stat.ripe.net/AS50266'},
+  {id: 'ioda', name: 'IODA outage detection', collect: collectIoda,
+    site: 'https://ioda.inetintel.cc.gatech.edu/asn/50266'},
+  {id: 'freedom', name: 'Freedom Internet notices', collect: collectFreedom,
+    site: 'https://freedom.nl/storingen'},
+  {id: 'cloudflare', name: 'Cloudflare status', collect: collectCloudflare,
+    site: 'https://www.cloudflarestatus.com/'},
+  {id: 'weather', name: 'Weather warnings', collect: collectWeather, every: 20 * MINUTE,
+    site: 'https://www.knmi.nl/nederland-nu/weer/waarschuwingen'},
+  {id: 'nlalert', name: 'NL-Alert', collect: collectNlAlert, site: 'https://crisis.nl/nl-alert'},
+  ...GRID_OPERATORS.map(({id, name, collect}) => (
+    {id, name, collect: (state, now) => collect(now), site: {
+      liander: 'https://www.liander.nl/storingen-en-onderhoud',
+      stedin: 'https://www.stedin.net/storing-en-onderhoud',
+      enexis: 'https://www.enexis.nl/storingen-en-onderhoud',
+      coteq: 'https://coteqnetbeheer.nl/storingsoverzicht',
+    }[id]})),
+];
+
+async function readJson(file, fallback) {
+  try {
+    return JSON.parse(await fs.readFile(file, 'utf8'));
+  } catch (error) {
+    if (error.code === 'ENOENT') return fallback;
+    throw error;
+  }
+}
+
+/** Reads one source. A failure is recorded and never stops the other sources. */
+async function runSource(source, state, now) {
+  const record = state.sources[source.id] ?? {};
+  if (source.every && record.ok && now - record.lastOk < source.every - MINUTE) {
+    return record.data;
+  }
+  const begin = performance.now();
+  try {
+    record.data = await source.collect(state, now);
+    Object.assign(record, {ok: true, lastOk: now, error: ''});
+  } catch (error) {
+    Object.assign(record, {ok: false, error: String(error.message).slice(0, 120)});
+  }
+  record.ms = Math.round(performance.now() - begin);
+  state.sources[source.id] = record;
+  return record.ok ? record.data : undefined;
+}
+
+/** Selects the topic fields that the page shows. There are no author names. */
+function publicTopic(topic, now) {
+  const {id, title, url, board, replies, solved, active, created, service, fault, reason,
+    zip, town, province, answer} = topic;
+  return {id, title, url, board, replies, solved, active, created, service, fault, reason,
+    zip, town, province, answer, live: isLive(topic, now)};
+}
+
+async function main() {
+  const outDir = path.resolve(process.argv[2] ?? path.join(ROOT, 'out'));
+  await fs.mkdir(outDir, {recursive: true});
+  const stateFile = path.join(outDir, 'state.json');
+  const now = Date.now();
+  let state = await readJson(stateFile, {});
+  // An old state would report everything that changed since as new.
+  if (state.version !== VERSION || now - state.at > 3 * DAY) state = {};
+  state.sources ??= {};
+  const pops = (await readJson(path.join(ROOT, 'data', 'pops.json'), {pops: []})).pops;
+
+  const results = Object.fromEntries(await Promise.all(SOURCES.map(
+      async (source) => [source.id, await runSource(source, state, now)])));
+  if (!Object.values(results).some(Boolean)) throw new Error('No source answered');
+
+  const findings = {
+    ...results,
+    probes: results.pingscope,
+    power: dedupe(GRID_OPERATORS.flatMap(({id}) => results[id] ?? [])),
+    topics: results.topics ?? state.topics,
+  };
+  const geo = await resolveLocations(neededLookups(findings, now), state);
+  trackChanges(buildIncidents(findings, {geo, pops}, now), state, state.sources, now);
+
+  const latest = (id) => state.sources[id]?.data;
+  const status = {
+    version: VERSION,
+    at: now,
+    workHours: WORK_HOURS,
+    sources: SOURCES.map(({id, name, site}) => {
+      const {ok, lastOk = null, error, ms} = state.sources[id];
+      return {id, name, site, ok, lastOk, error, ms};
+    }),
+    incidents: state.incidents,
+    cleared: state.cleared,
+    events: state.events.slice(0, MAX_EVENTS_SHOWN),
+    threads: latest('threads') ?? [],
+    probes: latest('pingscope') ?? [],
+    atlas: {online: latest('atlas')?.online ?? null,
+      offline: latest('atlas')?.offline.length ?? null},
+    routing: latest('routing') ?? [],
+    reach: latest('reach') ?? [],
+    apps: latest('apps') ?? [],
+    versions: latest('versions') ?? [],
+    topics: (state.topics ?? []).slice(0, MAX_TOPICS_SHOWN)
+        .map((topic) => publicTopic(topic, now)),
+  };
+  Object.assign(state, {version: VERSION, at: now});
+  await fs.writeFile(path.join(outDir, 'status.json'), JSON.stringify(status));
+  await fs.writeFile(stateFile, JSON.stringify(state));
+
+  const failed = status.sources.filter((source) => !source.ok);
+  console.log(`| Source | Result | Time |\n| --- | --- | --- |\n${status.sources
+      .map(({name, ok, error, ms}) =>
+        `| ${name} | ${ok ? 'OK' : error.replace(/\|/g, '/')} | ${ms} ms |`).join('\n')}`);
+  console.log(`\n${status.incidents.length} open incidents, ` +
+      `${status.sources.length - failed.length} of ${status.sources.length} sources OK, ` +
+      `${Math.round((Date.now() - now) / 1000)} s.`);
+}
+
+await main();
