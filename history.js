@@ -81,7 +81,7 @@ export function findEarlier(incident, history) {
 }
 
 /**
- * Finds what hit a cell tower or a POP: power cuts close to it, and for a POP
+ * Finds what hit a cell tower or a POP: power outages close to it, and for a POP
  * also faults on its network in the same town. The newest goes first.
  * @param {{key: string, operator: (string|undefined), town: (string|undefined)}} site
  */

@@ -115,7 +115,7 @@ test('lets another network support Odido signals only if it is confirmed or clos
   assert.deepEqual(levels(signal('probe', {place: 'Ede'}), signal('tracker', {network: 'KPN', place: 'Ede'})), [2, 1]);
 });
 
-test('warns about cell towers near a power cut', () => {
+test('warns about cell towers near a power outage', () => {
   const power = [{id: 'x', operator: 'Stedin', energy: 'power', planned: false, place: '', zips: ['3118 AB'],
     streets: [], customers: '', started: NOW - MINUTE, eta: null}];
   const masts = [[51.9191, 4.389, 7, '3118 XY'], [51.95, 4.389, 1, '3119 AA']];
@@ -124,7 +124,7 @@ test('warns about cell towers near a power cut', () => {
   assert.deepEqual(item.towers.map(({zip}) => zip), ['3118 XY']);
   assert.deepEqual(['power', 'mobile', 'fwa', 'tv'].map((service) => affects(item, service)), [true, true, true, false]);
   assert.deepEqual(areasAtRisk(status([item])), ['Schiedam']);
-  assert.match(summarizeAll(status([item])).text, /power cuts near cell towers in 1 place$/);
+  assert.match(summarizeAll(status([item])).text, /power outages might affect cell towers in 1 place$/);
   const tiles = summarizeServices(status([item]));
   assert.equal(tiles.find(({id}) => id === 'mobile').text, '1 known issue');
   assert.match(tiles.find(({id}) => id === 'fwa').name, /^Klik&Klaar/);
@@ -197,7 +197,7 @@ test('finds the network of a line, and not a provider that somebody left', () =>
   assert.equal(partners.carrierIn('Overgestapt van Delta'), '');
 });
 
-test('remembers which towers and POPs a power cut was close to', () => {
+test('remembers which towers and POPs a power outage was close to', () => {
   const masts = [[51.9191, 4.389, 7, '3118 XY'], [51.95, 4.389, 1, '3119 AA']];
   const pops = [{name: 'Schiedam', operator: 'KPN', lat: 51.9192, lon: 4.389}];
   const geo = {'3118 AB': SCHIEDAM};

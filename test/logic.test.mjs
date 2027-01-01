@@ -51,7 +51,7 @@ test('does not stretch an outage over the night', () => {
   assert.deepEqual(end(NOW + 2 * HOUR, 0.5), [0.5, false]);
 });
 
-test('looks up enough postcodes of a large power cut', () => {
+test('looks up enough postcodes of a large power outage', () => {
   const zips = Array.from({length: 30}, (_, i) => `10${10 + i} AA`);
   assert.equal(neededLookups({power: [cut({zips})]}, NOW).length, 20);
 });

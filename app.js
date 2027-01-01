@@ -379,6 +379,10 @@ function selectedSite() {
   return {key, lat, lon, operator, town, title: `Fiber POP ${name}`, facts: [operator, town]};
 }
 
+/** Writes when a past incident began, and how long it took if that is known. */
+const pastPeriod = ({started, ended, isEndGuess}) => `${formatDay(started)}, ${formatClock(started)}` +
+    (ended - started > MINUTE ? `, ${isEndGuess ? 'about ' : ''}${formatDuration(ended - started)}` : '');
+
 /** Shows which outages hit the selected cell tower or POP, in place of the legend. */
 function renderSite(now) {
   const site = selectedSite();
@@ -387,28 +391,31 @@ function renderSite(now) {
   if (!site) return;
   const active = findAtSite(site, status.incidents.filter((item) => item.level > 0));
   const past = findAtSite(site, pastIncidents);
-  const describe = (item) => item.near?.includes(site.key) ? item.title : `${item.title}, in this town`;
   const close = el('button', {type: 'button', className: 'icon-button'}, icon('close'));
   close.setAttribute('aria-label', 'Close');
   close.addEventListener('click', () => pickSite(picked));
-  const row = (item) => el('li', {}, el('b', {textContent: formatDay(item.started)}),
-      ` ${formatClock(item.started)}`, item.ended - item.started > MINUTE ?
-        `, ${item.isEndGuess ? 'about ' : ''}${formatDuration(item.ended - item.started)}` : '',
-      el('br'), el('span', {className: 'body-small muted', textContent: describe(item)}));
-  // A power cut doesn't prove that the tower or POP went down.
-  const kind = site.operator ? 'power cut or fault nearby' : 'power cut nearby';
-  const first = Math.min(now, ...pastIncidents.map((item) => item.started));
-  box.replaceChildren(
-      el('header', {}, el('h3', {className: 'title-small', textContent: site.title}), close),
+  const row = (item, when) => el('li', {}, categoryIcon(item), el('span', {},
+      el('b', {textContent: when}), el('br'), item.title,
+      item.near?.includes(site.key) ? '' : `, in ${site.town}`));
+  const first = Math.max(now - HISTORY_MS,
+      Math.min(now, ...pastIncidents.map((item) => item.started)));
+  // An outage in the area doesn't prove that the tower or POP went down.
+  const count = past.length === 1 ? 'once' : `${past.length} times`;
+  box.replaceChildren(...[
+      el('header', {}, el('span', {className: 'product'}, icon(site.operator ? 'line' : 'fwa')),
+          el('h3', {className: 'title-small', textContent: site.title}), close),
       el('p', {className: 'body-small muted', textContent: site.facts.filter(Boolean).join(' · ')}),
-      ...active.map((item) => el('p', {className: 'known-verdict', textContent:
-        `Now: ${describe(item)}, ${formatPeriod(item.started, item.eta, now)}`})),
-      el('p', {}, el('b', {textContent: past.length ? `Last ${kind}: ${formatDay(past[0].started)}` :
-        `No ${kind} is known`})),
-      past.length ? el('ul', {}, ...past.map(row)) : null,
-      el('p', {className: 'body-small muted', textContent: `${site.operator ?
-        'Power cuts within 500\u00a0m, and faults on its network in this town' :
-        'Power cuts within 500\u00a0m'}, since ${formatDay(Math.max(first, now - HISTORY_MS))}.`}));
+      active.length ? el('ul', {className: 'known-verdict'}, el('li', {},
+          el('b', {textContent: 'Possibly affected now'})), ...active.map((item) =>
+        row(item, formatPeriod(item.started, item.eta, now)))) : null,
+      el('p', {}, el('b', {textContent: past.length ?
+        `Possibly affected ${count} since ${formatDay(first)}` :
+        `Not affected by a known outage since ${formatDay(first)}`})),
+      past.length ? el('ul', {}, ...past.map((item) => row(item, pastPeriod(item)))) : null,
+      el('p', {className: 'body-small muted', textContent: site.operator ?
+        'This counts power outages within 500\u00a0m, and faults on its network in this town.' :
+        'This counts power outages within 500\u00a0m.'}),
+  ].filter(Boolean));
 }
 
 /** Names the dot under the pointer: a marker, a cell tower, or a POP. */
@@ -674,11 +681,63 @@ function zoomAtClick(event) {
   zoomMap(2, toMapPoint(event));
 }
 
-/** Creates a pill with an optional number. */
-function pill(text, value, state = 'ok') {
-  return el('li', {className: `pill ${state === 'ok' ? '' : 'bad'}`},
-      state === 'ok' ? null : icon('error'), text,
-      value === undefined ? null : el('b', {textContent: value}));
+/** Creates a pill with an optional number. With an action, it is a button. */
+function pill(text, value, state = 'ok', action = null) {
+  const content = [state === 'ok' ? null : icon('error'), text,
+    value === undefined ? null : el('b', {textContent: value})];
+  const className = `pill ${state === 'ok' ? '' : 'bad'}`;
+  if (!action) return el('li', {className}, ...content);
+  const button = el('button', {type: 'button', className, title: `Show the history of ${text}`},
+      ...content);
+  button.setAttribute('aria-haspopup', 'dialog');
+  button.addEventListener('click', action);
+  return el('li', {}, button);
+}
+
+/** Lists the drops of a measured line: those in the history, and the latest ones. */
+function dropsOfLine(id) {
+  const latest = status.probes.find((probe) => probe.id === id)?.drops ?? [];
+  const logged = pastIncidents.filter((item) => item.id.startsWith(`drops:${id}:`));
+  const starts = new Set(logged.map((item) => item.started));
+  return [...logged, ...latest.filter(({started}) => !starts.has(started)).map((episode) => ({
+    type: 'probe', title: 'Line dropped', zips: [], place: '', started: episode.started,
+    ended: episode.ended, drops: episode.count,
+    note: `${plural(episode.count, 'drop')}, up to ${Math.round(episode.peak)}% loss`,
+  }))].sort((a, b) => b.started - a.started);
+}
+
+/**
+ * Opens the history of a measured line, or of the measured lines and homes in a
+ * town, with the postcodes of that town and everything else that happened there.
+ */
+function showMeasured(network, place, line = null) {
+  const note = (text) => el('p', {className: 'body-medium muted', textContent: text});
+  const town = places?.townInside(place);
+  const name = town?.town ?? place;
+  const lines = line ? [line] : network.lines.filter((item) => item.place === place);
+  const homes = line ? [] : network.homes.filter((home) => home.town === place);
+  const measured = [
+    ...lines.map((item) => el('li', {className: 'problem'}, icon('line'), ` ${item.label}: `,
+        el('b', {textContent: item.state === 'ok' ? 'works' : 'has trouble'}),
+        `, ${formatMs(item.ms)}`)),
+    homes.length ? el('li', {className: 'problem'}, icon('home'), ' ', el('b', {textContent:
+      `${homes.filter((home) => home.state === 'ok').length} of ${homes.length}`}),
+    ` measured ${homes.length === 1 ? 'home replies' : 'homes reply'} normally`) : null,
+  ].filter(Boolean);
+  const drops = lines.flatMap(({id}) => dropsOfLine(id)).sort((a, b) => b.started - a.started);
+  const dropIds = new Set(drops.map(({id}) => id).filter(Boolean));
+  const other = findPastAt({town: name}, pastIncidents).filter(({item, label}) =>
+    label === 'Same town' && !dropIds.has(item.id)).map(({item}) => item);
+  const range = places?.rangeOf(name);
+  openDialog(lines.length ? 'line' : 'home', line ? line.label : `${network.name} in ${name}`,
+      note([network.name, name, range && `postcodes ${range}`].filter(Boolean).join(' · ')),
+      measured.length ? section('Measured now', el('ul', {className: 'body-medium'}, ...measured)) : null,
+      lines.length ? section(`Line drops in 30 days: ${drops.reduce((sum, item) => sum + item.drops, 0)}`, drops.length ?
+        el('ul', {}, ...drops.map((item) => pastRow(item, 'This line'))) :
+        note('This line kept its connection.')) : null,
+      section(`Other outages in ${name}: ${other.length}`, other.length ?
+        el('ul', {}, ...other.slice(0, MAX_SERVICE_ROWS).map((item) => pastRow(item, 'Same town'))) :
+        note('No other outage is known here in the past 30 days.')));
 }
 
 const formatMs = (ms) => ms === null ? 'no reply' : `${Math.round(ms)}\u00a0ms`;
@@ -723,22 +782,25 @@ function networkItem(network) {
   const rows = [];
   if (isOpen) {
     const towns = [...Map.groupBy(homes, (home) => home.town)].map(([town, group]) => ({
-      label: group.length > 1 ? `${town} (${group.length})` : town,
+      label: group.length > 1 ? `${town} (${group.length})` : town, town,
       ms: Math.max(...group.map((home) => home.ms ?? 0)) || null,
       state: group.find(isBad)?.state ?? 'ok'})).sort((a, b) => a.label.localeCompare(b.label));
     const toPill = (line) => pill(line.label.replace(/^Odido /, ''), formatMs(line.ms) +
-        (line.drops ? `, ${plural(line.drops, 'recent drop')}` : ''), line.state);
+        (line.drops ? `, ${plural(line.drops, 'recent drop')}` : ''), line.state,
+    () => showMeasured(network, line.place ?? line.town, line.id ? line : null));
     rows.push(pillRow('line', 'Lines', badFirst(lines).map(toPill), Infinity),
         pillRow('home', 'Homes by town', badFirst(towns).map(toPill), Infinity),
         network.extraHomes ? pillRow('place', 'Online through Globalping',
-            network.extraTowns.map((town) => pill(town)), Infinity) : null);
+            network.extraTowns.map((town) => pill(town, undefined, 'ok',
+                () => showMeasured(network, town))), Infinity) : null);
   } else {
-    const places = new Map();
+    const towns = new Map();
     for (const line of badFirst(lines)) {
-      if (line.place && !places.has(line.place)) places.set(line.place, line.state);
+      if (line.place && !towns.has(line.place)) towns.set(line.place, line.state);
     }
     rows.push(pillRow('line', 'Towns with a measured line',
-        [...places].map(([town, state]) => pill(town, undefined, state)), MAX_TOWN_PILLS),
+        [...towns].map(([town, state]) => pill(town, undefined, state,
+            () => showMeasured(network, town))), MAX_TOWN_PILLS),
     pillRow('home', 'Measured homes by province', provinces.map(({name, total, bad}) =>
       pill(name, bad ? `${total - bad}/${total}` : total, bad ? 'loss' : 'ok')), MAX_PROVINCE_PILLS));
   }
@@ -891,7 +953,7 @@ const pastRow = (item, label = '') => el('li', {className: 'past body-medium'}, 
         ` ${item.title}${item.customers ? `, ${item.customers} customers` : ''}`,
         item.note ? el('span', {className: 'muted', textContent: `: ${item.note}`}) : null,
         item.towers ? el('span', {className: 'badge risk', textContent:
-          `${plural(item.towers, 'cell tower')} at risk`}) : null,
+          `${plural(item.towers, 'cell tower')} possibly affected`}) : null,
         el('span', {className: 'muted', textContent: ` ${pastZips(item)}`}),
         label ? el('span', {className: 'body-small muted match', textContent: label}) : null),
     el('span', {className: 'body-small muted when', textContent: [

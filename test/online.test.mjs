@@ -115,7 +115,7 @@ test('knows which services a past outage affected', () => {
   assert.deepEqual(hits({type: 'probe', service: 'fwa', towers: 0}), ['fwa']);
 });
 
-test('keeps a power cut near a tower in the history when it is over', () => {
+test('keeps a power outage near a tower in the history when it is over', () => {
   const state = {incidents: []};
   const power = [{id: 'x', operator: 'Stedin', energy: 'power', planned: false, place: 'Delft', zips: ['2611 AA'],
     streets: [], customers: '', started: NOW, eta: null}];

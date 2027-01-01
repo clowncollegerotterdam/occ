@@ -23,7 +23,7 @@ that there's no outage.
 - **Filter**: click a kind of problem, or a province on the map. Click it again to show
   everything.
 - **See where a network is measured**: click a network to list every line and home, its town, and its
-  delay.
+  delay. Click a line or a town to see its drops, its postcodes, and the other outages there.
 - **History** shows problems that came back at the same place in the past 30 days, recent changes,
   and all past outages. An incident that came back has a label such as **3 times in 30 days**.
 - **The map** always shows Odido's cell towers, and networks only where they have trouble. Click a
@@ -31,9 +31,9 @@ that there's no outage.
   zooms in too. Scroll on the map to zoom in and out, and drag it while it's zoomed in. The heading of
   the map names the province, and when you zoom in further, the town and its postcodes.
 - **Cell towers and fiber POPs** respond when the map is zoomed in. Hold the pointer over a dot to see
-  what it is, and click it to see the power cuts within 500 m in the past 30 days. A fiber POP is a
+  what it is, and click it to see when an outage possibly affected it in the past 30 days. A fiber POP is a
   building where the fiber of a whole area comes together.
-- **Mobile and Klik&Klaar at risk** means that Odido has cell towers within 500 m of a power cut. It's
+- **Mobile and Klik&Klaar at risk** means that Odido has cell towers within 500 m of a power outage. It's
   a warning, not a measured outage. It counts for both services, because Klik&Klaar is internet
   over the mobile network (FWA).
 - **Trouble at the service itself** is a banner that only shows if a bank, DigiD, a streaming service
@@ -54,8 +54,8 @@ that there's no outage.
 | Level | Meaning |
 | --- | --- |
 | Large | Odido confirms a problem, half of the lines of one kind fail, or 1,000 or more customers have no power |
-| Attention | A line keeps losing packets, several customers report the same fault, or a power cut is large or within 500 m of a fiber POP |
-| Local | A small power cut, or a signal that isn't confirmed yet |
+| Attention | A line keeps losing packets, several customers report the same fault, or a power outage is large or within 500 m of a fiber POP |
+| Local | A small power outage, or a signal that isn't confirmed yet |
 
 A signal goes up one level if a different kind of evidence supports it, such as customer reports
 along with packet loss. Most thresholds compare with what is usual, and are in

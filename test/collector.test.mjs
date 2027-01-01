@@ -210,7 +210,7 @@ test('reads notices, warnings, alerts, and ratings', () => {
   assert.equal(summarizeReviews({feed: {entry: [review('1'), review('5')]}}, NOW).low24h, 1);
 });
 
-test('raises a power cut next to a telecom building', () => {
+test('raises a power outage next to a telecom building', () => {
   const item = {id: 'Liander:1', operator: 'Liander', planned: false, energy: 'power', place: 'Lisse',
     zips: ['2161 AA'], streets: [], customers: '< 50', started: NOW, eta: NOW + HOUR, status: '', url: ''};
   const geo = {'2161 AA': {lat: 52.26, lon: 4.557, town: 'Lisse', province: 'Zuid-Holland'}};

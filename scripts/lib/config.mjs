@@ -1,6 +1,6 @@
 /** Sources, limits, and thresholds. Change behavior here, not in the collectors. */
 
-export const VERSION = '15.10';
+export const VERSION = '15.11';
 
 export const MINUTE = 60_000;
 export const HOUR = 60 * MINUTE;
@@ -118,9 +118,9 @@ export const THRESHOLDS = {
   /** Share of the address space or of observers that has to disappear. */
   bgpDrop: 0.2,
   lowReviews: 4,
-  /** Distance between a power cut and a telecom building worth mentioning. */
+  /** Distance between a power outage and a telecom building worth mentioning. */
   popKm: 0.5,
-  /** Cell towers this close to a power cut can lose their power too. */
+  /** Cell towers this close to a power outage can lose their power too. */
   mastKm: 0.5,
   largePowerCut: 250,
   /** About 250 homes, for operators that don't publish customer numbers. */

@@ -38,7 +38,7 @@ export function customerCount(value) {
 /** Names a cell tower or POP by its position, as the page does. */
 const siteKey = (lat, lon) => `${lat},${lon}`;
 
-/** Lists the cell towers and POPs close to the postcodes of a power cut. */
+/** Lists the cell towers and POPs close to the postcodes of a power outage. */
 function sitesNear(points, masts, pops) {
   const isNear = (lat, lon, km) => points.some((point) => distanceKm(point, {lat, lon}) <= km);
   return [...masts.filter(([lat, lon]) => isNear(lat, lon, THRESHOLDS.mastKm))
@@ -47,15 +47,15 @@ function sitesNear(points, masts, pops) {
       .map(({lat, lon}) => siteKey(lat, lon))];
 }
 
-/** Past power cuts of which nobody looked up yet what they were close to. */
+/** Past power outages of which nobody looked up yet what they were close to. */
 const withoutSites = (history) => history.filter((item) => item.type === 'power' &&
     item.zips.length && !item.near);
 
-/** Lists the postcodes of past power cuts that still need a position. */
+/** Lists the postcodes of past power outages that still need a position. */
 export const pastLookups = (history) => withoutSites(history).flatMap((item) =>
   item.zips.slice(0, MAX_POSTCODE_LOOKUPS).map((zip) => ({key: zip, query: zip})));
 
-/** Adds the towers and POPs to past power cuts of which all positions are known. */
+/** Adds the towers and POPs to past power outages of which all positions are known. */
 export function addPastSites(history, {geo, masts, pops}) {
   for (const item of withoutSites(history)) {
     const zips = item.zips.slice(0, MAX_POSTCODE_LOOKUPS);

@@ -186,7 +186,7 @@ export function summarizeAll(status) {
       .map((item) => item.network))];
   const areas = areasAtRisk(status).length;
   const also = [others.length && `trouble at ${formatList(others)}`,
-    areas && `power cuts near cell towers in ${plural(areas, 'place')}`].filter(Boolean);
+    areas && `power outages might affect cell towers in ${plural(areas, 'place')}`].filter(Boolean);
   return {level: 0, text: ['No known Odido outage', also.join(', and ')]
       .filter(Boolean).join(', but ')};
 }
@@ -304,8 +304,8 @@ export function summarizeNetworks({probes, homes, atlas, routing, globalping, tr
     values.toSorted((a, b) => a - b)[Math.floor(values.length / 2)] : null;
   const network = (id, name, test, asns = []) => {
     const lines = live.filter(test).map((
-        {name: label, place, state, ms, loss, owner, drops = []}) => (
-      {label, place, state, ms, loss, owner,
+        {id: line, name: label, place, state, ms, loss, owner, drops = []}) => (
+      {id: line, label, place, state, ms, loss, owner,
         drops: drops.reduce((total, {count}) => total + count, 0)}));
     const judged = settledHomes.filter((home) => asns.includes(home.asn));
     const badHomes = judged.filter((home) => isBadState(home.state)).length;
