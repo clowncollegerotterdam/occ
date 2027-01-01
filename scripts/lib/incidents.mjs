@@ -8,7 +8,7 @@
 import {DAY, HOUR, LIMITS, MAINTENANCE_THREAD, MINUTE, ODIDO_ASNS, OTHER_NETWORKS, THRESHOLDS} from './config.mjs';
 import {findClusters, isLive} from './community.mjs';
 import {isSpike} from './partners.mjs';
-import {distanceKm, placeName} from './text.mjs';
+import {distanceKm, formatList, placeName} from './text.mjs';
 
 /** How long past outages are kept, to recognize problems that come back. */
 const HISTORY_MS = 30 * DAY;
@@ -78,11 +78,11 @@ function fromPower(item, geo, pops, masts, now) {
   const towers = !isPower || item.planned || overdue ? [] : masts.filter(([lat, lon]) =>
     points.some((spot) => distanceKm(spot, {lat, lon}) <= THRESHOLDS.mastKm));
   const risks = [
-    atRisk && `${nearby.pop.name} (${nearby.pop.operator}) is ${Math.round(nearby.km * 1000)} m ` +
-      'away. Internet nearby can be affected.',
+    atRisk && `${nearby.pop.name} (${nearby.pop.operator}) is ${Math.round(nearby.km * 1000)}\u00a0m ` +
+      'away. This might affect internet nearby.',
     towers.length && `Odido has ${towers.length} cell ` +
-      `${towers.length === 1 ? 'tower' : 'towers'} within ${THRESHOLDS.mastKm * 1000} m. ` +
-      'Mobile and Klik&Klaar (5G internet) can get slow or stop there.',
+      `${towers.length === 1 ? 'tower' : 'towers'} within ${THRESHOLDS.mastKm * 1000}\u00a0m. ` +
+      'Mobile and Klik&Klaar (5G internet) might become slow or stop there.',
   ];
   const isLarge = customers >= THRESHOLDS.largePowerCut ||
       item.zips.length >= THRESHOLDS.largePowerCutPostcodes;
@@ -113,7 +113,7 @@ const LINE_SERVICES = {'5G': 'fwa', 'VoIP': 'phone', 'core': 'internet', 'fiber'
 function describeLine(probe) {
   return probe.state === 'loss' ?
     `${probe.name}: ${probe.loss}% loss now, ${probe.lossHour}% in the last hour.` :
-    `${probe.name}: ${probe.ms} ms, usually ${probe.usualMs} ms.`;
+    `${probe.name}: ${probe.ms}\u00a0ms, usually ${probe.usualMs}\u00a0ms.`;
 }
 
 const LINE_NAMES = {'5G': 'Klik&Klaar (5G internet) line', 'VoIP': 'calling server',
@@ -131,7 +131,7 @@ const lineTitle = ({isp, owner, access}) =>
 /** Describes the drops of a line, such as "5 drops in 2 h, up to 75% loss". */
 function describeDrops({started, ended, count, peak}) {
   const minutes = Math.max(1, Math.round((ended - started) / MINUTE));
-  const time = minutes < 90 ? `${minutes} min` : `${Math.round(minutes / 60)} h`;
+  const time = minutes < 90 ? `${minutes}\u00a0min` : `${Math.round(minutes / 60)}\u00a0h`;
   return `${count} ${count === 1 ? 'drop' : 'drops'} in ${time}, up to ${Math.round(peak)}% loss`;
 }
 
@@ -238,16 +238,16 @@ function fromHomes({networks, homes}) {
           title: `Fewer ${odido ? 'Odido' : network.name} homes online than usual`,
           started: network.offline.length ?
             Math.min(...network.offline.map((probe) => probe.since)) : null,
-          detail: `${network.online} measured homes are online on AS${network.asn}; ` +
-              `usually ${Math.round(network.usual)}.`, url: url(network.asn),
+          detail: `${network.online} measured homes are online on AS${network.asn}. ` +
+              `Usually, ${Math.round(network.usual)} are.`, url: url(network.asn),
         };
       });
 
   const isBad = (home) => home.confirmed && ['loss', 'slow'].includes(home.state);
   const describe = (group) => {
     const lost = group.filter((home) => home.state === 'loss').length;
-    const towns = [...new Set(group.map((home) => home.town))].slice(0, 6).join(', ');
-    return `${lost} lose pings and ${group.length - lost} are slow: ${towns}.`;
+    const towns = [...new Set(group.map((home) => home.town))].slice(0, 6);
+    return `${lost} lose pings and ${group.length - lost} are slow: ${formatList(towns)}.`;
   };
   const odidoHomes = homes.filter((home) => isOdido(home) && home.state !== 'unknown');
   const badHomes = odidoHomes.filter(isBad);
@@ -333,7 +333,7 @@ export function corroborate(incidents, now) {
         (!item.place || !other.place || item.place === other.place))
         .map((other) => EVIDENCE[other.type]));
     return !support.size ? item : {...item, level: item.level + 1,
-      detail: `${item.detail} Supported by ${[...support].join(' and ')}.`};
+      detail: `${item.detail} Supported by ${formatList([...support])}.`};
   });
 }
 
@@ -357,7 +357,7 @@ function fromReports(topics, geo, now) {
     lat: geo[`place:${town}`]?.lat, lon: geo[`place:${town}`]?.lon,
     started: Math.min(...reports.map((topic) => topic.created)),
     detail: (usual === undefined ? '' : `Usually ${usual.toFixed(1)} in 12 hours. `) +
-      reports.slice(0, 3).map((topic) => `“${topic.title}”`).join(' '),
+      reports.slice(0, 3).map((topic) => `"${topic.title}"`).join(' '),
     url: reports[0].url,
   }));
 }
@@ -384,7 +384,7 @@ function fromNotices(notices, now) {
 function fromPartnerTopics(topics, now) {
   const live = topics.filter((topic) => !topic.solved && topic.created &&
       now - topic.created < 2 * DAY);
-  const describe = (reports) => reports.slice(0, 3).map(({title}) => `“${title}”`).join(' ');
+  const describe = (reports) => reports.slice(0, 3).map(({title}) => `"${title}"`).join(' ');
   const incidents = [];
   for (const all of Map.groupBy(live, ({network, service}) => `${network}|${service}`).values()) {
     const [{network, service = 'internet', source = 'partners'}] = all;
@@ -414,9 +414,9 @@ function fromTracker(counts) {
   return counts.filter(isSpike).map(({id, name, network, url, count, usual, spots}) => ({
     id: `tracker:${id}`, type: 'tracker', service: 'internet', source: 'tracker', network,
     level: count >= THRESHOLDS.trackerLarge ? 3 : 2,
-    title: `${count} ${name} reports in one hour`, ...at(spots), url,
+    title: `${count} ${name} reports in 1\u00a0hour`, ...at(spots), url,
     detail: `Usually ${usual} or fewer. ${spots.length ?
-      `Most came from ${spots.map(({town}) => town).join(', ')}.` : ''}`.trim(),
+      `Most came from ${formatList(spots.map(({town}) => town))}.` : ''}`.trim(),
   }));
 }
 
@@ -433,7 +433,7 @@ export function pastOnNetworks({freedom = [], providers = [], tracker = []}, his
     peaks.filter(({started, ended}) => !history.some((past) => past.id === `tracker:${id}` &&
         past.started < ended + 3 * HOUR && past.ended > started - 3 * HOUR))
         .map(({started, ended, count}) => ({...toHistory({id: `tracker:${id}:${started}`, network,
-          type: 'tracker', level: 2, url, started, title: `Up to ${count} ${name} reports in one hour`},
+          type: 'tracker', level: 2, url, started, title: `Up to ${count} ${name} reports in 1\u00a0hour`},
         now), ended})));
   return [...notices, ...counts].filter((item) => now - item.ended < HISTORY_MS);
 }
@@ -443,14 +443,14 @@ function fromDownchecker({providers = []}) {
   return providers.map(({id, name, network, url}) => ({
     id: `downchecker:${id}`, type: 'tracker', service: 'internet', source: 'downchecker', level: 2,
     network, title: `Outage at ${name}, reported by Downchecker`, url,
-    detail: 'Based on reports of visitors and its own checks. It is not confirmed yet.',
+    detail: 'Based on reports of visitors and its own checks. It isn\'t confirmed yet.',
   }));
 }
 
 /** The providers that Livestoringen follows and that matter for Odido's lines. */
 const LIVE_NETWORKS = {odido: '', kpn: 'KPN', delta: 'Delta Fiber'};
 const LIVE_SOURCES = {confirmed: 'The provider confirmed it', measured: 'Livestoringen measured it',
-  reports: 'It is not confirmed yet'};
+  reports: 'It isn\'t confirmed yet'};
 
 /** Turns outages at providers, according to Livestoringen, into incidents. */
 function fromLive(live) {
@@ -495,7 +495,7 @@ export function buildIncidents({power = [], probes = [], atlas = {networks: [], 
     })),
     ...routing.filter((network) => network.state === 'reduced' && network.service).map((network) => ({
       id: `bgp:${network.asn}`, type: 'routing', service: network.service, source: 'routing',
-      level: 3, title: 'Part of Odido’s network is missing from the internet',
+      level: 3, title: 'Part of Odido\'s network is missing from the internet',
       detail: `AS${network.asn} (${network.name}) is visible to ${network.visiblePct}% of ` +
           `observers with ${network.prefixes} address blocks.`,
       url: `https://stat.ripe.net/AS${network.asn}`,
@@ -510,7 +510,7 @@ export function buildIncidents({power = [], probes = [], atlas = {networks: [], 
     ...ioda.blocks.filter((item) => item.state === 'reduced').map((item) => ({
       network: isOdido(item) ? '' : item.name, id: `blocks:${item.asn}`, type: 'routing', source: 'ioda', service: 'internet',
       level: isOdido(item) ? 2 : 1, title: `Fewer ${item.name} addresses answer pings`,
-      detail: `${item.answering} address blocks answer IODA; usually ${item.usual}.`,
+      detail: `${item.answering} address blocks answer IODA. Usually, ${item.usual} do.`,
       url: `https://ioda.inetintel.cc.gatech.edu/asn/${item.asn}`,
     })),
     ...fromProbes(probes, now),
@@ -521,7 +521,7 @@ export function buildIncidents({power = [], probes = [], atlas = {networks: [], 
         app.low24h >= app.lowPerDay * 3).map((app) => ({
       id: `app:${app.id}`, type: 'app', service: app.service, source: 'apps', level: 2,
       title: `Many low ratings for the ${app.name}`,
-      detail: `${app.low24h} in the last day; usually ${app.lowPerDay}.`, url: app.url,
+      detail: `${app.low24h} in the last day. Usually, there are ${app.lowPerDay}.`, url: app.url,
     })),
     ...cloudflare.map((item) => ({
       id: `cloudflare:${item.id}`, type: 'site', service: 'app', source: 'cloudflare', level: 1,
@@ -540,7 +540,7 @@ export function buildIncidents({power = [], probes = [], atlas = {networks: [], 
       id: `weather:${warning.id}`, type: 'warning', service: 'power', source: 'weather',
       level: warning.level === 'red' ? 2 : 1,
       title: `Code ${warning.level}: ${warning.event}`, started: warning.started,
-      eta: warning.eta, detail: warning.areas.join(', '),
+      eta: warning.eta, detail: formatList(warning.areas),
       url: 'https://www.knmi.nl/nederland-nu/weer/waarschuwingen',
     })),
     ...nlAlert.map((alert) => ({

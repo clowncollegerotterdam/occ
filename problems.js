@@ -116,10 +116,10 @@ export function describeProblems(matches, hasLists, now) {
       known === 1 ? 'issue' : 'issues'}. ${reports}.`};
   }
   if (!hasLists) {
-    return {isKnown: false, text: `Odido’s known issues did not load, so check them by hand. ${
+    return {isKnown: false, text: `Odido's known issues did not load, so check them by hand. ${
       reports}.`};
   }
-  return {isKnown: false, text: recent.length ? `Not on Odido’s list, but ${reports}.` :
+  return {isKnown: false, text: recent.length ? `This isn't on Odido's list, but ${reports}.` :
     'Odido lists no such issue, and nobody reported it publicly in the last 30 days.'};
 }
 

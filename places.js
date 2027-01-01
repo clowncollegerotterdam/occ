@@ -61,12 +61,12 @@ export class Places {
         (town.lon - point.lon) * 0.61) * KM_PER_DEGREE <= km).map(({town}) => town);
   }
 
-  /** Writes the postcode areas of a town, such as "3131–3138". */
+  /** Writes the postcode areas of a town, such as "3131-3138". */
   rangeOf(name) {
     const index = this.towns.indexOf(this.town(name));
     const areas = Object.keys(this.zips)
         .filter((area) => index >= 0 && this.zips[area][2] === index).sort();
-    return areas.length > 1 ? `${areas[0]}–${areas.at(-1)}` : areas[0] ?? '';
+    return areas.length > 1 ? `${areas[0]}-${areas.at(-1)}` : areas[0] ?? '';
   }
 
   /** Returns the town with exactly this name, or null. */
@@ -98,7 +98,7 @@ export class Places {
     const distance = ([, [lat, lon]]) => Math.hypot(lat - point.lat, (lon - point.lon) * 0.61);
     const digits = areas.map(([area]) => area).sort();
     return {province: town.province, town: town.town,
-      range: digits.length > 1 ? `${digits[0]}–${digits.at(-1)}` : digits[0] ?? '',
+      range: digits.length > 1 ? `${digits[0]}-${digits.at(-1)}` : digits[0] ?? '',
       area: areas.sort((a, b) => distance(a) - distance(b))[0]?.[0] ?? ''};
   }
 

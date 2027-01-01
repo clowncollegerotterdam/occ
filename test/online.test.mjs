@@ -84,7 +84,7 @@ test('recognizes a flapping line, now and in the past', () => {
   assert.deepEqual(pastDrops(now, [], NOW), []); // Not over yet.
   const later = NOW + 4 * HOUR;
   const past = pastDrops(now, [], later);
-  assert.deepEqual([past[0].title, past[0].note], ['Odido fiber line dropped', '3 drops in 73 min, up to 100% loss']);
+  assert.deepEqual([past[0].title, past[0].note], ['Odido fiber line dropped', '3 drops in 73\u00a0min, up to 100% loss']);
   // The feed forgets the first drop, but it is still the same episode.
   assert.deepEqual(pastDrops(withDrops(drop(1, 60), drop(1, 20)), past, later), []);
   assert.deepEqual(buildIncidents({probes: now}, {}, later), []);

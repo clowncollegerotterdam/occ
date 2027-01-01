@@ -83,7 +83,7 @@ test('shows trouble on another network as such', () => {
     usual: 5, spots: [SCHIEDAM]}];
   const [item] = build({tracker});
   assert.deepEqual([item.level, item.place, item.network], [3, 'Schiedam', 'Delta Fiber']);
-  assert.match(networkNote(item), /^Delta Fiber’s network, not Odido’s\..*DFN line/);
+  assert.match(networkNote(item), /^Delta Fiber's network, not Odido's\..*DFN line/);
   assert.match(networkNote({network: 'VodafoneZiggo'}), /only for comparison/);
   assert.equal(summarizeAll(status([item])).level, 0);
   assert.match(summarizeAll(status([item])).text, /trouble at Delta Fiber/);
@@ -120,7 +120,7 @@ test('warns about cell towers near a power cut', () => {
     streets: [], customers: '', started: NOW - MINUTE, eta: null}];
   const masts = [[51.9191, 4.389, 7, '3118 XY'], [51.95, 4.389, 1, '3119 AA']];
   const [item] = build({power}, {geo: {'3118 AB': SCHIEDAM}, masts});
-  assert.match(item.detail, /^Odido has 1 cell tower within 500 m/);
+  assert.match(item.detail, /^Odido has 1 cell tower within 500\u00a0m/);
   assert.deepEqual(item.towers.map(({zip}) => zip), ['3118 XY']);
   assert.deepEqual(['power', 'mobile', 'fwa', 'tv'].map((service) => affects(item, service)), [true, true, true, false]);
   assert.deepEqual(areasAtRisk(status([item])), ['Schiedam']);
@@ -179,14 +179,14 @@ test('reads the forum of Freedom, and recognizes a signal without the word fault
   assert.throws(() => partners.parseFreedomForum({}));
 });
 
-test('counts mobile trouble at Simpel as a signal for Odido’s network', () => {
+test('counts mobile trouble at Simpel as a signal for Odido\'s network', () => {
   const title = 'Geen bereik in Schiedam';
   assert.equal(partners.isSignal({title, network: 'Simpel'}), true);
   assert.equal(partners.isSignal({title, network: 'KPN'}), false);
   const [item] = build({partners: [{network: 'Simpel', service: 'mobile', source: 'shared', title,
     town: 'Schiedam', created: NOW - HOUR, solved: false, spots: [SCHIEDAM], url: ''}]});
   assert.deepEqual([item.service, item.source, item.level], ['mobile', 'shared', 1]);
-  assert.match(networkNote(item), /^Simpel uses Odido’s mobile network/);
+  assert.match(networkNote(item), /^Simpel uses Odido's mobile network/);
 });
 
 test('finds the network of a line, and not a provider that somebody left', () => {

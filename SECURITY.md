@@ -21,7 +21,7 @@ everything that it downloads as untrusted.
 | Personal data | No author names or review texts are published. Measured homes are shown by town only. Postcodes and towns are looked up in a bundled table, so they never leave the browser. | CWE-359, ASVS 5.0 V14 |
 
 GitHub Pages doesn't support custom response headers, so the policy is in a `<meta>` element.
-That can't set `frame-ancestors`; the page has no actions that clickjacking could abuse.
+That element can't set `frame-ancestors`, but the page has no actions that clickjacking could abuse.
 
 ## Accessibility
 

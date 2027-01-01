@@ -1,7 +1,7 @@
 /** Outage monitor page: loads the status every minute and draws it. */
 import {DEVICES, addMentions, formatVersion, judgeVersion} from './firmware.js';
 import {
-  affectedPast, countDrops, findAtSite, findEarlier, findPastAt, findRecurring, ordinal,
+  affectedPast, countDrops, findAtSite, findEarlier, findPastAt, findRecurring,
 } from './history.js';
 import {ICONS} from './icons.js';
 import {ONLINE_SERVICES, findServices} from './online.js';
@@ -11,10 +11,10 @@ import {
 } from './problems.js';
 import {
   CATEGORIES, MINUTE, SERVICES, affects, areasAtRisk, categoryOf, countMasts, describeFreshness,
-  describeOnline, distanceKm, formatAge, formatClock, formatDay, formatDuration, formatPeriod,
-  formatTime, hasTowerRisk, isNew, isOld, isPlannedNow, isRecentRelease, matchPlace, networkBadge,
-  networkNote, onlineText, spotsOf, summarizeAll, summarizeNetworks, summarizeServices,
-  ticketNote, translateStatus,
+  describeOnline, distanceKm, formatAge, formatClock, formatDay, formatDuration, formatList,
+  formatPeriod, formatTime, hasTowerRisk, isNew, isOld, isPlannedNow, isRecentRelease, matchPlace,
+  networkBadge, networkNote, onlineText, spotsOf, summarizeAll, summarizeNetworks,
+  summarizeServices, ticketNote, translateStatus,
 } from './view.js';
 
 const IS_LOCAL = ['localhost', '127.0.0.1'].includes(location.hostname);
@@ -209,7 +209,7 @@ function incidentCard(item, now, label = '', isDetailed = false) {
   const earlier = findEarlier(item, pastIncidents);
   if (earlier.items.length) {
     what.append(' ', el('span', {className: 'badge again',
-      textContent: `${ordinal(earlier.items.length + 1)} in 30 days`}));
+      textContent: `${earlier.items.length + 1} times in 30 days`}));
   }
   if (isNew(item, now)) what.append(el('span', {className: 'badge', textContent: 'New'}));
   const arrow = svg('svg', {viewBox: '0 0 24 24', class: 'arrow'});
@@ -227,7 +227,7 @@ function incidentCard(item, now, label = '', isDetailed = false) {
     item.streets?.slice(0, 3).join(', '),
     translateStatus(item.status),
     item.eta && item.eta < now && 'The expected end has passed',
-    item.stale && 'The source stopped answering; this was its last report',
+    item.stale && 'The source stopped answering. This was its last report',
   ].filter(Boolean);
   const copyButton = el('button',
       {type: 'button', className: 'text-button', textContent: 'Copy note'});
@@ -300,7 +300,7 @@ function renderAge() {
   const age = byId('age');
   if (!status) return;
   const {text, late} = describeFreshness(status, Date.now());
-  age.textContent = loadError ? `${text}. The last refresh failed; trying again.` : text;
+  age.textContent = loadError ? `${text}. The last refresh failed. Trying again.` : text;
   age.className = `body-medium ${late || loadError ? 'late' : 'muted'}`;
 }
 
@@ -318,7 +318,7 @@ function renderIncidents(now) {
     `Last known at ${formatTime(status.at, now)} (${active})` : `Happening now (${active})`;
   byId('incidents').replaceChildren(...(items.length ?
     items.map((item) => incidentCard(item, now)) :
-    [empty('Nothing is reported for this selection.')]));
+    [empty('No reports for this selection.')]));
   const counts = Map.groupBy(status.incidents.filter((item) => item.province && item.level > 0),
   (item) => item.province);
   if (filters.province && !counts.has(filters.province)) counts.set(filters.province, []);
@@ -407,8 +407,8 @@ function renderSite(now) {
         `No ${kind} is known`})),
       past.length ? el('ul', {}, ...past.map(row)) : null,
       el('p', {className: 'body-small muted', textContent: `${site.operator ?
-        'Power cuts within 500 m, and faults on its network in this town' :
-        'Power cuts within 500 m'}, since ${formatDay(Math.max(first, now - HISTORY_MS))}.`}));
+        'Power cuts within 500\u00a0m, and faults on its network in this town' :
+        'Power cuts within 500\u00a0m'}, since ${formatDay(Math.max(first, now - HISTORY_MS))}.`}));
 }
 
 /** Names the dot under the pointer: a marker, a cell tower, or a POP. */
@@ -424,7 +424,7 @@ function describeDot(event) {
   const isRisky = status?.incidents.some((item) => hasTowerRisk(item) &&
       item.towers.some((tower) => tower.lat === lat && tower.lon === lon));
   return [`Odido cell tower${zip ? ` at ${zip}` : ''}`, flags & 6 ? '4G and 5G' : '4G',
-    isRisky && 'power outage here, so it can be down'].filter(Boolean).join(', ');
+    isRisky && 'power outage here, so it might be down'].filter(Boolean).join(', ');
 }
 
 /** Shows what is under the pointer, and where that is. */
@@ -609,7 +609,7 @@ function renderMap() {
     ...lines.map((line) => ({...places?.townInside(line.place), ...line, text: line.label})),
     ...homes.map((home) => ({...home, text: `Home in ${home.town}`})),
   ].filter((point) => point.lat).map((point) => ({...point, text: `${point.text}: ${
-    point.ms === null ? 'no reply' : `${point.ms} ms`}`}));
+    point.ms === null ? 'no reply' : `${point.ms}\u00a0ms`}`}));
   // Networks only show where they don't work. Odido goes first, because its line
   // also counts for the network that it runs over.
   const bad = new Map();
@@ -681,7 +681,7 @@ function pill(text, value, state = 'ok') {
       value === undefined ? null : el('b', {textContent: value}));
 }
 
-const formatMs = (ms) => ms === null ? 'no reply' : `${Math.round(ms)} ms`;
+const formatMs = (ms) => ms === null ? 'no reply' : `${Math.round(ms)}\u00a0ms`;
 
 /** Lists the pills that fit, and says how many more there are. */
 function pillRow(iconName, title, pills, max) {
@@ -760,10 +760,10 @@ function renderNetworks() {
         el('ul', {className: `network-cards ${networks.length === 3 ? 'three' : ''}`}, ...networks.map(networkItem)),
       ]),
       el('p', {className: `body-small ${reduced.length ? 'bad' : 'muted'}`, textContent:
-        reduced.length ? `Partly unreachable from the internet: ${reduced.join(', ')}.` :
+        reduced.length ? `Partly unreachable from the internet: ${formatList(reduced)}.` :
           'All these networks are fully visible on the internet.'}),
       el('p', {className: 'body-small muted', textContent: dead.length ?
-        `Broken probes that don’t count: ${dead.join(', ')}.` : ''}));
+        `Broken probes that don't count: ${formatList(dead)}.` : ''}));
   box.scrollTop = scrollTop;
 }
 
@@ -830,7 +830,7 @@ function renderReports(now) {
       reports.filter((entry) => entry.symptoms.includes(filters.symptom));
   const chips = [
     filterChip('symptom', 'live', `Last 48 hours ${live.length}`),
-    filterChip('symptom', 'partners', `KPN, ODF, Delta ${onLines.length}`),
+    filterChip('symptom', 'partners', `KPN, ODF, and Delta ${onLines.length}`),
     ...countSymptoms(reports).map(({id, name, count}) =>
       filterChip('symptom', id, `${name} ${count}`)),
     filterChip('symptom', 'other', `Other topics ${others.length}`)];
@@ -887,7 +887,7 @@ function pastZips({zips, place, towns = []}) {
 
 /** Draws a past incident. With a label, it also says how it matches and on which day it was. */
 const pastRow = (item, label = '') => el('li', {className: 'past body-medium'}, categoryIcon(item),
-    el('span', {}, el('b', {textContent: item.place || item.towns?.join(', ') || item.province}),
+    el('span', {}, el('b', {textContent: item.place || (item.towns?.length && formatList(item.towns)) || item.province}),
         ` ${item.title}${item.customers ? `, ${item.customers} customers` : ''}`,
         item.note ? el('span', {className: 'muted', textContent: `: ${item.note}`}) : null,
         item.towers ? el('span', {className: 'badge risk', textContent:
@@ -932,7 +932,7 @@ function renderHistory(now) {
   byId('history').replaceChildren(...(rows.length ? rows : [empty('Nothing in the past 30 days.')]));
 }
 
-const formatDate = (time) => new Date(time).toLocaleDateString('en-GB',
+const formatDate = (time) => new Date(time).toLocaleDateString('en-US',
     {day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Europe/Amsterdam'});
 
 const countIssues = (product) => product.threads.flatMap((thread) => thread.issues)
@@ -1035,8 +1035,8 @@ function serviceContent(id, now) {
   const areas = ['mobile', 'fwa'].includes(id) ? areasAtRisk(status) : [];
   const {text} = summarizeServices(status).find((service) => service.id === id);
   const issues = section('Known issues', ...(areas.length ? [el('p', {className: 'body-medium'},
-      el('b', {textContent: `Power is out near Odido cell towers in ${areas.join(', ')}. `}),
-      'Mobile and Klik&Klaar (5G internet) can be slow or down there.')] : []),
+      el('b', {textContent: `Power is out near Odido cell towers in ${formatList(areas)}. `}),
+      'Mobile and Klik&Klaar (5G internet) might be slow or down there.')] : []),
   active.length ? el('ol', {}, ...active.map((item) =>
     incidentCard(item, now, CATEGORIES[categoryOf(item)].name, true))) : note(`${text}.`));
   issues.className = active.length ? 'issues' : '';
@@ -1133,7 +1133,7 @@ function openFirmware() {
   // A normal text field, so that Escape closes the dialog and not only the text.
   const input = el('input', {type: 'text', maxLength: 60, className: 'field',
     placeholder: 'T56 b10, or the full version'});
-  input.setAttribute('aria-label', 'Version of the caller’s device');
+  input.setAttribute('aria-label', 'Version of the caller\'s device');
   input.addEventListener('input', () => {
     answer.replaceChildren(firmwareVerdict(input.value) ?? (input.value.trim() ? el('p', {
       className: 'body-medium muted', textContent: 'Type the device and the build, such as T56 b10.',
@@ -1147,7 +1147,7 @@ function openFirmware() {
   openDialog('router', 'Equipment firmware',
       el('div', {className: 'firmware-check'}, input, answer),
       el('p', {className: 'body-medium muted', textContent: 'From posts of customers, not from an ' +
-        'official list, so a version can be missing. Odido rolls out updates in stages.'}), ...kinds);
+        'official list, so a version might be missing. Odido rolls out updates in stages.'}), ...kinds);
 }
 
 /** Fills and opens the dialog of a product. */
@@ -1243,7 +1243,7 @@ function renderUnknownPlace(box, text, now) {
   if (!nodes.length) {
     nodes.push(el('p', {className: 'body-medium', textContent: /^\d{0,3}$/.test(text) ?
       'Type at least four digits.' :
-      'Type a postcode, a town, a problem such as “subtitles”, or firmware such as “T56 b10”.'}));
+      'Type a postcode, a town, a problem such as "subtitles", or firmware such as "T56 b10".'}));
   }
   box.replaceChildren(...nodes);
 }
@@ -1276,8 +1276,8 @@ function renderCaller(now) {
   if (near.length) {
     nodes.push(el('p', {className: `body-medium ${replying < near.length ? 'bad' : ''}`},
         el('b', {textContent: `${replying} of ${near.length}`}),
-        ` measured Odido homes within ${HOMES_NEAR_KM} km reply normally: ${
-          [...new Set(near.map((home) => home.town))].join(', ')}.`));
+        ` measured Odido homes within ${HOMES_NEAR_KM}\u00a0km reply normally: ${
+          formatList([...new Set(near.map((home) => home.town))])}.`));
   }
   if (reports.length) {
     nodes.push(el('h3', {className: 'title-medium', textContent: 'Open community reports'}),
@@ -1310,12 +1310,12 @@ function renderCaller(now) {
   if (nearest?.km <= POP_NEAR_KM) {
     nodes.push(el('p', {className: 'body-medium muted', textContent:
       `Nearest known fiber POP: ${nearest.pop.name} (${nearest.pop.operator}), about ` +
-      `${Math.max(1, Math.round(nearest.km))} km. The caller’s line may use a different one.`}));
+      `${Math.max(1, Math.round(nearest.km))}\u00a0km. The caller's line may use a different one.`}));
   }
   if (masts.length && caller.lat) {
     const {all, with5g} = countMasts(masts, caller, MASTS_NEAR_KM);
     nodes.push(el('p', {className: 'body-medium muted'}, el('b', {textContent: String(all)}),
-        ` Odido cell ${all === 1 ? 'tower' : 'towers'} within ${MASTS_NEAR_KM} km of the middle of ${
+        ` Odido cell ${all === 1 ? 'tower' : 'towers'} within ${MASTS_NEAR_KM}\u00a0km of the middle of ${
           caller.area ?? caller.town}, ${with5g} with 5G.`));
   }
   nodes.push(el('p', {className: 'actions'},

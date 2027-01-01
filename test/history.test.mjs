@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {findEarlier, findPastAt, findRecurring, ordinal} from '../history.js';
+import {findEarlier, findPastAt, findRecurring} from '../history.js';
 
 const HOUR = 3_600_000;
 const outage = (id, zips, hours, fields) => ({id, type: 'power', title: 'Power outage',
@@ -51,9 +51,4 @@ test('does not count parts of one outage as a problem that came back', () => {
   const parts = [outage('a', ['1012 HX'], 5), outage('b', ['1012 AB'], 5.5)];
   assert.equal(findRecurring(parts, []).length, 0);
   assert.equal(findEarlier(parts[0], parts).items.length, 0);
-});
-
-test('writes ordinals', () => {
-  assert.deepEqual([1, 2, 3, 4, 11, 12, 21].map(ordinal),
-      ['1st', '2nd', '3rd', '4th', '11th', '12th', '21st']);
 });

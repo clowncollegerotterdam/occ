@@ -20,10 +20,14 @@ export function htmlToText(html) {
       .replace(/<[^>]*>/g, ' ')).replace(/\s+/g, ' ').trim();
 }
 
+const list = new Intl.ListFormat('en-US');
+/** Writes "Ede, Goes, and Sneek". */
+export const formatList = (items) => list.format(items);
+
 /** Shortens text at a word boundary. */
 export function clip(text, max) {
   const clean = String(text ?? '').replace(/\s+/g, ' ').trim();
-  return clean.length <= max ? clean : `${clean.slice(0, max - 1).replace(/\s+\S*$/, '')}…`;
+  return clean.length <= max ? clean : `${clean.slice(0, max - 3).replace(/\s+\S*$/, '')}...`;
 }
 
 /** Writes "AMSTERDAM" and "HOORN NH" as "Amsterdam" and "Hoorn". */

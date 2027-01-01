@@ -70,7 +70,7 @@ test('warns about late data during work hours only', () => {
 
 test('writes a complete ticket note', () => {
   assert.equal(view.ticketNote(cut, NOW), 'Power outage in 1012 HX Amsterdam. Since 16:45. ' +
-      'Expected end: 18:45. Customers: < 50. Source: https://www.liander.nl/ Checked 1 Jan, 17:45.');
+      'Expected end: 18:45. Customers: < 50. Source: https://www.liander.nl/ Checked Jan 1, 17:45.');
 });
 
 test('gives every kind of incident a category with an icon', () => {
@@ -88,7 +88,7 @@ test('names the place on the map, and nothing at sea', () => {
       fs.readFileSync(new URL('../data/places.json', import.meta.url), 'utf8')));
   const {province, town, range, area} = places.describe({lat: 51.91, lon: 4.34});
   assert.deepEqual([province, town], ['Zuid-Holland', 'Vlaardingen']);
-  assert.match(range, /^313\d–313\d$/);
+  assert.match(range, /^313\d-313\d$/);
   assert.match(area, /^313\d$/);
   assert.equal(places.describe({lat: 52.5, lon: 3.6}), null);
 });

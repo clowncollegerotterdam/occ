@@ -152,10 +152,3 @@ export function findRecurring(history, incidents) {
         return !seen.has(key) && seen.add(key);
       });
 }
-
-/** Writes 1 as "1st" and so on. */
-export function ordinal(number) {
-  const last = number % 100;
-  const suffix = last > 10 && last < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][number % 10] ?? 'th';
-  return `${number}${suffix}`;
-}

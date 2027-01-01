@@ -19,7 +19,7 @@ export function reportSources(status, now) {
     ...broken.map(({name, site, error, lastOk}) => `- [${name}](${site}): ${error}. Last read: ${
       lastOk ? new Date(lastOk).toUTCString() : 'never'}.`),
     '',
-    'The rest of the monitor keeps working, and the page shows what is not checked. The site ' +
+    'The rest of the monitor keeps working, and the page shows what it can\'t check. The site ' +
         'probably changed or blocks GitHub. Fix its collector in `scripts/lib/`, or remove it from ' +
         '`SOURCES` in `scripts/fetch.mjs`. This issue closes by itself when everything works.',
   ].join('\n').trim();

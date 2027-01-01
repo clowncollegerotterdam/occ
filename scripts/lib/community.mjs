@@ -131,7 +131,7 @@ export function summarize(text, title) {
       .replace(INTRODUCTION_RE, '')
       // Paragraphs are glued together in the source: "the TV.A reset".
       .replace(/([.!?])(?=\p{Lu})/gu, '$1 ')
-      .replace(/(?:\+31|0)[\s-]?\d(?:[\s-]?\d){8}|\b\d{7,}\b/g, '…')
+      .replace(/(?:\+31|0)[\s-]?\d(?:[\s-]?\d){8}|\b\d{7,}\b/g, '...')
       .replace(/\b([1-9]\d{3} ?[A-Z]{2}),? \d+\w{0,3}\b/g, '$1')
       .replace(/(?:met vriendelijke groet|vriendelijke groet|groetjes|groeten|m\.?v\.?g)\b.*$/i, '')
       .replace(/^(?:hi|hoi|hey|hallo|beste|dag|goede\w+|l\.?s\.?)\b[^,!.]{0,30}[,!.] ?/i, '').trim();

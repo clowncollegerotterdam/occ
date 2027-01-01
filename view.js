@@ -49,26 +49,30 @@ export const areasAtRisk = ({incidents}) =>
 
 /** Labels what belongs to another network, so that nobody takes it for Odido's. */
 export const networkBadge = (network) =>
-  network === 'Simpel' ? 'Simpel, on Odido’s network' : 'Not Odido’s network';
+  network === 'Simpel' ? 'Simpel, on Odido\'s network' : 'Not Odido\'s network';
 
 /** Explains what trouble on another network means for a customer of Odido. */
 export function networkNote({network}) {
   if (!network) return '';
   if (network === 'Simpel') {
-    return 'Simpel uses Odido’s mobile network, so Odido customers here can have the same problem.';
+    return 'Simpel uses Odido\'s mobile network, so Odido customers here might have the same problem.';
   }
   const line = LINE_NAMES[network];
-  return `${network.startsWith('Network of') ? network : `${network}’s network`}, not Odido’s. ${
-    line ? `Odido customers on a ${line} line here can have the same problem.` :
+  return `${network.startsWith('Network of') ? network : `${network}'s network`}, not Odido's. ${
+    line ? `Odido customers on a ${line} line here might have the same problem.` :
       network === 'VodafoneZiggo' ? 'Odido has no lines on it, so this is only for comparison.' :
-        'It only matters if the caller’s line runs over the same fiber.'}`;
+        'It only matters if the caller\'s line runs over the same fiber.'}`;
 }
 
 const TIME_ZONE = 'Europe/Amsterdam';
-const clock = new Intl.DateTimeFormat('en-GB',
-    {timeZone: TIME_ZONE, hour: '2-digit', minute: '2-digit'});
-const dayAndMonth = new Intl.DateTimeFormat('en-GB',
+const clock = new Intl.DateTimeFormat('en-US',
+    {timeZone: TIME_ZONE, hour: '2-digit', minute: '2-digit', hourCycle: 'h23'});
+const dayAndMonth = new Intl.DateTimeFormat('en-US',
     {timeZone: TIME_ZONE, day: 'numeric', month: 'short'});
+
+const list = new Intl.ListFormat('en-US');
+/** Writes "Ede, Goes, and Sneek". */
+export const formatList = (items) => list.format(items);
 
 export const formatDay = (time) => dayAndMonth.format(time);
 export const formatClock = (time) => clock.format(time);
@@ -79,27 +83,27 @@ export function formatTime(time, now) {
     `${formatDay(time)}, ${formatClock(time)}`;
 }
 
-/** Writes a period, and names a day only once: "1 Jan, 14:50–17:15". */
+/** Writes a period, and names a day only once: "Jan 1, 14:50-17:15". */
 export function formatPeriod(start, end, now) {
   if (!end) return start ? formatTime(start, now) : '';
   if (!start) return `until ${formatTime(end, now)}`;
-  return formatDay(start) === formatDay(end) ? `${formatTime(start, now)}–${formatClock(end)}` :
+  return formatDay(start) === formatDay(end) ? `${formatTime(start, now)}-${formatClock(end)}` :
     `${formatTime(start, now)} until ${formatTime(end, now)}`;
 }
 
 /** Writes how long something took, such as "45 min" or "3 h". */
 export function formatDuration(ms) {
   const minutes = Math.round(ms / MINUTE);
-  if (minutes < 90) return `${Math.max(1, minutes)} min`;
-  return minutes < 48 * 60 ? `${Math.round(minutes / 60)} h` : `${Math.round(minutes / 1440)} days`;
+  if (minutes < 90) return `${Math.max(1, minutes)}\u00a0min`;
+  return minutes < 48 * 60 ? `${Math.round(minutes / 60)}\u00a0h` : `${Math.round(minutes / 1440)}\u00a0days`;
 }
 
 export function formatAge(ms) {
   const minutes = Math.max(0, Math.round(ms / MINUTE));
   if (minutes < 1) return 'just now';
-  if (minutes < 60) return `${minutes} min ago`;
+  if (minutes < 60) return `${minutes}\u00a0min ago`;
   const hours = Math.round(minutes / 60);
-  return hours < 48 ? `${hours} h ago` : `${Math.round(hours / 24)} days ago`;
+  return hours < 48 ? `${hours}\u00a0h ago` : `${Math.round(hours / 24)}\u00a0days ago`;
 }
 
 /** Common statuses of the grid operators, in English. */
@@ -181,7 +185,7 @@ export function summarizeAll(status) {
   const others = [...new Set(status.incidents.filter((item) => item.network && item.level > 1)
       .map((item) => item.network))];
   const areas = areasAtRisk(status).length;
-  const also = [others.length && `trouble at ${others.join(' and ')}`,
+  const also = [others.length && `trouble at ${formatList(others)}`,
     areas && `power cuts near cell towers in ${plural(areas, 'place')}`].filter(Boolean);
   return {level: 0, text: ['No known Odido outage', also.join(', and ')]
       .filter(Boolean).join(', but ')};
@@ -198,7 +202,7 @@ export function describeFreshness(status, now) {
   }
   return age > LATE_MS ?
     {late: true, text: `Updated ${formatAge(age)}. Updates are late, so check the sources.`} :
-    {late: false, text: `Updated ${formatAge(age)}. Refreshes by itself`};
+    {late: false, text: `Updated ${formatAge(age)}. Refreshes by itself.`};
 }
 
 export function distanceKm(a, b) {
@@ -240,7 +244,7 @@ export function matchPlace(place, status, now) {
     return null;
   };
   const labels = ['This postcode', 'Same postcode area', 'Same town',
-    `Within ${NEAR_KM} km`, 'Wider area'];
+    `Within ${NEAR_KM}\u00a0km`, 'Wider area'];
   const incidents = status.incidents.filter((item) => item.level > 0 || isPlannedNow(item, now))
       .map((item) => ({item, rank: rank(item)}))
       .filter((match) => match.rank !== null)
