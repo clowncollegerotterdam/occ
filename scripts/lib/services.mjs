@@ -50,21 +50,12 @@ export function summarizeReviews(feed, now) {
   };
 }
 
-export async function collectApps(state, now) {
-  const ids = APPS.map((app) => app.id).join(',');
-  const {results} = await getJson(`https://itunes.apple.com/lookup?id=${ids}&country=nl`);
-  return mapLimited(APPS, 3, async (app) => {
-    const listing = results.find((result) => result.trackId === app.id);
-    const reviews = await getJson('https://itunes.apple.com/nl/rss/customerreviews/' +
-        `id=${app.id}/sortBy=mostRecent/json`);
-    return {
-      ...app,
-      version: listing?.version ?? '',
-      released: Date.parse(listing?.currentVersionReleaseDate) || null,
-      url: `https://apps.apple.com/nl/app/id${app.id}`,
-      ...summarizeReviews(reviews, now),
-    };
-  });
+export async function collectReviews(state, now) {
+  return mapLimited(APPS, 3, async (app) => ({
+    ...app, url: `https://apps.apple.com/nl/app/id${app.id}`,
+    ...summarizeReviews(await getJson('https://itunes.apple.com/nl/rss/customerreviews/' +
+        `id=${app.id}/sortBy=mostRecent/json`), now),
+  }));
 }
 
 /** Gets open major incidents at Cloudflare, which serves odido.nl. */
@@ -163,33 +154,4 @@ export function parseNlAlert(data, now) {
 export async function collectNlAlert(state, now) {
   return parseNlAlert(await getJson(
       'https://api.public-warning.app/api/v1/providers/nl-alert/alerts'), now);
-}
-
-/** Reads the latest software version per TV device from Odido's changelog. */
-export function parseVersions(html) {
-  const text = htmlToText(html);
-  const heading = /(\d{1,2}) (januari|februari|maart|april|mei|juni|juli|augustus|september|oktober|november|december) (\d{4}) ?[-–—]? ?(?:nieuwe versie|(?:software-?|firmware-?)?update|nieuwe firmware) (\S.{2,89}?)(?= (?:We |Er is|Versie|Deze|Vanaf|Vandaag|In deze|Met )|\. )/gi;
-  const entries = [...text.matchAll(heading)];
-  if (!entries.length) throw new Error('Changelog not recognized');
-  const latest = new Map();
-  entries.forEach((entry, i) => {
-    const [all, day, month, year, device] = entry;
-    const body = text.slice(entry.index + all.length,
-        Math.min(entries[i + 1]?.index ?? text.length, entry.index + all.length + 900));
-    const version = /\b\d+(?:\.\d+){2,3}\b/.exec(body)?.[0];
-    const name = clip(device.replace(/^(?:voor|van|op) (?:de |het )?/i, ''), 60);
-    const time = parseDutchTime(`${day} ${month} ${year} 12:00`);
-    if (version && !(latest.get(name)?.released > time)) {
-      latest.set(name, {name, version, released: time});
-    }
-    const firmware = /versie (\d+(?:\.\d+){2,3}) van de firmware/i.exec(body)?.[1];
-    if (firmware && !(latest.get('Mediabox firmware')?.released > time)) {
-      latest.set('Mediabox firmware', {name: 'Mediabox firmware', version: firmware, released: time});
-    }
-  });
-  return [...latest.values()].sort((a, b) => b.released - a.released);
-}
-
-export async function collectVersions() {
-  return parseVersions(await getText('https://www.odido.nl/service/tv/software-update'));
 }

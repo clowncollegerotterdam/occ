@@ -15,6 +15,7 @@ import {
 } from '../scripts/lib/power.mjs';
 import {parseFreedom, parseNlAlert, parseWeather, summarizeReviews} from '../scripts/lib/services.mjs';
 import {dutchTime, parseDutchTime, placeName} from '../scripts/lib/text.mjs';
+import {parseChangelog, parseIssues, toBlocks} from '../scripts/lib/products.mjs';
 import {nextRun} from '../scripts/next-run.mjs';
 import {reportSources} from '../scripts/report-sources.mjs';
 
@@ -70,7 +71,8 @@ test('reads only current rows of the Westland table', () => {
 });
 
 test('treats an unknown page as an error and not as "no outages"', () => {
-  for (const parse of [parseWestland, parseCoteq, parseEnexisPlaces, parseStatusThread]) {
+  for (const parse of [parseChangelog, parseIssues, parseWestland, parseCoteq, parseEnexisPlaces,
+      parseStatusThread]) {
     assert.throws(() => parse('<html>Just a moment...</html>'));
   }
 });
@@ -312,4 +314,26 @@ test('counts Globalping homes per town', () => {
   assert.deepEqual(countGlobalping([probe(50266, 'Venlo', 'eyeball-network'),
     probe(50266, 'Venlo', 'eyeball-network'), probe(50266, 'Ede', 'datacenter-network'),
     probe(9, 'Ede', 'eyeball-network')]), [{asn: 50266, town: 'Venlo', count: 2}]);
+});
+
+test('splits HTML into plain headings, items, and text', () => {
+  assert.deepEqual(toBlocks('<p><strong>Nieuw.</strong></p><ul><li><p>Een</p></li><li>Twee <b>x</b>: y</li></ul>' +
+      '<p>&nbsp;</p><p>Slot<script>alert(1)</script></p>'), [
+    {type: 'heading', text: 'Nieuw.'}, {type: 'item', text: 'Een'},
+    {type: 'item', text: 'Twee x: y'}, {type: 'text', text: 'Slot'}]);
+});
+
+test('reads releases and known issues', () => {
+  const [entry] = parseChangelog('<div class="callout-title">21 september 2026 nieuwe versie TV menu Mediabox</div>' +
+      '<div class="pt-2"><p>We zetten <b>versie 2.0.6939</b> live en versie 12.8.11270 van de firmware.</p></div>');
+  assert.deepEqual([entry.title, entry.version, entry.firmware],
+      ['TV menu Mediabox', '2.0.6939', '12.8.11270']);
+  const thread = (issues) => parseIssues('<div class="post__content"><p>Huidige softwareversie app Android: 2.6.5.</p>' +
+      `<section><p><strong>Belangrijkste known issues (laatst bijgewerkt op 9 maart 2026):</strong></p>${issues}` +
+      '<p><strong>Recent opgelost (laatst bijgewerkt op 1 maart 2026):</strong></p><ul><li>Oud</li></ul></section>');
+  const open = thread('<p><u>Webversie</u></p><ul><li>Geen beeld</li></ul>');
+  assert.deepEqual(open.issues.map((block) => block.text), ['Webversie', 'Geen beeld']);
+  assert.deepEqual([open.solved[0].text, open.android], ['Oud', '2.6.5']);
+  assert.equal(new Date(open.updated).getUTCMonth(), 2);
+  assert.equal(thread('<p>Op dit moment zijn er geen known-issues bij ons bekend.</p>').issues.length, 0);
 });

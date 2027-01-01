@@ -16,7 +16,7 @@
 <body>
 <a class="skip" href="#now">Skip to current incidents</a>
 <div id="screen">
-<header>
+<header id="top">
   <div class="brand">
     <h1 class="title-large">Odido <span class="accent"><b>Community</b> Checker</span></h1>
     <p id="headline" class="label-large" role="status">Loading the latest status…</p>
@@ -24,7 +24,7 @@
   <form id="check-form" class="search-bar" role="search" autocomplete="off">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 14h-.8l-.3-.3a6.5 6.5 0 1 0-.7.7l.3.3v.8l5 5 1.5-1.5zm-6 0a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9"/></svg>
     <input id="place" type="search" maxlength="60" spellcheck="false" enterkeyhint="search"
-           aria-label="Caller’s postcode or town" placeholder="Caller’s postcode or town">
+           aria-label="Postcode, town, or problem of the caller" placeholder="Postcode, town, or problem">
     <button type="button" id="check-clear" class="icon-button" aria-label="Clear" hidden>✕</button>
   </form>
   <div class="tools">
@@ -37,7 +37,7 @@
 
   <div id="left" class="column">
     <section id="check" class="panel" aria-label="Result for the caller" aria-live="polite" hidden>
-      <div id="check-result"></div>
+      <div id="check-result" tabindex="0" role="group" aria-label="Result"></div>
     </section>
     <section id="now" class="panel grow" aria-labelledby="now-title" tabindex="-1">
       <h2 id="now-title" class="title-medium">Happening now</h2>
@@ -50,7 +50,7 @@
     </section>
   </div>
 
-  <div id="middle" class="column">
+  <div class="column">
     <section class="panel" aria-label="Map">
       <div id="map-box">
         <svg id="map" aria-hidden="true"></svg>
@@ -65,30 +65,21 @@
       </div>
     </section>
     <section class="panel grow" aria-labelledby="community-title">
-      <h2 id="community-title" class="title-medium">Community topics</h2>
-      <div class="toolbar">
-        <div id="topic-filter" class="chips" role="group" aria-label="Show topics">
-          <button type="button" class="chip" data-value="live" aria-pressed="false">Open faults</button>
-          <button type="button" class="chip" data-value="faults" aria-pressed="true">All faults</button>
-          <button type="button" class="chip" data-value="solved" aria-pressed="false">Answered</button>
-          <button type="button" class="chip" data-value="other" aria-pressed="false">Other</button>
-        </div>
-        <input type="search" id="topic-search" class="field" maxlength="60"
-               aria-label="Search topics" placeholder="Search topics">
-      </div>
-      <ul id="topics" class="scroll"></ul>
+      <h2 id="community-title" class="title-medium">Problems with apps, TV, and internet</h2>
+      <div id="symptoms" class="chips" role="group" aria-label="Filter by kind of problem"></div>
+      <ul id="problems" class="scroll"></ul>
     </section>
   </div>
 
-  <div id="right" class="column">
+  <div class="column">
     <section class="panel grow" aria-labelledby="networks-title">
       <h2 id="networks-title" class="title-medium">Networks and where they are measured</h2>
       <div id="networks" class="scroll"></div>
     </section>
   </div>
-  <section id="software" class="panel" aria-labelledby="versions-title">
-    <h2 id="versions-title" class="title-medium">App and TV software</h2>
-    <ul id="versions"></ul>
+  <section id="software" class="panel" aria-labelledby="software-title">
+    <h2 id="software-title" class="title-medium">App and TV software</h2>
+    <ul id="products"></ul>
   </section>
   <noscript><p>This page needs JavaScript to show the status.</p></noscript>
 </main>
@@ -97,6 +88,16 @@
   <h2 id="sources-title" class="title-medium">Sources</h2>
   <ul id="sources" class="chips"></ul>
 </section>
+<dialog id="product" aria-labelledby="product-title">
+  <header class="dialog-head">
+    <span id="product-icon" class="product"></span>
+    <h2 id="product-title" class="title-large"></h2>
+    <button type="button" id="product-close" class="icon-button" aria-label="Close">
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 6.4 17.6 5 12 10.6 6.4 5 5 6.4l5.6 5.6L5 17.6 6.4 19l5.6-5.6 5.6 5.6 1.4-1.4-5.6-5.6z"/></svg>
+    </button>
+  </header>
+  <div id="product-body" tabindex="0" role="region" aria-labelledby="product-title"></div>
+</dialog>
 <footer class="body-medium muted">
   <p>Not an official Odido product. Only public sources are used, so a quiet page doesn’t prove
     that there is no outage. The postcodes and towns that you check stay in your browser.</p>

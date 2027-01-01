@@ -9,11 +9,16 @@ that there is no outage.
 
 ## Use the page
 
-- **Check a caller's area**: press <kbd>/</kbd> and type a postcode or town. The answer appears
-  while you type, and nothing that you type leaves your browser.
-- **Filter**: click a service, or click a province on the map. Click it again to show everything.
+- **Search for a place or a problem**: press <kbd>/</kbd> and type a postcode, a town, or a
+  problem such as `subtitles` or `samsung sound`, in English or Dutch. The page shows whether Odido
+  lists it as a known issue, and whether other customers report it. Nothing that you type leaves
+  your browser.
+- **Open a product** under **App and TV software** to read its known issues, its changes, and
+  recently solved problems without leaving the page.
+- **Filter**: click a service, a kind of problem, or a province on the map. Click it again to show
+  everything.
 - **See where a network is measured**: click a network to list every line and home with its delay,
-  and to show them on the map. Towns with trouble are listed first, in red.
+  and to show them on the map.
 - **Copy note** puts the facts, the source, and the time on your clipboard for the ticket.
 - **Alert me** shows a notification when a new incident needs attention. Keep the tab open.
 
@@ -33,7 +38,8 @@ along with packet loss. Most thresholds compare with what is usual, and are in
 | --- | --- |
 | Odido status threads | Odido's own dated status for internet, TV, and mobile |
 | Odido Community | Fault reports; questions, billing, moving, and travel topics are filtered out |
-| Website checks, App Store | Whether odido.nl and Odido TV answer; sudden low app ratings |
+| Website checks, App Store | Whether odido.nl and Odido TV answer; app versions, release notes, and sudden low ratings |
+| Odido's TV changelog and product threads | Versions, changes, known issues, and workarounds of the TV software |
 | PingScope | Packet loss and delay every minute on Odido fiber, 5G internet (FWA), and calling (VoIP), and on lines over KPN (WBA), Open Dutch Fiber (ODF), and Delta Fiber (DFN) |
 | RIPE Atlas | Ping replies every four minutes from about 300 homes of Odido, KPN, Delta Fiber, and VodafoneZiggo customers, by town, and devices that drop off |
 | Globalping | More homes that are online, by town |
@@ -60,8 +66,9 @@ and icon, and red is only for network trouble, so that it stands out.
 ## How updates work
 
 `.github/workflows/refresh.yml` collects all sources in a few seconds and replaces the single
-commit on the `data` branch. The page reads that branch every minute. GitHub can cache the file
-for up to five minutes.
+commit on the `data` branch. The page reads that branch every minute without reloading, and
+contacts no other server. GitHub can cache the file for up to five minutes. A hidden tab only
+refreshes if alerts are on.
 
 GitHub starts frequent schedules hours late. That's why each run starts the next one, and the
 timer of a deployment environment does the waiting without using a runner:

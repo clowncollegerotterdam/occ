@@ -270,8 +270,7 @@ export function buildIncidents({power = [], probes = [], atlas = {networks: [], 
         app.low24h >= app.lowPerDay * 3).map((app) => ({
       id: `app:${app.id}`, type: 'app', service: app.service, source: 'apps', level: 2,
       title: `Many low ratings for the ${app.name}`,
-      detail: `${app.low24h} in the last day; usually ${app.lowPerDay}. ` +
-          `Version ${app.version}.`, url: app.url,
+      detail: `${app.low24h} in the last day; usually ${app.lowPerDay}.`, url: app.url,
     })),
     ...cloudflare.map((item) => ({
       id: `cloudflare:${item.id}`, type: 'site', service: 'app', source: 'cloudflare', level: 1,

@@ -129,7 +129,7 @@ export function describeFreshness(status, now) {
   }
   return age > LATE_MS ?
     {late: true, text: `Updated ${formatAge(age)}. Updates are late, so check the sources.`} :
-    {late: false, text: `Updated ${formatAge(age)}`};
+    {late: false, text: `Updated ${formatAge(age)}. Refreshes by itself`};
 }
 
 export function distanceKm(a, b) {

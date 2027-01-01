@@ -2,7 +2,10 @@
 import {ICONS} from './icons.js';
 import {Places, findPostcode} from './places.js';
 import {
-  CATEGORIES, MINUTE, SERVICES, categoryOf, describeFreshness, distanceKm, formatAge, formatClock,
+  collectProblems, countSymptoms, describeProblems, searchProblems,
+} from './problems.js';
+import {
+  CATEGORIES, MINUTE, categoryOf, describeFreshness, distanceKm, formatAge, formatClock,
   formatDay, formatTime, isNew, isRecentRelease, matchPlace, summarizeAll,
   summarizeNetworks, summarizeServices, ticketNote, translateStatus,
 } from './view.js';
@@ -12,7 +15,9 @@ const STATUS_URL = IS_LOCAL ? 'out/status.json' :
   'https://raw.githubusercontent.com/clowncollegerotterdam/occ/data/status.json';
 const POLL_MS = MINUTE;
 const TIMEOUT_MS = 15_000;
-const MAX_TOPICS = 60;
+const MAX_PROBLEMS = 60;
+/** Matches that are listed when an agent searches for a problem. */
+const MAX_MATCHES = 12;
 /** Pills per row on a network card, until the agent opens the card. */
 const MAX_TOWN_PILLS = 4;
 const MAX_PROVINCE_PILLS = 3;
@@ -36,20 +41,25 @@ const MANUAL_CHECKS = [
 const SERVICE_ICONS = {internet: 'wifi', fwa: 'fwa', tv: 'tv', mobile: 'mobile', app: 'app',
   phone: 'phone', power: 'power'};
 
-/** Icon per product, by words in its name. The first match counts. */
-const PRODUCT_ICONS = [
-  [/firmware/i, 'firmware'], [/mediabox/i, 'mediabox'], [/android tv/i, 'androidTv'],
-  [/samsung|lg/i, 'smartTv'], [/fire/i, 'stick'], [/online tv/i, 'onlineTv'],
-  [/klik/i, 'router'], [/app/i, 'app'],
-];
-const productIcon = (name) =>
-  PRODUCT_ICONS.find(([pattern]) => pattern.test(name))?.[1] ?? 'tv';
+const PRODUCT_ICONS = {'odido-app': 'app', 'mediabox': 'mediabox', 'android-tv': 'androidTv',
+  'samsung-lg': 'smartTv', 'fire-tv': 'stick', 'online-tv': 'onlineTv', 'klik-klaar': 'router'};
+/** Words that connect reports to a product. */
+const PRODUCT_WORDS = {
+  'odido-app': /odido app|mijn odido/i, 'mediabox': /mediabox|tv.?box|kastje|afstands?bediening/i,
+  'android-tv': /android.?tv|google tv|chromecast|sony/i, 'samsung-lg': /samsung|\blg\b/i,
+  'fire-tv': /fire.?(tv|stick|os)/i, 'online-tv': /online tv|webversie|airplay|ipad/i,
+  'klik-klaar': /klic?k ?(&|en) ?klaar/i,
+};
 
 const byId = (id) => document.getElementById(id);
-const filters = {service: '', province: '', topics: 'faults', pops: false, network: 'fiber'};
+const filters = {service: '', province: '', symptom: '', pops: false, network: 'fiber'};
 /** The network whose separate lines and homes are listed. */
 let openNetwork = '';
 let status = null;
+/** The measurements per network, calculated once per status. */
+let networkGroups = [];
+/** Known issues, reports, and solved problems in one list. */
+let problems = [];
 let map = null;
 let pops = [];
 let places = null;
@@ -71,6 +81,7 @@ function el(tag, props = {}, ...children) {
 /** Creates a chip that filters the page, and marks the active one. */
 function filterChip(key, value, text) {
   const chip = el('button', {type: 'button', className: 'chip', textContent: text});
+  chip.dataset.key = `${key}:${value}`;
   chip.setAttribute('aria-pressed', String(filters[key] === value));
   chip.addEventListener('click', () => {
     // A second click on the active chip turns the filter off.
@@ -163,6 +174,7 @@ function incidentCard(item, now, label) {
     if (opened.has(item.id)) opened.delete(item.id);
     else opened.add(item.id);
   });
+  summary.dataset.key = `incident:${label ? 'caller:' : ''}${item.id}`;
   const card = el('li', {className: 'incident'}, summary, details);
   card.dataset.id = item.id;
   return card;
@@ -270,7 +282,7 @@ function renderMap() {
   const working = toPoints(network).filter((point) => !isBad(point)).map((point) =>
     svg('circle', {...position(point), r: 2.5, class: 'home'}, point.text));
   // Trouble always shows, whichever network is selected.
-  const trouble = summarizeNetworks(status).flatMap((group) => group.networks)
+  const trouble = networkGroups.flatMap((group) => group.networks)
       .flatMap(toPoints).filter(isBad)
       .map((point) => marker(position(point), 7, 'trouble', 'error', point.text));
   byId('map-network').textContent = `${network.name} works here`;
@@ -291,7 +303,7 @@ function pick(id) {
   }
 }
 
-const selectedNetwork = () => summarizeNetworks(status).flatMap((group) => group.networks)
+const selectedNetwork = () => networkGroups.flatMap((group) => group.networks)
     .find((network) => network.id === filters.network);
 
 /** Creates a pill with an optional number. */
@@ -333,9 +345,10 @@ function networkItem(network) {
   button.addEventListener('click', () => {
     openNetwork = isOpen ? '' : network.id;
     filters.network = network.id;
-    renderNetworks();
+    keepFocus(renderNetworks);
     renderMap();
   });
+  button.dataset.key = `network:${network.id}`;
 
   const isBad = (item) => item.state !== 'ok';
   const badFirst = (list) => list.toSorted((a, b) => isBad(b) - isBad(a));
@@ -371,7 +384,7 @@ function renderNetworks() {
       .map((network) => network.name);
   const dead = status.probes.filter((probe) => probe.state === 'dead').map((probe) => probe.name);
   box.replaceChildren(
-      ...summarizeNetworks(status).flatMap(({title, networks}) => [
+      ...networkGroups.flatMap(({title, networks}) => [
         el('h3', {className: 'group label-large', textContent: title}),
         el('ul', {className: `network-cards ${networks.length === 3 ? 'three' : ''}`}, ...networks.map(networkItem)),
       ]),
@@ -383,38 +396,35 @@ function renderNetworks() {
   box.scrollTop = scrollTop;
 }
 
-function topicItem(topic, now) {
-  const facts = [
-    topic.service === 'other' ? '' : SERVICES.find(({id}) => id === topic.service)?.name,
-    topic.board,
-    [topic.zip, topic.town].filter(Boolean).join(' '),
-    topic.created ? `opened ${formatAge(now - topic.created)}` : '',
-    `${topic.replies} ${topic.replies === 1 ? 'reply' : 'replies'}`,
-    topic.solved ? 'solved' : '',
-  ].filter(Boolean);
-  return el('li', {className: 'body-medium'}, link(topic.url, topic.title),
+const KIND_NAMES = {known: 'Known issue', report: 'Report', solved: 'Solved', changed: 'Update'};
+
+/** Draws a known issue, a report, a solved problem, or a change. */
+function problemItem(entry, now) {
+  const {kind, text, topic, product, time, answer, isSolved} = entry;
+  const label = kind === 'report' && isSolved ? 'solved' : kind;
+  const facts = [product || topic?.board, topic && [topic.zip, topic.town].filter(Boolean).join(' '),
+    time && (topic ? formatAge(now - time) : formatDate(time)),
+    topic && `${topic.replies} ${topic.replies === 1 ? 'reply' : 'replies'}`].filter(Boolean);
+  return el('li', {className: 'problem body-medium'},
+      el('p', {}, el('span', {className: `kind ${label}`, textContent: KIND_NAMES[label]}),
+          topic ? Object.assign(link(topic.url, text), {lang: 'nl'}) :
+            el('span', {lang: 'nl', textContent: text})),
       el('p', {className: 'body-small muted', textContent: facts.join(' · ')}),
-      topic.answer ? el('p', {className: 'body-medium', textContent: `Answer: ${topic.answer}`}) : null);
+      answer ? el('p', {}, 'Answer: ', el('span', {lang: 'nl', textContent: answer})) : null);
 }
 
-function renderTopics(now) {
-  const words = byId('topic-search').value.toLowerCase().split(/\s+/).filter(Boolean);
-  const lists = {
-    live: (topic) => topic.live,
-    faults: (topic) => topic.fault,
-    solved: (topic) => topic.fault && topic.answer,
-    other: (topic) => !topic.fault,
-  };
-  // A search looks through everything, because that is what people expect.
-  const matches = status.topics.filter((topic) => words.length ?
-    words.every((word) => `${topic.title} ${topic.town} ${topic.zip} ${topic.answer}`
-        .toLowerCase().includes(word)) :
-    lists[filters.topics](topic))
-      .sort((a, b) => (b.created ?? b.active) - (a.created ?? a.active));
-  byId('topics').replaceChildren(...(matches.length ?
-    matches.slice(0, MAX_TOPICS).map((topic) => topicItem(topic, now)) :
-    [empty(words.length ? 'No topics match your search.' :
-      'No topics here. Choose another list to see older topics.')]));
+/** Lists the open problems, with a filter per kind of problem. */
+function renderProblems(now) {
+  const open = problems.filter((entry) => ['known', 'report'].includes(entry.kind));
+  const shown = open.filter((entry) => !filters.symptom ||
+      (filters.symptom === 'live' ? entry.topic?.live : entry.symptoms.includes(filters.symptom)));
+  const live = open.filter((entry) => entry.topic?.live).length;
+  byId('symptoms').replaceChildren(filterChip('symptom', 'live', `Last 48 hours ${live}`),
+      ...countSymptoms(problems).map(({id, name, count}) =>
+        filterChip('symptom', id, `${name} ${count}`)));
+  byId('problems').replaceChildren(...(shown.length ?
+    shown.slice(0, MAX_PROBLEMS).map((entry) => problemItem(entry, now)) :
+    [empty('No open problems of this kind.')]));
 }
 
 function renderTimeline(now) {
@@ -434,21 +444,107 @@ function renderTimeline(now) {
     [empty('No changes yet. They appear here when an incident starts or ends.')]));
 }
 
-function renderTables(now) {
-  const day = (time) => time ? new Date(time).toLocaleDateString('en-GB',
-      {day: 'numeric', month: 'short', year: 'numeric'}) : 'unknown date';
-  const products = [
-    ...status.apps.map((app) => ({...app, name: `${app.name} (iOS)`})), ...status.versions,
-  ].sort((a, b) => (b.released ?? 0) - (a.released ?? 0));
-  byId('versions').replaceChildren(...products.map(({name, version, released, url}) => {
-    const isRecent = released && isRecentRelease(released, now);
-    return el('li', {className: 'body-small'},
-        el('span', {className: 'product'}, icon(productIcon(name))),
-        el('span', {className: 'name muted', title: name}, url ? link(url, name) : name),
-        el('span', {className: 'version'}, el('b', {textContent: version}),
-            isRecent ? el('span', {className: 'badge', textContent: 'New'}) : null),
-        el('b', {className: 'date', textContent: day(released)}));
-  }));
+const formatDate = (time) => new Date(time).toLocaleDateString('en-GB',
+    {day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Europe/Amsterdam'});
+
+const countIssues = (product) => product.threads.flatMap((thread) => thread.issues)
+    .filter((block) => block.type !== 'heading').length;
+
+function newBadge(released, now) {
+  return released && isRecentRelease(released, now) ?
+    el('span', {className: 'badge', textContent: 'New'}) : null;
+}
+
+/** Draws a button per product. It opens the changes and the known issues. */
+function renderProducts(now) {
+  const newest = (product) => product.versions[0]?.released ?? 0;
+  byId('products').replaceChildren(...status.products.toSorted((a, b) => newest(b) - newest(a))
+      .map((product) => {
+        const [main] = product.versions;
+        const issues = countIssues(product);
+        const button = el('button', {type: 'button', className: 'product-button'},
+            el('span', {className: 'product'}, icon(PRODUCT_ICONS[product.id])),
+            el('span', {className: 'name body-small', textContent: product.name}),
+            el('span', {}, el('b', {textContent: main?.version ?? 'Unknown'}),
+                newBadge(main?.released, now)),
+            el('b', {textContent: main?.released ? formatDate(main.released) : ''}),
+            issues ? el('span', {className: 'issue-count body-small'}, icon('error'),
+                `${issues} known ${issues === 1 ? 'issue' : 'issues'}`) : null);
+        button.dataset.key = `product:${product.id}`;
+        button.setAttribute('aria-haspopup', 'dialog');
+        button.addEventListener('click', () => openProduct(product));
+        return el('li', {}, button);
+      }));
+}
+
+/** Shows text from Odido with its headings and lists. It is in Dutch. */
+function dutchText(blocks) {
+  const box = el('div', {lang: 'nl', className: 'blocks body-medium'});
+  for (const {type, text} of blocks) {
+    if (type === 'heading') {
+      box.append(el('p', {className: 'block-heading', textContent: text}));
+    } else if (type === 'item') {
+      if (box.lastElementChild?.tagName !== 'UL') box.append(el('ul'));
+      box.lastElementChild.append(el('li', {textContent: text}));
+    } else {
+      box.append(el('p', {textContent: text}));
+    }
+  }
+  return box;
+}
+
+const section = (title, ...children) => el('section', {},
+    el('h3', {className: 'title-medium', textContent: title}), ...children);
+
+/** Fills and opens the dialog of a product. */
+function openProduct(product) {
+  const now = Date.now();
+  byId('product-icon').replaceChildren(icon(PRODUCT_ICONS[product.id]));
+  byId('product-title').textContent = product.name;
+  const note = (text) => el('p', {className: 'body-medium muted', textContent: text});
+  const withThreadName = (thread, blocks) => [
+    product.threads.length > 1 ?
+      el('h4', {className: 'label-large', textContent: thread.name}) : null,
+    dutchText(blocks)];
+
+  const versions = el('ul', {className: 'versions'}, ...product.versions.map((item) =>
+    el('li', {}, el('span', {className: 'body-small muted', textContent: item.name}),
+        el('span', {}, el('b', {textContent: item.version}), newBadge(item.released, now)),
+        item.released ? el('b', {textContent: formatDate(item.released)}) : null)));
+
+  const open = product.threads.filter((thread) => thread.issues.length);
+  const checked = product.threads.filter((thread) => thread.updated)
+      .map((thread) => `${thread.name}: ${formatDate(thread.updated)}`).join(', ');
+  const issues = section('Known issues', ...(open.length ?
+    open.flatMap((thread) => withThreadName(thread, thread.issues)) :
+    [note(product.threads.length ? 'Odido lists no known issues now.' :
+      'Odido publishes no list of known issues for this app.')]),
+  checked ? note(`Last changed by Odido. ${checked}.`) : null);
+  issues.className = open.length ? 'issues' : '';
+
+  const reports = problems.filter((entry) => entry.kind === 'report' &&
+      PRODUCT_WORDS[product.id].test(entry.text));
+  const solved = product.threads.filter((thread) => thread.solved.length);
+  const releases = product.releases.map((release) => el('article', {},
+      el('h4', {className: 'label-large'}, `${release.version} · `, formatDate(release.released)),
+      dutchText(release.blocks)));
+  byId('product-body').replaceChildren(versions, issues,
+      section('What changed', ...(releases.length ? releases : [note('No changes published.')])),
+      ...(reports.length ? [section('Customers report',
+          el('ul', {}, ...reports.slice(0, 5).map((entry) => problemItem(entry, now))))] : []),
+      ...(solved.length ? [section('Recently solved',
+          ...solved.flatMap((thread) => withThreadName(thread, thread.solved)))] : []),
+      el('p', {className: 'actions'},
+          el('span', {className: 'body-medium muted', textContent: 'Sources:'}),
+          link(product.url, product.url.includes('apple.com') ? 'App Store' : 'Odido changelog',
+              'text-button'),
+          ...product.threads.map((thread) =>
+            link(thread.url, `${thread.name} thread`, 'text-button'))));
+  byId('product').showModal();
+  byId('product-body').scrollTop = 0;
+}
+
+function renderSources(now) {
   const failed = status.sources.filter((source) => !source.ok).length;
   byId('sources-title').textContent = failed ?
     `Sources: ${failed} of ${status.sources.length} failed` :
@@ -462,6 +558,36 @@ function renderTables(now) {
   }));
 }
 
+/** Answers a search that is not a place: part of a town, or a problem. */
+function renderUnknownPlace(box, text, now) {
+  const towns = places?.suggest(text) ?? [];
+  const matches = searchProblems(problems, text);
+  const nodes = [];
+  if (towns.length) {
+    nodes.push(el('div', {className: 'chips'}, ...towns.map(({town, province}) => {
+      const chip = el('button', {type: 'button', className: 'chip', textContent: town,
+        title: province});
+      chip.addEventListener('click', () => {
+        byId('place').value = town;
+        checkCaller();
+      });
+      return chip;
+    })));
+  }
+  if (matches?.length || (matches && !towns.length)) {
+    const {text: verdict, isKnown} = describeProblems(matches, now);
+    nodes.push(el('p', {className: `title-medium ${isKnown ? 'known-verdict' : ''}`,
+      textContent: verdict}),
+    el('ul', {}, ...matches.slice(0, MAX_MATCHES).map((entry) => problemItem(entry, now))));
+  }
+  if (!nodes.length) {
+    nodes.push(el('p', {className: 'body-medium', textContent: /^\d{0,3}$/.test(text) ?
+      'Type at least four digits.' :
+      'Type a postcode, a town, or a problem such as “subtitles” or “samsung sound”.'}));
+  }
+  box.replaceChildren(...nodes);
+}
+
 function renderCaller(now) {
   const box = byId('check-result');
   const text = byId('place').value.trim();
@@ -469,21 +595,11 @@ function renderCaller(now) {
   byId('check').hidden = !text;
   if (!text) return;
   if (!caller) {
-    const towns = places?.suggest(text) ?? [];
-    box.replaceChildren(...(towns.length ? [el('div', {className: 'chips'},
-        ...towns.map(({town, province}) => {
-          const chip = el('button', {type: 'button', className: 'chip', textContent: town,
-            title: province});
-          chip.addEventListener('click', () => {
-            byId('place').value = town;
-            checkCaller();
-          });
-          return chip;
-        }))] : [el('p', {className: 'body-medium', textContent: /^\d{0,3}$/.test(text) ?
-      'Type at least four digits.' : 'This postcode or town is not known. Check the spelling.'})]));
+    renderUnknownPlace(box, text, now);
     return;
   }
   const {incidents, topics} = matchPlace(caller, status);
+  const reports = problems.filter((entry) => topics.includes(entry.topic));
   const name = [caller.zip || caller.area, caller.town].filter(Boolean).join(' ');
   const isLocal = incidents.some((match) => match.rank < 4);
   const near = status.homes.filter((home) => home.state !== 'unknown' &&
@@ -503,9 +619,9 @@ function renderCaller(now) {
         ` measured Odido homes within ${HOMES_NEAR_KM} km reply normally: ${
           [...new Set(near.map((home) => home.town))].join(', ')}.`));
   }
-  if (topics.length) {
+  if (reports.length) {
     nodes.push(el('h3', {className: 'title-medium', textContent: 'Open community reports'}),
-        el('ul', {}, ...topics.slice(0, 5).map((topic) => topicItem(topic, now))));
+        el('ul', {}, ...reports.slice(0, 5).map((entry) => problemItem(entry, now))));
   }
   const nearest = pops.filter((pop) => pop.kind === 'exchange')
       .map((pop) => ({pop, km: distanceKm(pop, caller)})).sort((a, b) => a.km - b.km)[0];
@@ -520,7 +636,21 @@ function renderCaller(now) {
   box.replaceChildren(...nodes);
 }
 
+/**
+ * Draws something, and gives the focus back to the same control. Without this,
+ * keyboard users would return to the top after every filter or refresh.
+ */
+function keepFocus(draw) {
+  const {key} = document.activeElement?.dataset ?? {};
+  draw();
+  if (key) document.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus({preventScroll: true});
+}
+
 function render() {
+  keepFocus(drawAll);
+}
+
+function drawAll() {
   renderAge();
   if (!status) return;
   const now = Date.now();
@@ -530,9 +660,10 @@ function render() {
   renderLegend();
   renderMap();
   renderNetworks();
-  renderTopics(now);
+  renderProblems(now);
   renderTimeline(now);
-  renderTables(now);
+  renderProducts(now);
+  renderSources(now);
 }
 
 /** Finds the caller's area in the bundled table. Nothing is sent anywhere. */
@@ -586,7 +717,10 @@ async function load() {
     loadError = false;
     if (next.at !== status?.at) {
       status = next;
+      networkGroups = summarizeNetworks(status);
+      problems = collectProblems(status);
       notify();
+      render();
     }
   } catch (error) {
     console.error(error);
@@ -596,11 +730,12 @@ async function load() {
       byId('age').textContent = 'Trying again every minute.';
     }
   }
-  // Redrawing would take the focus away from someone who uses the keyboard.
-  const inList = document.activeElement?.closest('main')?.contains(document.activeElement) &&
-      !document.activeElement.matches('input');
-  if (inList) renderAge();
-  else render();
+  renderAge();
+}
+
+/** Refreshes the page. A hidden tab only needs this for its alerts. */
+function refresh() {
+  if (!document.hidden || alertsOn) load();
 }
 
 function bindEvents() {
@@ -616,16 +751,10 @@ function bindEvents() {
     byId('show-pops').setAttribute('aria-pressed', String(filters.pops));
     renderMap();
   });
-  byId('topic-filter').addEventListener('click', ({target}) => {
-    if (!target.matches('.chip') || !status) return;
-    for (const chip of byId('topic-filter').children) {
-      chip.setAttribute('aria-pressed', String(chip === target));
-    }
-    filters.topics = target.dataset.value;
-    renderTopics(Date.now());
-  });
-  byId('topic-search').addEventListener('input', () => {
-    if (status) renderTopics(Date.now());
+  const dialog = byId('product');
+  byId('product-close').addEventListener('click', () => dialog.close());
+  dialog.addEventListener('click', (event) => {
+    if (event.target === dialog) dialog.close(); // A click next to the dialog.
   });
   document.addEventListener('keydown', (event) => {
     if (event.key !== '/' || event.target.matches('input')) return;
@@ -654,7 +783,8 @@ async function main() {
   await loading;
   checkCaller();
   render();
-  setInterval(load, POLL_MS);
+  setInterval(refresh, POLL_MS);
+  document.addEventListener('visibilitychange', refresh);
 }
 
 main();

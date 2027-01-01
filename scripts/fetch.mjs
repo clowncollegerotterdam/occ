@@ -20,9 +20,10 @@ import {
   collectAtlas, collectGlobalping, collectIoda, collectProbes, collectRouting,
 } from './lib/network.mjs';
 import {GRID_OPERATORS, dedupe} from './lib/power.mjs';
+import {collectProducts} from './lib/products.mjs';
 import {
-  collectApps, collectCloudflare, collectFreedom, collectNlAlert, collectReachability,
-  collectVersions, collectWeather,
+  collectCloudflare, collectFreedom, collectNlAlert, collectReachability, collectReviews,
+  collectWeather,
 } from './lib/services.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -40,9 +41,9 @@ const SOURCES = [
     site: 'https://community.odido.nl/activity/recent'},
   {id: 'reach', name: 'Odido website checks', collect: collectReachability,
     site: 'https://www.odido.nl/storingen-en-onderhoud'},
-  {id: 'apps', name: 'App Store ratings', collect: collectApps, every: 30 * MINUTE,
+  {id: 'apps', name: 'App Store ratings', collect: collectReviews, every: 30 * MINUTE,
     site: 'https://apps.apple.com/nl/app/id484504034'},
-  {id: 'versions', name: 'Odido TV changelog', collect: collectVersions, every: 12 * HOUR,
+  {id: 'products', name: 'App and TV software', collect: collectProducts, every: 3 * HOUR,
     site: 'https://www.odido.nl/service/tv/software-update'},
   {id: 'pingscope', name: 'PingScope line probes', collect: collectProbes,
     site: 'https://smokeping.hostio.solutions/'},
@@ -152,8 +153,7 @@ async function main() {
     blocks: latest('ioda')?.blocks ?? [],
     routing: latest('routing') ?? [],
     reach: latest('reach') ?? [],
-    apps: latest('apps') ?? [],
-    versions: latest('versions') ?? [],
+    products: latest('products') ?? [],
     topics: (state.topics ?? []).slice(0, MAX_TOPICS_SHOWN)
         .map((topic) => publicTopic(topic, now)),
   };

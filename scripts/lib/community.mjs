@@ -8,6 +8,8 @@ const FEEDS = [
   `${COMMUNITY}/activity/recent?sort=lastActivityAt`,
   `${COMMUNITY}/activity/recent?sort=lastActivityAt&page=2`,
   `${COMMUNITY}/activity/unanswered`,
+  `${COMMUNITY}/tv-493`,
+  `${COMMUNITY}/mijn-odido-omgeving-591`,
 ];
 const TOPIC_TTL_MS = 30 * DAY;
 /** Topics are read again after this time if they got new replies. */
@@ -32,7 +34,9 @@ const FAULT = new RegExp([
   '\\b(internet|tv|netwerk|glasvezel|verbindings)probleem\\b', '\\bzonder\\s+internet\\b',
   '\\b(zwak|slecht)\\b.{0,20}\\b(signaal|bereik|ontvangst)\\b', '\\biemand\\s+anders\\s+ook\\b',
   '\\b(extreem|onwerkbaar|plotseling|ineens)\\b.{0,15}\\b(traag|gedaald|langzaam)\\b',
-  '\\bhapert\\b', '\\binstabiel', '\\bzwart\\s+(beeld|scherm)\\b', '\\bpakketverlies\\b',
+  '\\b(kapot|defect|verdwenen)\\b', '\\bbevrie[sz]', '\\b(loopt|lopen)\\s+vast\\b', '\\bhaper',
+  '\\b(geen|zacht)\\s+geluid\\b', '\\blukt\\s+(\\w+\\s+)?niet\\b', '\\bniet\\s+(meer\\s+)?(mogelijk|te\\s+\\w+en)\\b',
+  '\\bspringt\\b', '\\binstabiel', '\\bzwart\\s+(beeld|scherm)\\b', '\\bpakketverlies\\b',
 ].join('|'), 'i');
 
 /** Titles that say too little, so that the text has to decide. */
@@ -44,7 +48,7 @@ const NOT_A_FAULT = [
   {reason: 'compensation', pattern: /\b(compensatie|vergoeding|schadevergoeding|compensation)\b/i},
   {reason: 'billing', pattern: /\b(factu(ur|ren)|betal(ing|en)|ideal|ideallink|incasso|blokkade|geblokkeerd|aanmaning|abonnementskosten|opzeg\w*)\b/i},
   {reason: 'order or move', pattern: /\b(overstap\w*|overgestapt|verhui\w+|oplever\w*|bestelling|levering|geleverd|aanvragen|installatieafspraak|nieuwe aansluiting|activat\w+|nummerbehoud)\b/i},
-  {reason: 'equipment question', pattern: /\b(vervang\w*|omruil\w*|eigen (modem|router)|bridge|port ?forward\w*|vpn|pi-?hole|retour\w*|return|ipv6|dmz|upgrade)\b/i},
+  {reason: 'equipment question', pattern: /\b(vervang\w*|omruil\w*|eigen (modem|router)|bridge|port ?forward\w*|vpn|pi-?hole|bestellen|handleiding|registreren|gratis|retour\w*|return|ipv6|dmz|upgrade)\b/i},
 ];
 
 const SERVICES = [
