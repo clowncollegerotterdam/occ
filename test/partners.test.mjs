@@ -47,15 +47,17 @@ test('reads the forum for Delta', () => {
   assert.throws(() => partners.parseDeltaForum('<p>Onderhoud</p>'));
 });
 
-test('counts recent reports per town', () => {
-  const row = (place, when) => `<div class="latest-cities-row"> <span class="city">${place}</span> <span>— ${when}</span></div>`;
-  const page = 'In de afgelopen 2 uur zijn er 1.581 meldingen <div id="topCities"></div>' +
-      row('Schiedam (3118AB)', '4 minuten geleden') + row('Schiedam (3119AB)', 'Vandaag om 16:50 uur') +
-      row('Gouda (2801AA)', 'Vandaag om 11:00 uur');
-  const {count, towns} = partners.parseReportCount(page, NOW);
-  assert.equal(count, 1581);
-  assert.deepEqual(towns, [{town: 'Schiedam', zip: '3118', count: 2}]);
-  assert.throws(() => partners.parseReportCount('<p>Even geduld</p>', NOW));
+test('counts reports, and lists the towns', () => {
+  const page = (count) => `<p data-live="n-hour">${count}</p>` +
+      '<figure data-step="900" data-baseline="1,1"></figure><figure data-step="3600" data-values="0,9" data-baseline="4,5">';
+  assert.deepEqual(partners.parseReportCount(page(135)), {count: 135, usual: 5});
+  assert.throws(() => partners.parseReportCount('<p>Even geduld</p>'));
+  const row = (town, count) => `<tr><th scope="row">${town}</th><td>Overijssel</td><td>${count}</td></tr>`;
+  assert.deepEqual(partners.parseReportTowns(`<tbody>${row('Almelo', 2)}${row('Goor', 7)}</tbody>`),
+      [{town: 'Goor', count: 7}, {town: 'Almelo', count: 2}]);
+  assert.equal(partners.isSpike({count: 53, usual: 5}), true);
+  assert.equal(partners.isSpike({count: 14, usual: 1}), false);
+  assert.equal(partners.isSpike({count: 20, usual: 10}), false);
 });
 
 test('reads the nights with maintenance, also around New Year', () => {
@@ -70,8 +72,8 @@ test('reads the nights with maintenance, also around New Year', () => {
 });
 
 test('shows trouble on another network as such', () => {
-  const tracker = [{id: 'delta', name: 'Delta', network: 'Delta Fiber', url: '', count: 581,
-    usual: 10, spots: [SCHIEDAM]}];
+  const tracker = [{id: 'delta', name: 'Delta', network: 'Delta Fiber', url: '', count: 135,
+    usual: 5, spots: [SCHIEDAM]}];
   const [item] = build({tracker});
   assert.deepEqual([item.level, item.place, item.network], [3, 'Schiedam', 'Delta Fiber']);
   assert.match(networkNote(item), /^Delta Fiber’s network, not Odido’s\..*DFN line/);
@@ -84,7 +86,7 @@ test('shows trouble on another network as such', () => {
   assert.equal(summarizeServices(status([item])).find(({id}) => id === 'internet').text, 'Trouble at Delta Fiber');
   const near = matchPlace({...SCHIEDAM, zip: '', area: '3118', town: 'Vlaardingen'}, status([item]));
   assert.equal(near.incidents.length, 1);
-  assert.equal(build({tracker: [{...tracker[0], count: 25}]}).length, 0);
+  assert.equal(build({tracker: [{...tracker[0], count: 12}]}).length, 0);
 });
 
 test('places reports from another community, and ignores solved and old ones', () => {

@@ -1,6 +1,6 @@
 /** Sources, limits, and thresholds. Change behavior here, not in the collectors. */
 
-export const VERSION = '14.4';
+export const VERSION = '14.5';
 
 export const MINUTE = 60_000;
 export const HOUR = 60 * MINUTE;
@@ -88,10 +88,10 @@ export const THRESHOLDS = {
   /** Different kinds of evidence this close together support each other. */
   supportMs: 3 * HOUR,
   reportWindowMs: 12 * HOUR,
-  /** Reports at an outage tracker: at least this many, and this many times the usual. */
-  trackerReports: 30,
+  /** Reports per hour at an outage tracker: at least this many, and this many times the usual. */
+  trackerReports: 15,
   trackerFactor: 3,
-  trackerLarge: 150,
+  trackerLarge: 60,
   /** RIPE Atlas probes in one province that dropped off together. */
   atlasProbes: 3,
   /** Share of lost pings at which a home counts as unreachable. */

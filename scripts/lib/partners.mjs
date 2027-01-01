@@ -4,7 +4,7 @@
  * no community of their own, so other providers on their fiber stand in for them.
  */
 import {classify, findPlace, findTowns, parseFeed, parseTopic, summarize} from './community.mjs';
-import {DAY, HOUR, LIMITS, MAINTENANCE_THREAD} from './config.mjs';
+import {DAY, LIMITS, MAINTENANCE_THREAD, THRESHOLDS} from './config.mjs';
 import {loadPlaces} from './geo.mjs';
 import {getText, mapLimited} from './http.mjs';
 import {clip, decodeEntities, dutchTime, htmlToText, parseDutchTime} from './text.mjs';
@@ -13,7 +13,7 @@ const KPN = 'https://community.kpn.com';
 const KPN_FEEDS = [`${KPN}/activity/recent`, `${KPN}/internet-9`];
 const DELTA_FORUM = 'https://delta.gebruikers.eu/forum/';
 const FIBER_NL = 'https://status.fiber.nl';
-const TRACKER = 'https://storingvandaag.nl';
+const TRACKER = 'https://storingen.nl';
 const TOPIC_TTL_MS = 7 * DAY;
 const MAX_POSTCODE_AREAS = 30;
 
@@ -159,45 +159,44 @@ export async function collectProviderNotices(state, now) {
           .replace(/[^a-z0-9]+/g, '-').slice(0, 80)})));
 }
 
-/** Trackers that count reports of customers. Caiway is a brand of Delta. */
+/** Pages of the outage tracker that count reports of customers. */
 const TRACKED = [
   {id: 'odido', name: 'Odido', network: ''}, {id: 'kpn', name: 'KPN', network: 'KPN'},
+  {id: 'open-dutch-fiber', name: 'Open Dutch Fiber', network: 'Open Dutch Fiber'},
   {id: 'delta', name: 'Delta', network: 'Delta Fiber'},
-  {id: 'caiway', name: 'Caiway', network: 'Delta Fiber'},
 ];
-/** Weight of a new count in the usual number. */
-const COUNT_WEIGHT = 0.05;
-const DEFAULT_USUAL = 10;
+const MAX_TRACKER_TOWNS = 6;
 
-/** Reads how many customers reported a problem in the last two hours, and where. */
-export function parseReportCount(html, now) {
-  if (!html.includes('id="topCities"')) throw new Error('Page not recognized');
-  const text = htmlToText(html);
-  const count = Number(/afgelopen 2 uur zijn er ([\d.]+) melding/.exec(text)?.[1].replace('.', '') ?? 0);
-  const rows = [...html.matchAll(/class="latest-cities-row">([\s\S]*?)<\/div>/g)]
-      .map(([, row]) => htmlToText(row)).flatMap((row) => {
-        const [, town, zip, when] = /^(.+?) \((\d{4})[A-Z]{2}\) — (.+)$/.exec(row) ?? [];
-        if (!town) return [];
-        const minutes = /^(\d+) min/.exec(when)?.[1];
-        const time = minutes ? now - minutes * 60_000 : /nu|seconde/.test(when) ? now :
-          parseDutchTime(when, now);
-        return time && now - time < 2 * HOUR ? [{town, zip}] : [];
-      });
-  const towns = [...Map.groupBy(rows, (row) => row.town)]
-      .map(([town, group]) => ({town, zip: group[0].zip, count: group.length}))
-      .sort((a, b) => b.count - a.count);
-  return {count, towns};
+/** True if there are many more reports than usual. */
+export const isSpike = ({count, usual}) => count >= THRESHOLDS.trackerReports &&
+    count >= usual * THRESHOLDS.trackerFactor;
+
+/** Reads how many customers reported a problem in the last hour, and the usual number. */
+export function parseReportCount(html) {
+  const count = /data-live="n-hour">(\d+)</.exec(html)?.[1];
+  const usual = /data-step="3600"[^>]*data-baseline="(?:\d+,)*(\d+)"/.exec(html)?.[1];
+  if (!count || !usual) throw new Error('Page not recognized');
+  return {count: Number(count), usual: Number(usual)};
 }
 
-export async function collectReportCounts(state, now) {
-  state.reportCounts ??= {};
+/** Reads the towns with the most reports in the past 24 hours. */
+export function parseReportTowns(html) {
+  const table = /<tbody[^>]*>([\s\S]*?)<\/tbody>/.exec(html)?.[1];
+  if (!table) throw new Error('Page not recognized');
+  return table.split('</tr>').flatMap((row) => {
+    const [town, , count] = [...row.matchAll(/<t[dh][^>]*>([\s\S]*?)<\/t[dh]>/g)]
+        .map(([, cell]) => htmlToText(cell));
+    return count ? [{town, count: Number(count)}] : [];
+  }).sort((a, b) => b.count - a.count).slice(0, MAX_TRACKER_TOWNS);
+}
+
+export async function collectReportCounts() {
   return mapLimited(TRACKED, 2, async ({id, name, network}) => {
-    const url = `${TRACKER}/${id}-storing/`;
-    const {count, towns} = parseReportCount(await getText(url), now);
-    const usual = state.reportCounts[id] ?? DEFAULT_USUAL;
-    // An outage itself must not become the usual number.
-    state.reportCounts[id] = usual + (Math.min(count, usual * 2) - usual) * COUNT_WEIGHT;
-    return {id, name, network, url, count, usual: Math.round(usual), spots: await locate(towns)};
+    const url = `${TRACKER}/storing/${id}/`;
+    const counts = parseReportCount(await getText(url));
+    // The towns only matter if something is going on.
+    const towns = isSpike(counts) ? parseReportTowns(await getText(`${url}storingskaart/`)) : [];
+    return {id, name, network, url, ...counts, spots: await locate(towns)};
   });
 }
 

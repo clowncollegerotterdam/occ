@@ -22,7 +22,7 @@ const ALLOWED_HOSTS = new Set([
   'snllr.nl',
   'stat.ripe.net',
   'status.fiber.nl',
-  'storingvandaag.nl',
+  'storingen.nl',
   'trined.nl',
   'tv.odido.nl',
   'web.stedin.net',

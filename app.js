@@ -388,7 +388,7 @@ function networkItem(network) {
       homes.length ? metric('home', `${network.replying}/${homes.length}`, 'Homes that reply') : null,
       network.ms === null ? null : metric('timer', formatMs(network.ms), 'Usual delay now'),
       network.reports && metric('reports', String(network.reports.count),
-          `Reports at storingvandaag.nl in two hours. Usually about ${network.reports.usual}.`)));
+          `Reports at Storingen.nl in the last hour. Usually ${network.reports.usual} or fewer.`)));
   button.setAttribute('aria-pressed', String(network.id === filters.network));
   button.setAttribute('aria-expanded', String(isOpen));
   button.addEventListener('click', () => {

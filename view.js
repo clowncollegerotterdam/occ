@@ -214,7 +214,7 @@ export function ticketNote(item, now) {
 }
 
 /** The names at the outage tracker that belong to a network card. */
-const TRACKERS = {fiber: ['odido'], kpn: ['kpn'], dfn: ['delta', 'caiway']};
+const TRACKERS = {fiber: 'odido', kpn: 'kpn', odf: 'open-dutch-fiber', dfn: 'delta'};
 /** The names in incidents that belong to a network card. */
 const CARD_NETWORKS = {kpn: 'KPN', odf: 'Open Dutch Fiber', dfn: 'Delta Fiber'};
 
@@ -245,13 +245,11 @@ export function summarizeNetworks({probes, homes, atlas, routing, globalping, tr
     const judged = own.filter((home) => home.state !== 'unknown');
     const replying = judged.filter((home) => home.state !== 'loss');
     const delays = [...lines, ...judged].map((item) => item.ms).filter((ms) => ms !== null);
-    const counts = tracker.filter((item) => TRACKERS[id]?.includes(item.id));
-    const sum = (key) => counts.reduce((total, item) => total + item[key], 0);
+    const reports = tracker.find((item) => item.id === TRACKERS[id]) ?? null;
     const extra = globalping.filter((item) => asns.includes(item.asn));
     return {
       id, name, lines, homes: judged, working: lines.filter((line) => line.state === 'ok').length,
-      reports: counts.length ? {count: sum('count'), usual: sum('usual')} : null,
-      replying: replying.length, provinces: countProvinces(judged), ms: median(delays),
+      reports, replying: replying.length, provinces: countProvinces(judged), ms: median(delays),
       extraTowns: [...new Set(extra.map((item) => item.town))].sort((a, b) => a.localeCompare(b)),
       extraHomes: extra.reduce((sum, item) => sum + item.count, 0),
       isBad: lines.some((line) => line.state !== 'ok') ||

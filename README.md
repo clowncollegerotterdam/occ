@@ -53,7 +53,7 @@ along with packet loss. Most thresholds compare with what is usual, and are in
 | Freedom Internet | Faults on the KPN, Delta, and Open Dutch Fiber lines that Odido also uses |
 | Fiber NL, SNLLR, TriNed | Faults on Open Dutch Fiber and other fiber that these providers share with Odido, often with the postcode areas |
 | KPN Community, forum for Delta customers | Internet fault reports of customers on those networks |
-| Storingvandaag.nl | How many customers of Odido, KPN, Delta, and Caiway reported a problem in two hours, and where |
+| Storingen.nl | How many customers of Odido, KPN, Open Dutch Fiber, and Delta reported a problem in the last hour, and where |
 | Liander, Stedin, Enexis, Coteq, Westland Infra | Power and gas interruptions by postcode |
 | MeteoAlarm, NL-Alert, Cloudflare | Possible causes |
 | OpenStreetMap, PeeringDB | Locations of telecom buildings |
@@ -63,7 +63,7 @@ An incident with the label **Not Odido's network** is at KPN, Open Dutch Fiber, 
 another provider. Odido rents lines on the first three, so its customers there can have the same
 fault. Such an incident never turns the Odido status red by itself.
 
-Allestoringen, RENDO, and delta.nl block automated access, and Antennekaart.nl forbids it, so they
+Allestoringen, Storingvandaag.nl, RENDO, and delta.nl block automated access, and Antennekaart.nl forbids it, so they
 aren't read. The page links to
 Allestoringen and to gasenstroomstoringen.nl, which refers to every grid operator. Allestoringen
 only offers its data through the paid Downdetector API. Open Dutch Fiber and Delta have no community

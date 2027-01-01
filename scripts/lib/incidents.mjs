@@ -7,6 +7,7 @@
  */
 import {DAY, HOUR, LIMITS, MAINTENANCE_THREAD, MINUTE, ODIDO_ASNS, OTHER_NETWORKS, THRESHOLDS} from './config.mjs';
 import {findClusters, isLive} from './community.mjs';
+import {isSpike} from './partners.mjs';
 import {distanceKm, placeName} from './text.mjs';
 
 /** How long past outages are kept, to recognize problems that come back. */
@@ -290,13 +291,12 @@ function fromPartnerTopics(topics, now) {
 
 /** Finds unusual numbers of reports at an outage tracker. */
 function fromTracker(counts) {
-  return counts.filter(({count, usual}) => count >= THRESHOLDS.trackerReports &&
-      count >= usual * THRESHOLDS.trackerFactor)
-      .map(({id, name, network, url, count, usual, spots}) => ({
+  return counts.filter(isSpike).map(({id, name, network, url, count, usual, spots}) => ({
     id: `tracker:${id}`, type: 'tracker', service: 'internet', source: 'tracker', network,
     level: count >= THRESHOLDS.trackerLarge ? 3 : 2,
-    title: `${count} ${name} reports in two hours`, ...at(spots), url,
-    detail: `Usually about ${usual}. The latest came from ${spots.map(({town}) => town).join(', ')}.`,
+    title: `${count} ${name} reports in one hour`, ...at(spots), url,
+    detail: `Usually ${usual} or fewer. ${spots.length ?
+      `Most came from ${spots.map(({town}) => town).join(', ')}.` : ''}`.trim(),
   }));
 }
 
