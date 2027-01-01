@@ -94,8 +94,12 @@ export function searchProblems(entries, query) {
       rest.every((word) => entry.search.includes(word)));
 }
 
-/** Sums up for an agent whether others have the same problem. */
-export function describeProblems(matches, now) {
+/**
+ * Sums up for an agent whether others have the same problem.
+ * @param {boolean} hasLists Whether Odido's lists of known issues are loaded.
+ *     Without them, the page must not say that there is no known issue.
+ */
+export function describeProblems(matches, hasLists, now) {
   const known = matches.filter((entry) => entry.kind === 'known').length;
   const recent = matches.filter((entry) => entry.kind === 'report' && now - entry.time < RECENT_MS);
   const open = recent.filter((entry) => !entry.isSolved).length;
@@ -104,6 +108,10 @@ export function describeProblems(matches, now) {
   if (known) {
     return {isKnown: true, text: `Odido lists ${known} similar known ${
       known === 1 ? 'issue' : 'issues'}. ${reports}.`};
+  }
+  if (!hasLists) {
+    return {isKnown: false, text: `Odido’s known issues did not load, so check them by hand. ${
+      reports}.`};
   }
   return {isKnown: false, text: recent.length ? `Not on Odido’s list, but ${reports}.` :
     'Odido lists no such issue, and nobody reported it publicly in the last 30 days.'};

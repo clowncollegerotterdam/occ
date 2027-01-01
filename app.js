@@ -575,7 +575,7 @@ function renderUnknownPlace(box, text, now) {
     })));
   }
   if (matches?.length || (matches && !towns.length)) {
-    const {text: verdict, isKnown} = describeProblems(matches, now);
+    const {text: verdict, isKnown} = describeProblems(matches, status.products.length > 0, now);
     nodes.push(el('p', {className: `title-medium ${isKnown ? 'known-verdict' : ''}`,
       textContent: verdict}),
     el('ul', {}, ...matches.slice(0, MAX_MATCHES).map((entry) => problemItem(entry, now))));
@@ -716,7 +716,8 @@ async function load() {
     const next = await response.json();
     loadError = false;
     if (next.at !== status?.at) {
-      status = next;
+      // GitHub can serve an older file for a few minutes after an update.
+      status = {products: [], ...next};
       networkGroups = summarizeNetworks(status);
       problems = collectProblems(status);
       notify();

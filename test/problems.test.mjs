@@ -42,11 +42,12 @@ test('ignores words without meaning', () => {
 });
 
 test('tells whether others have the problem', () => {
-  const describe = (query) => describeProblems(searchProblems(problems, query), NOW);
+  const describe = (query) => describeProblems(searchProblems(problems, query), true, NOW);
   assert.equal(describe('subtitles').isKnown, true);
   assert.equal(describe('sound').text,
       'Not on Odido’s list, but 1 customer reported this in the last 30 days.');
   assert.match(describe('airplay').text, /nobody reported it publicly/);
+  assert.match(describeProblems([], false, NOW).text, /did not load/);
 });
 
 test('counts open problems only', () => {
