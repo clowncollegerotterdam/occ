@@ -51,7 +51,7 @@ body {
   font: 400 1rem/1.5 Roboto, system-ui, sans-serif;
 }
 
-h1, h2, h3, p, ul, ol { margin: 0; padding: 0; }
+h1, h2, h3, h4, p, ul, ol { margin: 0; padding: 0; }
 ul, ol { list-style: none; }
 a { color: var(--primary); }
 
@@ -300,7 +300,8 @@ span.marker .icon { width: 1rem; height: 1rem; }
 .legend ul { display: grid; gap: .375rem; }
 .legend li { display: flex; align-items: center; gap: .5rem; color: var(--on-surface-variant); }
 .legend li.present { color: var(--on-surface); font-weight: 700; }
-.legend .trouble .marker { box-shadow: 0 0 0 4px color-mix(in srgb, var(--type-network) 30%, transparent); }
+.legend .trouble:not(.present) .marker { background: none; box-shadow: inset 0 0 0 2px var(--outline-variant); color: var(--on-surface-variant); }
+.legend .trouble.present .marker { box-shadow: 0 0 0 4px color-mix(in srgb, var(--type-network) 30%, transparent); }
 
 @keyframes pulse { 50% { opacity: .6; } }
 
@@ -427,12 +428,24 @@ dialog[open] { display: flex; }
 dialog::backdrop { background: rgb(0 0 0 / .5); }
 .dialog-head { display: flex; align-items: center; gap: 1rem; padding: 1.5rem 1.5rem 1rem; }
 .dialog-head h2 { flex: 1; }
-#product-body { display: grid; align-content: start; gap: 1.5rem; padding: 0 1.5rem 1.5rem; overflow-y: auto; }
+#product-body { display: grid; align-content: start; gap: 1.5rem; padding: .375rem 1.5rem 1.5rem; overflow-y: auto; }
 #product-body section, #product-body article, .blocks { display: grid; align-content: start; gap: .5rem; }
 #product-body article + article { margin-top: .5rem; }
 .blocks ul { padding-left: 1.25rem; list-style: disc; }
 .blocks li + li { margin-top: .25rem; }
-.block-heading { font-weight: 700; }
+.block-heading { margin-top: .25rem; font-weight: 700; }
+.blocks ul ul { margin-top: .25rem; list-style: circle; }
+.workaround { display: block; margin: .25rem 0; padding: .5rem .75rem; border-radius: var(--shape-small); background: var(--success-container); color: var(--on-success-container); }
+
+/* Router firmware. */
+.firmware-check { display: grid; gap: .75rem; }
+.firmware-verdict { display: grid; gap: .25rem; padding: 1rem; border-radius: var(--shape-medium); background: var(--warning-container); color: var(--on-warning-container); }
+.firmware-verdict.latest { background: var(--success-container); color: var(--on-success-container); }
+.field { width: 100%; height: 3rem; padding: 0 1rem; border: 1px solid var(--outline); border-radius: var(--shape-full); background: none; color: inherit; font: inherit; }
+#product-body table { width: 100%; border-collapse: collapse; }
+#product-body th, #product-body td { padding: .375rem .5rem .375rem 0; border-bottom: 1px solid var(--outline-variant); text-align: left; }
+#product-body td:last-child { white-space: nowrap; }
+#product-body .newest { color: var(--success); }
 .issues { padding: 1rem; border-radius: var(--shape-medium); background: var(--warning-container); color: var(--on-warning-container); }
 .issues .muted { color: inherit; }
 .versions { display: flex; flex-wrap: wrap; gap: .5rem; }
@@ -472,7 +485,7 @@ footer p + p { margin-top: .5rem; }
     grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr) minmax(0, 1.05fr) minmax(0, 1.5fr);
   }
   #services, #software { grid-column: 1 / -1; }
-  #products { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+  #products { grid-template-columns: repeat(8, minmax(0, 1fr)); }
   #provinces, #symptoms, #history-filter { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
   #provinces .chip, #symptoms .chip, #history-filter .chip { flex: none; min-height: 1.75rem; padding: 0 .75rem; }
   #provinces, #symptoms, #history-filter { flex: none; }

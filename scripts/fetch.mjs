@@ -115,8 +115,10 @@ async function main() {
   const now = Date.now();
   let state = await readJson(stateFile, {});
   // An old state would report everything that changed since as new.
-  // The history of past outages is valid in every version.
-  if (state.version !== VERSION || now - state.at > 3 * DAY) state = {history: state.history};
+  // The history is valid in every version.
+  if (state.version !== VERSION || now - state.at > 3 * DAY) {
+    state = {history: state.history, events: state.events};
+  }
   state.sources ??= {};
   const pops = (await readJson(path.join(ROOT, 'data', 'pops.json'), {pops: []})).pops;
 

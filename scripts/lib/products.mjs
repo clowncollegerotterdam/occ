@@ -9,6 +9,8 @@ const MAX_BLOCKS = 40;
 const MAX_BLOCK_LENGTH = 600;
 /** Older entries of the changelog say little about today's problems. */
 const MAX_RELEASES = 3;
+/** Stands for a line break while the other whitespace is cleaned up. */
+const LINE_BREAK = '⏎';
 const VERSION_RE = /\b\d+(?:\.\d+){2,3}\b/;
 
 /**
@@ -32,34 +34,53 @@ const PRODUCTS = [
   {id: 'klik-klaar', name: 'Klik&Klaar app', app: APPS[2].id},
 ];
 
-/** Keeps only the bold and underline tags, which Odido uses for headings. */
-function htmlToTags(html) {
-  return html.replace(/&nbsp;/g, ' ').replace(/<(?!\/?(?:strong|b|u)>)[^>]*>/gi, '').trim();
+/** Puts stars around every second part, without spaces on their inner side. */
+function placeStars(part, i) {
+  const text = part.trim();
+  if (i % 2 === 0) return part;
+  return text ? part.replace(text, () => `**${text}**`) : ' ';
 }
 
 /**
- * Splits HTML into headings, list items, and paragraphs of plain text, so that
- * the page can show the structure without showing foreign HTML.
- * @return {!Array<{type: string, text: string}>}
+ * Converts inline HTML to plain text in which **stars** mark bold words and a
+ * line break stays a line break.
+ */
+function toMarkdown(html) {
+  return htmlToText(html.replace(/<(strong|b)>\s*<\/\1>/gi, '')
+      .replace(/<\/?(?:strong|b)>/gi, '**').replace(/<br\s*\/?>/gi, ` ${LINE_BREAK} `)
+      // Other inline tags would add a space, as in "iOS : Airplay".
+      .replace(/<\/?(?:em|i|u|span|a|sup)\b[^>]*>/gi, ''))
+      .replace(/[\u200b\u200d]/g, '').replace(/\*{4}/g, '')
+      .split('**').map(placeStars).join('')
+      .replace(/\*\*([^\p{L}\d*]+)\*\*/gu, '$1').replace(/ *⏎[ ⏎]*/g, '\n').trim();
+}
+
+const withoutMarks = (text) => text.replaceAll('**', '');
+
+/**
+ * Splits HTML into headings, list items, and paragraphs, so that the page can
+ * show the structure without showing foreign HTML.
+ * @return {!Array<{type: string, text: string, level: (number|undefined)}>} The
+ *     level is 2 for an item in a list inside a list.
  */
 export function toBlocks(html) {
   const blocks = [];
-  let inItem = false;
-  // Each part starts with the tag that opens it.
-  // Inline tags would otherwise add a space, as in "iOS : Airplay".
-  const plain = html.replace(/<\/?(?:em|i|span|a|sup)\b[^>]*>/gi, '');
-  for (const part of plain.split(/(?=<(?:h[1-6]|p|li|ul|ol)\b)|(?<=<\/(?:ul|ol)>)/i)) {
-    const tag = /^<(\w+)/.exec(part)?.[1].toLowerCase() ?? '';
-    if (tag === 'li') inItem = true;
-    const text = clip(htmlToText(part.replace(/<\/?(?:strong|b|u)>/gi, ''))
-        .replace(/\u200b/g, ''), MAX_BLOCK_LENGTH);
-    if (/<\/(?:ul|ol)>/i.test(part) && !text) inItem = false;
-    if (!text) continue;
-    const body = htmlToTags(part);
-    const isHeading = /^h\d$/.test(tag) ||
-        (text.length < 90 && /^<(strong|b|u)>.*<\/\1>$/is.test(body));
-    blocks.push({type: isHeading ? 'heading' : inItem ? 'item' : 'text', text});
-    if (/<\/(?:ul|ol)>/i.test(part)) inItem = false;
+  let depth = 0;
+  // Each part starts with the tag that opens or closes something.
+  for (const part of html.split(/(?=<\/?(?:h[1-6]|p|li|ul|ol)\b)/i)) {
+    const [, slash, tag = ''] = /^<(\/?)(\w+)/.exec(part) ?? [];
+    if (/^[uo]l$/i.test(tag)) depth += slash ? -1 : 1;
+    const text = toMarkdown(part).slice(0, MAX_BLOCK_LENGTH);
+    if (!withoutMarks(text).trim()) continue;
+    const isMarked = /^\*\*[^*]+\*\*[:.]?$/.test(text) ||
+        /^<[^>]+>\s*(?:<span[^>]*>\s*)*<u>.*<\/u>\W*(?:<\/[^>]+>\s*)*$/is.test(part.replace(/&nbsp;/g, ' ').trim());
+    if (/^h\d$/i.test(tag) || (depth < 1 && text.length < 90 && (isMarked || text.endsWith(':')))) {
+      blocks.push({type: 'heading', text: withoutMarks(text)});
+    } else if (depth > 0) {
+      blocks.push({type: 'item', text, ...(depth > 1 && {level: 2})});
+    } else {
+      blocks.push({type: 'text', text});
+    }
   }
   return blocks.slice(0, MAX_BLOCKS);
 }

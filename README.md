@@ -15,6 +15,8 @@ that there is no outage.
   your browser.
 - **Open a product** under **App and TV software** to read its known issues, its changes, and
   recently solved problems without leaving the page.
+- **Check router firmware**: type a version such as `T56 b10` in the search bar, or open **Router
+  firmware**. The page shows how many versions it is behind, and when each was first mentioned.
 - **Filter**: click a service, a kind of problem, or a province on the map. Click it again to show
   everything.
 - **See where a network is measured**: click a network to list every line and home with its delay,
@@ -46,6 +48,7 @@ along with packet loss. Most thresholds compare with what is usual, and are in
 | RIPE Atlas | Ping replies every four minutes from about 300 homes of Odido, KPN, Delta Fiber, and VodafoneZiggo customers, by town, and devices that drop off |
 | Globalping | More homes that are online, by town |
 | RIPEstat, IODA | Whether these networks are visible on the internet, and how many address blocks answer pings |
+| Posts about routers on the community | Firmware versions per router, with the date of the first mention; not an official list |
 | Freedom Internet | Faults on the KPN, Delta, and Open Dutch Fiber lines that Odido also uses |
 | Liander, Stedin, Enexis, Coteq, Westland Infra | Power and gas interruptions by postcode |
 | MeteoAlarm, NL-Alert, Cloudflare | Possible causes |
@@ -86,8 +89,10 @@ pause updates, disable the workflow. To resume, enable it and run it once.
 ## Maintenance
 
 None is needed as long as the sources keep working. `.github/workflows/maintain.yml` runs every
-Monday:
+day:
 
+- It looks for new router firmware in topics that changed, and reads a few dozen older topics from
+  `data/firmware-backlog.json`. It reads slowly, because the community blocks fast readers.
 - It opens an issue if a source failed for three days, and closes it when the source works again.
   Until then, the page shows **Not fully checked** for the services that depend on it.
 - It keeps GitHub from switching off the schedules after 60 days without activity.

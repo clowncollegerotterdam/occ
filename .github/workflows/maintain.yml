@@ -1,9 +1,10 @@
 name: Maintain
 
-# Keeps the monitor working without anyone looking after it. Every week, this
-# reports sources that stopped working and keeps GitHub from switching off the
-# schedules, which it does after 60 days without activity. Every month, it also
-# refreshes the towns, postcode areas, and telecom buildings.
+# Keeps the monitor working without anyone looking after it. Every day, this
+# looks for new router firmware, reports sources that stopped working, and keeps
+# GitHub from switching off the schedules, which it does after 60 days without
+# activity. Every month, it also refreshes the towns, postcode areas, and telecom
+# buildings.
 
 on:
   workflow_dispatch:
@@ -13,7 +14,7 @@ on:
         type: boolean
         default: false
   schedule:
-    - cron: '40 6 * * 1'
+    - cron: '40 6 * * *'
 
 permissions: {}
 
@@ -57,20 +58,28 @@ jobs:
             gh issue close "$issue" --comment 'All sources work again.'
           fi
 
+      - name: Look for new router firmware
+        if: always()
+        run: node scripts/update-firmware.mjs | tee -a "$GITHUB_STEP_SUMMARY"
+
       - name: Refresh the towns and telecom buildings
         if: always()
         env:
           FORCE: ${{ inputs.refresh_data }}
         run: |
-          if [ "$FORCE" != true ] && [ "$(date +%-d)" -gt 7 ]; then exit 0; fi
+          if [ "$FORCE" != true ] && [ "$(date +%-d)" != 1 ]; then exit 0; fi
           # Each script leaves its file alone if the answer looks incomplete.
           node scripts/update-pops.mjs || echo '::warning::Telecom buildings not refreshed'
           node scripts/update-places.mjs || echo '::warning::Towns not refreshed'
+
+      - name: Publish changes
+        if: always()
+        run: |
           node --test
           if git diff --quiet; then exit 0; fi
           git -c user.name='odido-monitor-bot' \
               -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
-              commit -qam "Refresh towns and telecom buildings"
+              commit -qam "Refresh data"
           auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
           echo "::add-mask::$auth"
           git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" push -q origin HEAD:main

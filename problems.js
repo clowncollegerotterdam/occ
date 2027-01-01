@@ -37,6 +37,8 @@ const DAY_MS = 86_400_000;
 const RECENT_MS = 30 * DAY_MS;
 const ORDER = {known: 0, report: 1, solved: 2, changed: 3};
 
+/** Removes the stars that mark bold words. */
+const plain = (text) => text.replaceAll('**', '').replaceAll('\n', ' ');
 const normalize = (text) => text.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
 
 /** Collects everything that is known about problems into one list. */
@@ -50,16 +52,16 @@ export function collectProblems({products, topics}) {
       const common = {product: product.name, productId: product.id, url: thread.url};
       const isProblem = (block) => block.type !== 'heading';
       for (const block of thread.issues.filter(isProblem)) {
-        add('known', {...common, text: block.text, time: thread.updated});
+        add('known', {...common, text: plain(block.text), time: thread.updated});
       }
       for (const block of thread.solved.filter(isProblem)) {
-        add('solved', {...common, text: block.text, isSolved: true});
+        add('solved', {...common, text: plain(block.text), isSolved: true});
       }
     }
     for (const release of product.releases) {
       for (const block of release.blocks.filter((item) => item.type === 'item')) {
         add('changed', {product: product.name, productId: product.id, url: product.url,
-          text: block.text, time: release.released});
+          text: plain(block.text), time: release.released});
       }
     }
   }

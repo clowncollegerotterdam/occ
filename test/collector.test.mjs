@@ -323,7 +323,10 @@ test('splits HTML into plain headings, items, and text', () => {
   assert.deepEqual(toBlocks('<p><strong>Nieuw.</strong></p><ul><li><p>Een</p></li><li>Twee <b>x</b>: y</li></ul>' +
       '<p>&nbsp;</p><p>Slot<script>alert(1)</script></p>'), [
     {type: 'heading', text: 'Nieuw.'}, {type: 'item', text: 'Een'},
-    {type: 'item', text: 'Twee x: y'}, {type: 'text', text: 'Slot'}]);
+    {type: 'item', text: 'Twee **x**: y'}, {type: 'text', text: 'Slot'}]);
+  assert.deepEqual(toBlocks('<p><b>QR-code.</b><br />Scan<b>)</b> de code</p><ul><li>A<ul><li>B</li></ul></li><li>C</li></ul>'),
+      [{type: 'text', text: '**QR-code.**\nScan) de code'}, {type: 'item', text: 'A'},
+        {type: 'item', text: 'B', level: 2}, {type: 'item', text: 'C'}]);
 });
 
 test('reads releases and known issues', () => {
