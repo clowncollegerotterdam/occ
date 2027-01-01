@@ -16,6 +16,7 @@ import {
   collectStatusThreads, collectTopics, isLive,
 } from './lib/community.mjs';
 import {DAY, HOUR, MAINTENANCE_THREAD, MINUTE, THRESHOLDS, VERSION, WORK_HOURS} from './lib/config.mjs';
+import {collectDownchecker} from './lib/downchecker.mjs';
 import {resolveLocations} from './lib/geo.mjs';
 import {buildIncidents, neededLookups, pastDrops, pastOnNetworks, trackChanges} from './lib/incidents.mjs';
 import {
@@ -80,6 +81,8 @@ const SOURCES = [
   {id: 'overview', name: 'Storingen.nl online services', collect: collectOverview,
     site: 'https://storingen.nl/'},
   {id: 'live', name: 'Livestoringen', collect: collectLive, site: 'https://livestoringen.nl/storing/'},
+  {id: 'downchecker', name: 'Downchecker', collect: collectDownchecker, every: 10 * MINUTE,
+    site: 'https://downchecker.net/nl/outages'},
   {id: 'storingnu', name: 'StoringNu online services', collect: collectStoringNu,
     every: 20 * MINUTE, site: 'https://storingnu.nl/'},
   {id: 'cloudflare', name: 'Cloudflare status', collect: collectCloudflare,
@@ -189,7 +192,7 @@ async function main() {
     events: state.events.slice(0, MAX_EVENTS_SHOWN),
     threads: latest('threads') ?? [],
     online: mergeOnline([...['logius', 'ideal', 'overview', 'storingnu'].map((id) => fresh(id) ?? []),
-      liveServices(fresh('live') ?? [])]),
+      liveServices(fresh('live') ?? []), fresh('downchecker')?.online ?? []]),
     probes: fresh('pingscope') ?? [],
     atlas: (fresh('atlas')?.networks ?? []).map(
         ({asn, name, online, offline, state: atlasState}) => (

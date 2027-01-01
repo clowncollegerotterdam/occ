@@ -405,6 +405,15 @@ export function pastOnNetworks({freedom = [], providers = [], tracker = []}, his
   return [...notices, ...counts].filter((item) => now - item.ended < HISTORY_MS);
 }
 
+/** Turns outages at providers, according to Downchecker, into incidents. */
+function fromDownchecker({providers = []}) {
+  return providers.map(({id, name, network, url}) => ({
+    id: `downchecker:${id}`, type: 'tracker', service: 'internet', source: 'downchecker', level: 2,
+    network, title: `Outage at ${name}, reported by Downchecker`, url,
+    detail: 'Based on reports of visitors and its own checks. It is not confirmed yet.',
+  }));
+}
+
 /** The providers that Livestoringen follows and that matter for Odido's lines. */
 const LIVE_NETWORKS = {odido: '', kpn: 'KPN', delta: 'Delta Fiber'};
 const LIVE_SOURCES = {confirmed: 'The provider confirmed it', measured: 'Livestoringen measured it',
@@ -439,7 +448,7 @@ export function buildIncidents({power = [], probes = [], atlas = {networks: [], 
   routing = [], ioda = {alerts: [], blocks: []}, threads = [], reach = [], apps = [],
       cloudflare = [], freedom = [],
   weather = [], nlalert: nlAlert = [], topics = [], providers = [], partners = [], tracker = [],
-  maintenance = [], live = []}, {geo = {}, pops = [], masts = []}, now) {
+  maintenance = [], live = [], downchecker = {}}, {geo = {}, pops = [], masts = []}, now) {
   return corroborate([
     ...threads.filter((thread) => thread.state === 'issue').map((thread) => ({
       id: `thread:${thread.id}`, type: 'official', service: thread.service, source: 'threads',
@@ -492,6 +501,7 @@ export function buildIncidents({power = [], probes = [], atlas = {networks: [], 
     ...fromPartnerTopics(partners, now),
     ...fromTracker(tracker),
     ...fromLive(live),
+    ...fromDownchecker(downchecker),
     ...fromMaintenance(maintenance, now),
     ...weather.map((warning) => ({
       id: `weather:${warning.id}`, type: 'warning', service: 'power', source: 'weather',

@@ -5,6 +5,7 @@ import {ICONS} from '../icons.js';
 import {ONLINE_SERVICES, findServices, serviceByName} from '../online.js';
 import {HOUR, MINUTE} from '../scripts/lib/config.mjs';
 import {buildIncidents, pastDrops, trackChanges} from '../scripts/lib/incidents.mjs';
+import {parseSector, selectDown} from '../scripts/lib/downchecker.mjs';
 import {groupDrops} from '../scripts/lib/network.mjs';
 import * as online from '../scripts/lib/online.mjs';
 import {describeOnline} from '../view.js';
@@ -139,4 +140,19 @@ test('reads Livestoringen: who confirmed an outage, and where it belongs', () =>
       [['KPN', 2, 600_000]]);
   assert.throws(() => online.parseLive(file(service('kpn', 'KPN', 0)), NOW + HOUR), /old/);
   assert.throws(() => online.parseLive({}, NOW), /recognized/);
+});
+
+test('reads what is down at Downchecker, and leaves out small trouble', () => {
+  const item = (name, slug, value) => ({name, value, propertyID: 'current_status',
+    url: `https://downchecker.net/nl/${slug}`});
+  const page = (...items) => `<script type="application/ld+json">${
+    JSON.stringify([{'@type': 'WebSite'}, {'@type': 'Dataset', 'variableMeasured': items}])}</script>`;
+  const services = parseSector(page(item('NPO.nl', 'npo-nl', 'Storing'), item('ING', 'ing', 'Operationeel'),
+      item('Viaplay', 'viaplay-com', 'Verminderde prestaties'), item('Delta', 'delta-nl', 'Storing'),
+      item('Odido', 'odido-nl', 'Operationeel')));
+  const downchecker = selectDown(services);
+  assert.deepEqual(downchecker.online.map(({id}) => id), ['npostart']);
+  const incidents = buildIncidents({downchecker}, {}, NOW);
+  assert.deepEqual(incidents.map(({network, level}) => [network, level]), [['Delta Fiber', 2]]);
+  assert.throws(() => parseSector('<p>Nieuw ontwerp</p>'), /recognized/);
 });

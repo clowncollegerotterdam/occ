@@ -15,6 +15,7 @@ const ALLOWED_HOSTS = new Set([
   'community.odido.nl',
   'coteqnetbeheer.nl',
   'delta.gebruikers.eu',
+  'downchecker.net',
   'feeds.meteoalarm.org',
   'freedom.nl',
   'hestia.westlandinfra.nl',
