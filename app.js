@@ -42,6 +42,13 @@ const PICK_ZOOM = 5;
 /** A shorter movement is a click. */
 const DRAG_START_PX = 4;
 const WHEEL_SPEED = 0.0025;
+/** From these zoom levels, the map names its dots, province, town, and postcode area. */
+const DOT_ZOOM = 2;
+const PROVINCE_ZOOM = 1.5;
+const TOWN_ZOOM = 4;
+const AREA_ZOOM = 10;
+/** How close the pointer has to be to a dot. */
+const DOT_PX = 8;
 /** Some browsers count a scroll in lines. */
 const LINE_PX = 33;
 /** Kinds of problems that show before an agent asks for more. */
@@ -87,6 +94,8 @@ let openService = '';
 /** The point on the map that is selected, and the part of the map that shows. */
 let picked = '';
 let zoom = {level: 1, x: 0.5, y: 0.5};
+/** Where the pointer is on the map, or null. */
+let mapPointer = null;
 /** The network whose separate lines and homes are listed. */
 let openNetwork = '';
 let status = null;
@@ -134,7 +143,7 @@ function filterChip(key, value, text, fallback = '') {
 function svg(tag, attributes, text) {
   const node = document.createElementNS(SVG_NS, tag);
   for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, value);
-  if (text) node.append(Object.assign(document.createElementNS(SVG_NS, 'title'), {textContent: text}));
+  if (text) node.dataset.tip = text;
   return node;
 }
 
@@ -331,6 +340,60 @@ function renderLegend() {
         el('span', {className: `marker ${id}`}, icon(glyph)), name)));
 }
 
+/** Names the dot under the pointer: a marker, a cell tower, or a POP. */
+function describeDot(event) {
+  const shape = event.target.closest?.('[data-tip]');
+  const isProvince = shape?.tagName === 'path';
+  if (shape && !isProvince) return shape.dataset.tip;
+  // Zoomed out, the dots are too close together, and the province is what matters.
+  if (zoom.level < DOT_ZOOM) return zoom.level < PROVINCE_ZOOM ? shape?.dataset.tip ?? '' : '';
+  const at = toMapPoint(event);
+  const scale = byId('map').getScreenCTM().a;
+  const pixels = ([lat, lon]) => Math.hypot((lon - map.west) * map.xScale - at.x * map.width,
+      (map.north - lat) * map.yScale - at.y * map.height) * scale;
+  const [best, distance] = masts.reduce((found, mast) => {
+    const away = pixels(mast);
+    return away < found[1] ? [mast, away] : found;
+  }, [null, DOT_PX]);
+  if (!best || distance >= DOT_PX) return '';
+  const [lat, lon, flags, zip] = best;
+  const isRisky = status?.incidents.some((item) => hasTowerRisk(item) &&
+      item.towers.some((tower) => tower.lat === lat && tower.lon === lon));
+  return [`Odido cell tower${zip ? ` at ${zip}` : ''}`, flags & 6 ? '4G and 5G' : '4G',
+    isRisky && 'power outage here, so it can be down'].filter(Boolean).join(', ');
+}
+
+/** Shows what is under the pointer, and where that is. */
+function showMapTip(event) {
+  const tip = byId('map-tip');
+  const text = map && !byId('map').classList.contains('dragging') ? describeDot(event) : '';
+  tip.hidden = !text;
+  if (!text) return;
+  tip.textContent = text;
+  const frame = byId('map-frame').getBoundingClientRect();
+  // Stay inside the frame, next to the pointer.
+  const left = Math.min(event.clientX - frame.left + 12, frame.width - tip.offsetWidth);
+  const below = event.clientY - frame.top + 16;
+  tip.style.left = `${Math.max(0, left)}px`;
+  tip.style.top = `${below + tip.offsetHeight > frame.height ?
+    below - tip.offsetHeight - 28 : below}px`;
+}
+
+/** Writes above the map which part it shows, in more detail when it is closer. */
+function renderMapPlace(point = zoom) {
+  const names = ['The Netherlands'];
+  const place = zoom.level >= PROVINCE_ZOOM && places?.describe({
+    lat: map.north - point.y * map.height / map.yScale,
+    lon: map.west + point.x * map.width / map.xScale});
+  if (place) {
+    names.push(place.province);
+    if (zoom.level >= TOWN_ZOOM) {
+      names.push(`${place.town} ${zoom.level >= AREA_ZOOM ? place.area : place.range}`.trim());
+    }
+  }
+  byId('map-place').textContent = names.slice(-2).join(' › ');
+}
+
 /** Shows the part of the map that is zoomed in on. */
 function setView() {
   // Keep the edges of the country at the edges of the picture.
@@ -339,6 +402,7 @@ function setView() {
   zoom = {...zoom, x: inside(zoom.x), y: inside(zoom.y)};
   byId('map').setAttribute('viewBox', [(zoom.x - half) * map.width, (zoom.y - half) * map.height,
     map.width / zoom.level, map.height / zoom.level].map((value) => value.toFixed(1)).join(' '));
+  renderMapPlace(mapPointer ?? zoom);
 }
 
 /** Finds the place on the map under the pointer, as a share of its size. */
@@ -352,6 +416,17 @@ function toMapPoint(event) {
 function bindMapDrag(root) {
   let from = null;
   let isDrawing = false;
+  root.addEventListener('pointermove', (event) => {
+    if (!map) return;
+    mapPointer = toMapPoint(event);
+    renderMapPlace(mapPointer);
+    showMapTip(event);
+  });
+  root.addEventListener('pointerleave', () => {
+    mapPointer = null;
+    byId('map-tip').hidden = true;
+    if (map) renderMapPlace();
+  });
   root.addEventListener('wheel', (event) => {
     const isOut = event.deltaY > 0;
     // At the end of the zoom, the page itself scrolls.
@@ -363,6 +438,7 @@ function bindMapDrag(root) {
     // What is under the pointer stays there.
     const point = toMapPoint(event);
     const shift = zoom.level / level;
+    byId('map-tip').hidden = true;
     zoom = {level, x: point.x - (point.x - zoom.x) * shift,
       y: point.y - (point.y - zoom.y) * shift};
     setView();

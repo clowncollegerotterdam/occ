@@ -82,3 +82,13 @@ test('gives every kind of incident a category with an icon', () => {
   assert.equal(view.categoryOf({type: 'power'}), 'power');
   for (const {icon} of Object.values(view.CATEGORIES)) assert.ok(ICONS[icon], icon);
 });
+
+test('names the place on the map, and nothing at sea', () => {
+  const places = new Places(JSON.parse(
+      fs.readFileSync(new URL('../data/places.json', import.meta.url), 'utf8')));
+  const {province, town, range, area} = places.describe({lat: 51.91, lon: 4.34});
+  assert.deepEqual([province, town], ['Zuid-Holland', 'Vlaardingen']);
+  assert.match(range, /^313\d–313\d$/);
+  assert.match(area, /^313\d$/);
+  assert.equal(places.describe({lat: 52.5, lon: 3.6}), null);
+});

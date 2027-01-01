@@ -8,6 +8,9 @@ const ALIASES = {
   'den haag': 's gravenhage', 'the hague': 's gravenhage', 'den bosch': 's hertogenbosch',
 };
 const MAX_SUGGESTIONS = 6;
+const KM_PER_DEGREE = 111;
+/** Further from every town than this is sea, or another country. */
+const MAX_TOWN_KM = 12;
 /** House-number range that "1012 NX 25" can add after the postcode. */
 const FULL_POSTCODE = /(?:^|[\s,])([1-9]\d{3})\s?([a-z]{2})(?=$|[\s,])/i;
 const AREA_ONLY = /^([1-9]\d{3})(?: ?[a-z])?$/i;
@@ -66,6 +69,23 @@ export class Places {
       if (town) return town;
     }
     return null;
+  }
+
+  /**
+   * Describes a point: its province, its town with the postcode areas, and the
+   * closest area. Returns null at sea or abroad.
+   */
+  describe(point) {
+    const town = this.nearest(point);
+    const km = Math.hypot(town.lat - point.lat, (town.lon - point.lon) * 0.61) * KM_PER_DEGREE;
+    if (km > MAX_TOWN_KM) return null;
+    const index = this.towns.indexOf(town);
+    const areas = Object.entries(this.zips).filter(([, entry]) => entry[2] === index);
+    const distance = ([, [lat, lon]]) => Math.hypot(lat - point.lat, (lon - point.lon) * 0.61);
+    const digits = areas.map(([area]) => area).sort();
+    return {province: town.province, town: town.town,
+      range: digits.length > 1 ? `${digits[0]}–${digits.at(-1)}` : digits[0] ?? '',
+      area: areas.sort((a, b) => distance(a) - distance(b))[0]?.[0] ?? ''};
   }
 
   /** Returns the town whose center is closest to a point. */
