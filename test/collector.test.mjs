@@ -258,6 +258,9 @@ test('plans the next run around work hours', () => {
   assert.equal(nextRun(new Date('2027-01-01T03:00:00Z')), 'stop');
   assert.equal(nextRun(new Date('2027-01-01T21:05:00Z')), 'overnight');
   assert.equal(nextRun(new Date('2027-07-01T20:05:00Z')), 'overnight'); // Summer time.
+  // The schedule takes over at 05:13 UTC if nothing waits for the morning.
+  assert.equal(nextRun(new Date('2027-01-02T05:13:00Z')), 'paced');
+  assert.equal(nextRun(new Date('2027-07-02T05:13:00Z')), 'paced');
 });
 
 test('keeps useful answers without names, and drops personal ones', () => {

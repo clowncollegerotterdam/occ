@@ -6,8 +6,11 @@
 import {pathToFileURL} from 'node:url';
 import {WORK_HOURS} from './lib/config.mjs';
 
-/** Close enough before the start to begin the ten-minute rhythm. */
-const EARLY_MINUTES = 60;
+/**
+ * Close enough before the start to begin the ten-minute rhythm. The first run of
+ * the schedule is at 06:13 in winter, and has to count as early enough.
+ */
+const EARLY_MINUTES = 90;
 
 const toMinutes = (time) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
 
