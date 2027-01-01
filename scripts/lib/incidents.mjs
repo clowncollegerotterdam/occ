@@ -360,7 +360,7 @@ export function trackChanges(current, state, sources, now) {
     else if (known && item.level > known.level) log('worse', item);
     // On the first run nothing is new: it was only not seen before.
     const firstSeen = past?.started ?? (isFirstRun ? item.started : now);
-    return {...item, seen: known?.seen ?? firstSeen, lastSeen: now};
+    return {...item, seen: known?.seen || (firstSeen ?? now - REOPEN_MS), lastSeen: now};
   });
   const openIds = new Set(open.map((item) => item.id));
   for (const item of previous.values()) {

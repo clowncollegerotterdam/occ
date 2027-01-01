@@ -226,7 +226,9 @@ test('raises a power cut next to a telecom building', () => {
 test('tracks start and end, and keeps incidents while a source fails', () => {
   const incident = {id: 'a', source: 's', level: 2, service: 'internet', title: 'Fault', url: ''};
   const state = {};
-  trackChanges([], state, {}, NOW);
+  trackChanges([incident], state, {}, NOW);
+  assert.ok(state.incidents[0].seen > NOW - HOUR); // Not 1970, without a start time.
+  Object.assign(state, {incidents: [], history: [], events: []});
   trackChanges([incident], state, {s: {ok: true}}, NOW);
   assert.deepEqual(state.events.map((event) => event.kind), ['start']);
   trackChanges([], state, {s: {ok: false}}, NOW + 10 * MINUTE);
