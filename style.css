@@ -523,6 +523,8 @@ dialog::backdrop { background: rgb(0 0 0 / .5); }
 
 .past { display: grid; grid-template-columns: 1.5rem minmax(0, 1fr) auto; gap: .75rem; align-items: center; padding: .375rem .25rem; border-top: 1px solid var(--outline-variant); }
 .past:first-child { border-top: 0; }
+.past .match { display: block; }
+.past .when { max-width: 7rem; text-align: right; }
 .day { padding: .5rem .25rem .125rem; }
 .badge.again { background: var(--warning-container); color: var(--on-warning-container); }
 
@@ -555,8 +557,9 @@ footer p + p { margin-top: .5rem; }
 @supports (animation-timeline: scroll(self)) {
   .scroll {
     mask-image: linear-gradient(to bottom, #000 calc(100% - var(--fade)), transparent);
-    animation: fade-end linear both;
-    animation-timeline: scroll(self);
+    /* This follows the scroll position, so it is not motion by itself. */
+    animation: fade-end linear both !important;
+    animation-timeline: scroll(self) !important;
   }
 }
 
@@ -584,10 +587,10 @@ footer p + p { margin-top: .5rem; }
   #history { max-height: 26rem; }
   #reports { max-height: 42rem; }
   /* While an agent helps a caller, that result matters more than the changes. */
-  #check { flex: 0 1 auto; }
+  #check { flex: 1 1 0; }
   #check-result { max-height: none; }
   #check:not([hidden]) ~ .shrink { display: none; }
-  #check:not([hidden]) ~ #now { flex: 1 0 9rem; }
+  #check:not([hidden]) ~ #now { flex: 0 1 11rem; }
 }
 
 @media (max-width: 68rem) {

@@ -55,6 +55,20 @@ export class Places {
     return {town, province, lat: entry[0], lon: entry[1]};
   }
 
+  /** Names the towns whose center is within a distance of a point. */
+  around(point, km) {
+    return this.towns.filter((town) => Math.hypot(town.lat - point.lat,
+        (town.lon - point.lon) * 0.61) * KM_PER_DEGREE <= km).map(({town}) => town);
+  }
+
+  /** Writes the postcode areas of a town, such as "3131–3138". */
+  rangeOf(name) {
+    const index = this.towns.indexOf(this.town(name));
+    const areas = Object.keys(this.zips)
+        .filter((area) => index >= 0 && this.zips[area][2] === index).sort();
+    return areas.length > 1 ? `${areas[0]}–${areas.at(-1)}` : areas[0] ?? '';
+  }
+
   /** Returns the town with exactly this name, or null. */
   town(text) {
     return this.byKey.get(normalizeTown(text)) ?? null;

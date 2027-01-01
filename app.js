@@ -32,7 +32,10 @@ const MAX_HISTORY = 100;
 /** Dates that are listed for a place where a problem came back. */
 const MAX_DATES = 6;
 /** Past incidents that are listed for a caller. */
-const MAX_PAST = 5;
+const MAX_PAST = 6;
+const PAST_NEAR_KM = 5;
+/** Postcodes in a line of the history. */
+const MAX_PAST_ZIPS = 3;
 const POP_NEAR_KM = 10;
 const HOMES_NEAR_KM = 15;
 const MASTS_NEAR_KM = 2;
@@ -89,6 +92,7 @@ const PRODUCT_WORDS = {
 const byId = (id) => document.getElementById(id);
 const filters = {province: '', symptom: '', history: 'recurring'};
 let showsAllSymptoms = false;
+let showsAllPast = false;
 /** The service whose dialog is open. */
 let openService = '';
 /** The point on the map that is selected, and the part of the map that shows. */
@@ -181,7 +185,7 @@ function listDates(items) {
 }
 
 /** Creates one line per incident. Its details open below it. */
-function incidentCard(item, now, label) {
+function incidentCard(item, now, label = '', isDetailed = false) {
   const where = item.place || item.province;
   const category = categoryOf(item);
   const what = el('span', {className: 'what body-medium'});
@@ -236,18 +240,18 @@ function incidentCard(item, now, label) {
           listDates(earlier.items)) : null,
       el('p', {className: 'actions'}, link(item.url, 'Source', 'text-button'), copyButton));
 
-  // What an agent has to act on is open from the start.
-  const isOpen = opened.has(item.id) !==
-      (item.level >= 2 || Boolean(label) || picked === item.id);
+  // A list starts closed. Only a dialog, and what an agent selects on the map, is open.
+  const key = `incident:${label}:${item.id}`;
+  const isOpen = opened.has(key) !== (isDetailed || (!label && picked === item.id));
   details.hidden = !isOpen;
   summary.setAttribute('aria-expanded', String(isOpen));
   summary.addEventListener('click', () => {
     details.hidden = !details.hidden;
     summary.setAttribute('aria-expanded', String(!details.hidden));
-    if (opened.has(item.id)) opened.delete(item.id);
-    else opened.add(item.id);
+    if (opened.has(key)) opened.delete(key);
+    else opened.add(key);
   });
-  summary.dataset.key = `incident:${label ?? ''}:${item.id}`;
+  summary.dataset.key = key;
   const card = el('li', {className: `incident ${picked === item.id && !label ? 'picked' : ''}`},
       summary, details);
   card.dataset.id = item.id;
@@ -562,7 +566,7 @@ function renderMap() {
 function pick(id, {cx, cy}) {
   const isSame = picked === id;
   picked = isSame ? '' : id;
-  opened.delete(id);
+  opened.delete(`incident::${id}`);
   zoom = isSame ? {level: 1, x: 0.5, y: 0.5} :
     {level: Math.max(zoom.level, PICK_ZOOM), x: cx / map.width, y: cy / map.height};
   render();
@@ -781,15 +785,27 @@ function rowsByDay(items, timeOf, drawRow, now) {
 const categoryIcon = (item) => el('span', {className: `marker ${categoryOf(item)}`,
   title: CATEGORIES[categoryOf(item)].name}, icon(CATEGORIES[categoryOf(item)].icon));
 
-const pastRow = (item) => el('li', {className: 'past body-medium'}, categoryIcon(item),
+/** Lists the postcodes of a past incident, or those of its town. */
+function pastZips({zips, place, towns = []}) {
+  if (zips.length) {
+    const more = zips.length - MAX_PAST_ZIPS;
+    return zips.slice(0, MAX_PAST_ZIPS).join(', ') + (more > 0 ? ` and ${more} more` : '');
+  }
+  return [...new Set([place, ...towns])].filter(Boolean)
+      .map((town) => places?.rangeOf(town)).filter(Boolean).join(', ');
+}
+
+/** Draws a past incident. With a label, it also says how it matches and on which day it was. */
+const pastRow = (item, label = '') => el('li', {className: 'past body-medium'}, categoryIcon(item),
     el('span', {}, el('b', {textContent: item.place || item.towns?.join(', ') || item.province}),
         ` ${item.title}${item.customers ? `, ${item.customers} customers` : ''}`,
         item.note ? el('span', {className: 'muted', textContent: `: ${item.note}`}) : null,
         item.towers ? el('span', {className: 'badge risk', textContent:
           `${plural(item.towers, 'cell tower')} at risk`}) : null,
-        item.zips.length ? el('span', {className: 'muted',
-          textContent: ` ${item.zips.slice(0, 3).join(', ')}`}) : null),
-    el('span', {className: 'body-small muted when', textContent: [formatClock(item.started),
+        el('span', {className: 'muted', textContent: ` ${pastZips(item)}`}),
+        label ? el('span', {className: 'body-small muted match', textContent: label}) : null),
+    el('span', {className: 'body-small muted when', textContent: [
+      label && formatDay(item.started), formatClock(item.started),
       // Old entries have no end, and a line drop has its own description.
       !item.note && item.ended - item.started > MINUTE &&
         `${item.isEndGuess ? 'about ' : ''}${formatDuration(item.ended - item.started)}`]
@@ -818,9 +834,9 @@ function renderHistory(now) {
       el('li', {className: 'change body-medium'}, el('time', {textContent: formatClock(event.at)}),
           el('span', {className: event.kind, textContent: CHANGE_NAMES[event.kind]}),
           link(event.url, event.place ? `${event.title} in ${event.place}` : event.title)), now),
-    drops: () => rowsByDay(drops, (item) => item.started, pastRow, now),
-    networks: () => rowsByDay(onNetworks, (item) => item.started, pastRow, now),
-    past: () => rowsByDay(pastIncidents, (item) => item.started, pastRow, now),
+    drops: () => rowsByDay(drops, (item) => item.started, (item) => pastRow(item), now),
+    networks: () => rowsByDay(onNetworks, (item) => item.started, (item) => pastRow(item), now),
+    past: () => rowsByDay(pastIncidents, (item) => item.started, (item) => pastRow(item), now),
   };
   const rows = draw[filters.history]();
   byId('history').replaceChildren(...(rows.length ? rows : [empty('Nothing in the past 30 days.')]));
@@ -932,7 +948,7 @@ function serviceContent(id, now) {
       el('b', {textContent: `Power is out near Odido cell towers in ${areas.join(', ')}. `}),
       'Mobile and Klik&Klaar (5G internet) can be slow or down there.')] : []),
   active.length ? el('ol', {}, ...active.map((item) =>
-    incidentCard(item, now, CATEGORIES[categoryOf(item)].name))) : note(`${text}.`));
+    incidentCard(item, now, CATEGORIES[categoryOf(item)].name, true))) : note(`${text}.`));
   issues.className = active.length ? 'issues' : '';
   const planned = status.incidents.filter((item) => affects(item, id) && item.level === 0 &&
       isPlannedNow(item, now));
@@ -943,7 +959,7 @@ function serviceContent(id, now) {
   const past = pastIncidents.filter((item) => affectedPast(item, id));
   return [issues,
     planned.length ? section('Planned work', el('ol', {}, ...planned.map((item) =>
-      incidentCard(item, now, 'Planned')))) : null,
+      incidentCard(item, now, 'Planned', true)))) : null,
     networks.length ? section('Measured now', el('ul', {}, ...networks.map((network) => {
       const drops = countDrops(network.id, pastIncidents, status.probes, status.at);
       return el('li', {className: 'problem body-medium'}, el('b', {textContent: network.name}),
@@ -954,7 +970,7 @@ function serviceContent(id, now) {
     section('Customers report', reports.length ? el('ul', {}, ...reports.slice(0, MAX_SERVICE_ROWS)
         .map((entry) => problemItem(entry, now))) : note('No fault reports in the past 30 days.')),
     section('Past 30 days', past.length ? el('ol', {}, ...rowsByDay(
-        past.slice(0, MAX_SERVICE_ROWS), (item) => item.started, pastRow, now)) :
+        past.slice(0, MAX_SERVICE_ROWS), (item) => item.started, (item) => pastRow(item), now)) :
       note('Nothing happened.'))];
 }
 
@@ -1177,6 +1193,28 @@ function renderCaller(now) {
     nodes.push(el('h3', {className: 'title-medium', textContent: 'Open community reports'}),
         el('ul', {}, ...reports.slice(0, 5).map((entry) => problemItem(entry, now))));
   }
+  const past = findPastAt(caller, pastIncidents,
+      caller.lat ? places.around(caller, PAST_NEAR_KM) : []);
+  if (past.length) {
+    const rows = past.map(({item, label}) => pastRow(item, label));
+    const list = el('ul', {}, ...rows.slice(0, showsAllPast ? Infinity : MAX_PAST));
+    nodes.push(el('h3', {className: 'title-medium',
+      textContent: `Past 30 days: ${past.length}`}), list);
+    if (rows.length > MAX_PAST) {
+      const more = el('button', {type: 'button', className: 'chip',
+        textContent: showsAllPast ? 'Show fewer' : `Show all ${rows.length}`});
+      more.dataset.key = 'past:more';
+      more.setAttribute('aria-expanded', String(showsAllPast));
+      more.addEventListener('click', () => {
+        showsAllPast = !showsAllPast;
+        keepFocus(() => renderCaller(Date.now()));
+      });
+      nodes.push(el('p', {}, more));
+    }
+  } else {
+    nodes.push(el('p', {className: 'body-medium muted',
+      textContent: 'No past outage is known here in the past 30 days.'}));
+  }
   const nearest = pops.filter((pop) => pop.kind === 'exchange')
       .map((pop) => ({pop, km: distanceKm(pop, caller)})).sort((a, b) => a.km - b.km)[0];
   if (nearest?.km <= POP_NEAR_KM) {
@@ -1189,12 +1227,6 @@ function renderCaller(now) {
     nodes.push(el('p', {className: 'body-medium muted'}, el('b', {textContent: String(all)}),
         ` Odido cell ${all === 1 ? 'tower' : 'towers'} within ${MASTS_NEAR_KM} km of the middle of ${
           caller.area ?? caller.town}, ${with5g} with 5G.`));
-  }
-  const past = findPastAt(caller, pastIncidents);
-  if (past.items.length) {
-    nodes.push(el('h3', {className: 'title-medium',
-      textContent: `Past 30 days at ${past.where}: ${past.items.length}`}),
-    el('ul', {}, ...rowsByDay(past.items.slice(0, MAX_PAST), (item) => item.started, pastRow, now)));
   }
   nodes.push(el('p', {className: 'actions'},
       el('span', {className: 'body-medium muted', textContent: 'Check by hand:'}),
@@ -1242,6 +1274,7 @@ function drawAll() {
 
 /** Finds the caller's area in the bundled table. Nothing is sent anywhere. */
 function checkCaller() {
+  showsAllPast = false;
   const text = byId('place').value;
   const postcode = findPostcode(text);
   const area = postcode && places?.area(postcode.area);

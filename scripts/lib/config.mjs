@@ -1,6 +1,6 @@
 /** Sources, limits, and thresholds. Change behavior here, not in the collectors. */
 
-export const VERSION = '15.5';
+export const VERSION = '15.6';
 
 export const MINUTE = 60_000;
 export const HOUR = 60 * MINUTE;

@@ -160,6 +160,8 @@ test('logs past outages of other networks once, and finds them for a caller', ()
   }
   assert.deepEqual(state.history.map(({network, ended}) => [network, (NOW - ended) / HOUR]),
       [['Network of Fiber NL', 5], ['Delta Fiber', 25]]);
-  assert.equal(findPastAt({zip: '', area: '3131', town: 'Vlaardingen'}, state.history).items.length, 1);
-  assert.equal(findPastAt({zip: '', area: '1011', town: 'Amsterdam'}, state.history).items.length, 0);
+  assert.equal(findPastAt({zip: '', area: '3131', town: 'Vlaardingen'}, state.history)
+      .filter(({label}) => label === 'Same town').length, 1);
+  assert.equal(findPastAt({zip: '', area: '1011', town: 'Amsterdam'}, state.history)
+      .filter(({label}) => label === 'Same town').length, 0);
 });

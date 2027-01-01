@@ -553,7 +553,7 @@ function toHistory(item, now) {
   const towns = (item.spots ?? []).map(({town}) => town);
   const towers = item.towers?.length ?? 0;
   return {
-    id, type, service: item.service ?? 'internet', network, title, towns, towers, place: place ?? '', province: province ?? '', zips: (zips ?? []).slice(0, 20),
+    id, type, service: item.service ?? 'internet', network, title, towns, towers, place: place ?? '', province: province ?? '', zips: zips ?? [],
     customers: customers ?? null, level, url, started: item.started ?? item.seen ?? now,
     ...findEnd(item, now),
   };

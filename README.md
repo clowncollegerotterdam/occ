@@ -41,6 +41,9 @@ that there is no outage.
   number of drops, so that a flapping line stands out.
 - **Old data** says so: after 45 minutes, for example at night, the page shows at what time it was
   true, and hides the banner. A source that stopped answering no longer counts as **Works**.
+- **A caller about yesterday**: a postcode or town also lists what happened in the past 30 days, the
+  closest first: this postcode, the same area, the same town, towns within 5 km, and the whole
+  network. Each line has its day, its duration, and its postcodes.
 - **Copy note** puts the facts, the source, and the time on your clipboard for the ticket.
 - **Alert me** shows a notification when a new incident needs attention. Keep the tab open.
 

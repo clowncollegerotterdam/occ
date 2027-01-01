@@ -20,11 +20,20 @@ test('finds earlier incidents, the closest match first', () => {
   assert.deepEqual(ids({type: 'atlas', title: 'Packet loss', place: 'Leiden', started: 99 * HOUR}), ['e']);
 });
 
-test('finds the past of a caller', () => {
-  const ids = (place) => findPastAt(place, history).items.map(({id}) => id);
-  assert.deepEqual(ids({zip: '1012 HX', area: '1012'}), ['a', 'd']);
-  assert.deepEqual(ids({zip: '1071 ZZ', area: '1071'}), ['c']);
-  assert.deepEqual(ids({town: 'Leiden'}), ['e']);
+test('finds the past of a caller, the closest first', () => {
+  const ids = (place, nearby) => findPastAt(place, history, nearby)
+      .map(({item, label}) => [item.id, label]);
+  const amsterdam = {town: 'Amsterdam', area: '1012'};
+  assert.deepEqual(ids({...amsterdam, zip: '1012 HX'}), [['d', 'This postcode'], ['a', 'This postcode'],
+    ['b', 'Same postcode area'], ['c', 'Same town']]);
+  assert.deepEqual(ids({...amsterdam, zip: ''}).map(([id]) => id), ['d', 'b', 'a', 'c']);
+  assert.deepEqual(ids({town: 'Leiden'}), [['e', 'Same town']]);
+  assert.deepEqual(ids({town: 'Voorschoten'}, ['Leiden']), [['e', 'Nearby town']]);
+  assert.deepEqual(ids({town: 'Zwolle', area: '8011'}), []);
+  const wide = {id: 'w', title: '135 Delta reports', place: '', province: '', zips: [], level: 3, started: 1};
+  assert.equal(findPastAt({town: 'Zwolle'}, [wide])[0].label, 'Whole network');
+  const hague = {...wide, place: '\'s-Gravenhage'};
+  assert.equal(findPastAt({town: 'Den Haag'}, [hague])[0].label, 'Same town');
 });
 
 test('lists places with more than one incident of a kind', () => {

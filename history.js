@@ -2,6 +2,7 @@
  * Recognizes problems that come back, from the incidents of the past 30 days.
  * Pure functions without DOM access, shared by the page and the tests.
  */
+import {normalizeTown} from './places.js';
 import {categoryOf} from './view.js';
 
 const HOUR_MS = 3_600_000;
@@ -79,17 +80,29 @@ export function findEarlier(incident, history) {
   where: 'the same place'};
 }
 
-/** Finds past incidents for a caller: by postcode, by area, or by town. */
-export function findPastAt({zip, area, town}, history) {
-  const exact = zip ? history.filter((past) => past.zips.includes(zip)) : [];
-  if (exact.length) return {items: exact, where: zip};
-  if (area) {
-    return {items: history.filter((past) => past.zips.some((item) => areaOf(item) === area) ||
-        (!past.zips.length && (past.towns?.includes(town) || (town && past.place === town)))),
-    where: `postcode area ${area}`};
-  }
-  return {items: history.filter((past) => past.place === town || past.towns?.includes(town)),
-    where: town};
+/** How well a past incident matches a caller, the closest first. */
+const PAST_LABELS = ['This postcode', 'Same postcode area', 'Same town', 'Nearby town', 'Whole network'];
+
+/**
+ * Finds past incidents for a caller, the closest and then the newest first.
+ * @param {{zip: string, area: string, town: string}} place
+ * @param {!Array<string>} nearby Names of the towns around the caller.
+ * @return {!Array<{item: !Object, rank: number, label: string}>}
+ */
+export function findPastAt({zip, area, town}, history, nearby = []) {
+  const own = town && normalizeTown(town);
+  const around = new Set(nearby.map(normalizeTown));
+  const rankOf = (past) => {
+    if (zip && past.zips.includes(zip)) return 0;
+    if (area && past.zips.some((item) => areaOf(item) === area)) return 1;
+    const towns = [past.place, ...(past.towns ?? [])].filter(Boolean).map(normalizeTown);
+    if (own && towns.includes(own)) return 2;
+    if (towns.some((name) => around.has(name))) return 3;
+    return !towns.length && !past.zips.length && !past.province && past.level >= 2 ? 4 : null;
+  };
+  return history.map((item) => ({item, rank: rankOf(item)})).filter(({rank}) => rank !== null)
+      .sort((a, b) => a.rank - b.rank || b.item.started - a.item.started)
+      .map((match) => ({...match, label: PAST_LABELS[match.rank]}));
 }
 
 /**
