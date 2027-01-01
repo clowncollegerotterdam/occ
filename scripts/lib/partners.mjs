@@ -4,7 +4,7 @@
  * no community of their own, so other providers on their fiber stand in for them.
  */
 import {classify, findPlace, findTowns, parseFeed, parseTopic, summarize} from './community.mjs';
-import {DAY, LIMITS, MAINTENANCE_THREAD, THRESHOLDS} from './config.mjs';
+import {DAY, HOUR, LIMITS, MAINTENANCE_THREAD, THRESHOLDS} from './config.mjs';
 import {loadPlaces} from './geo.mjs';
 import {getText, mapLimited} from './http.mjs';
 import {clip, decodeEntities, dutchTime, htmlToText, parseDutchTime} from './text.mjs';
@@ -99,12 +99,16 @@ export function postcodeAreas(text) {
   });
 }
 
-/** Lists the addresses of the incidents on Fiber NL's page that are not solved. */
+/** Lists the incidents on Fiber NL's page, and when the solved ones ended. */
 export function parseFiberOverview(html) {
   const start = html.indexOf('<h2>Storingen');
   if (start < 0) throw new Error('Page not recognized');
   return [...html.slice(start).matchAll(/href="(\/incident\/[\w-]+\/)"[^>]*>([\s\S]*?)<\/a>/g)]
-      .filter(([, , card]) => !/Opgelost|Afgerond|Voltooid/.test(card)).map(([, path]) => path);
+      .map(([, path, card]) => {
+        const isOver = /Opgelost|Afgerond|Voltooid/i.test(card);
+        const end = /afgerond ([^<]+)/.exec(card)?.[1].replace('. ', ' ');
+        return {path, isOver, end: isOver ? parseDutchTime(end) : null};
+      });
 }
 
 /** Reads one incident of Fiber NL. */
@@ -145,9 +149,23 @@ export function parseNoticeLists(html, provider, url) {
  * service, and say nothing about Odido.
  */
 export async function collectProviderNotices(state, now) {
-  const fiber = async () => mapLimited(
-      parseFiberOverview(await getText(`${FIBER_NL}/`)).slice(0, LIMITS.partnerPages), 2,
-      async (path) => parseFiberIncident(await getText(FIBER_NL + path), FIBER_NL + path, now));
+  state.fiberPast ??= {};
+  const fiber = async () => {
+    const all = parseFiberOverview(await getText(`${FIBER_NL}/`));
+    // A solved incident doesn't change anymore, so its page is only read once.
+    const unread = all.filter(({path, isOver}) => !isOver || !state.fiberPast[path])
+        .sort((a, b) => a.isOver - b.isOver).slice(0, LIMITS.partnerPages);
+    const read = await mapLimited(unread, 2, async ({path, isOver, end}) => {
+      const item = parseFiberIncident(await getText(FIBER_NL + path), FIBER_NL + path, now);
+      const result = {...item, ended: isOver, eta: end ?? item.eta};
+      if (isOver) state.fiberPast[path] = result;
+      return result;
+    });
+    const listed = Object.fromEntries(all.map(({path}) => [path, state.fiberPast[path]])
+        .filter(([, item]) => item));
+    state.fiberPast = listed;
+    return [...read.filter((item) => !item.ended), ...Object.values(listed)];
+  };
   const list = async (provider, url) => parseNoticeLists(await getText(url), provider, url);
   const notices = (await Promise.all([
     fiber(), list('SNLLR', 'https://snllr.nl/storingen-en-onderhoud/'),
@@ -179,6 +197,32 @@ export function parseReportCount(html) {
   return {count: Number(count), usual: Number(usual)};
 }
 
+/** Finds the past outages in the graph of the last seven days, hour by hour. */
+export function parseReportPeaks(html) {
+  const [, start, values, usual] =
+      /data-start="(\d+)" data-step="3600" data-values="([\d,]+)" data-baseline="([\d,]+)"/
+          .exec(html) ?? [];
+  if (!start) throw new Error('Graph not recognized');
+  const levels = usual.split(',').map(Number);
+  const peaks = [];
+  let gap = Infinity;
+  // The last hour can still be going on.
+  for (const [i, count] of values.split(',').map(Number).slice(0, -1).entries()) {
+    if (!isSpike({count, usual: levels[i]})) {
+      gap++;
+      continue;
+    }
+    const started = (Number(start) + i * 3600) * 1000;
+    // A short quiet moment doesn't end an outage.
+    if (gap > 3) peaks.push({started, count: 0});
+    const peak = peaks.at(-1);
+    peak.ended = started + HOUR;
+    peak.count = Math.max(peak.count, count);
+    gap = 0;
+  }
+  return peaks;
+}
+
 /** Reads the towns with the most reports in the past 24 hours. */
 export function parseReportTowns(html) {
   const table = /<tbody[^>]*>([\s\S]*?)<\/tbody>/.exec(html)?.[1];
@@ -193,7 +237,8 @@ export function parseReportTowns(html) {
 export async function collectReportCounts() {
   return mapLimited(TRACKED, 2, async ({id, name, network}) => {
     const url = `${TRACKER}/storing/${id}/`;
-    const counts = parseReportCount(await getText(url));
+    const html = await getText(url);
+    const counts = {...parseReportCount(html), peaks: parseReportPeaks(html)};
     // The towns only matter if something is going on.
     const towns = isSpike(counts) ? parseReportTowns(await getText(`${url}storingskaart/`)) : [];
     return {id, name, network, url, ...counts, spots: await locate(towns)};

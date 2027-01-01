@@ -71,7 +71,8 @@ for (const {properties} of await getFeatures('Antennes', 'MOBIELE_COMMUNICATIE',
   if (!flag) continue;
   const [lat, lon] = toLatLon(properties.X, properties.Y);
   const key = `${lat},${lon}`;
-  sites.set(key, [lat, lon, (sites.get(key)?.[2] ?? 0) | flag]);
+  const zip = properties.POSTCODE.replace(/^(\d{4})([A-Z]{2})$/, '$1 $2');
+  sites.set(key, [lat, lon, (sites.get(key)?.[2] ?? 0) | flag, zip]);
 }
 const masts = [...sites.values()].sort((a, b) => b[0] - a[0] || a[1] - b[1]);
 if (masts.length < MIN_EXPECTED) throw new Error(`Only ${masts.length} towers found`);

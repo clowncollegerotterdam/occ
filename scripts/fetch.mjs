@@ -17,7 +17,7 @@ import {
 } from './lib/community.mjs';
 import {DAY, HOUR, MAINTENANCE_THREAD, MINUTE, VERSION, WORK_HOURS} from './lib/config.mjs';
 import {resolveLocations} from './lib/geo.mjs';
-import {buildIncidents, neededLookups, trackChanges} from './lib/incidents.mjs';
+import {buildIncidents, neededLookups, pastOnNetworks, trackChanges} from './lib/incidents.mjs';
 import {
   collectAtlas, collectGlobalping, collectIoda, collectProbes, collectRouting,
 } from './lib/network.mjs';
@@ -154,7 +154,8 @@ async function main() {
     topics: results.topics ?? state.topics,
   };
   const geo = await resolveLocations(neededLookups(findings, now), state);
-  trackChanges(buildIncidents(findings, {geo, pops, masts}, now), state, state.sources, now);
+  trackChanges(buildIncidents(findings, {geo, pops, masts}, now), state, state.sources, now,
+      pastOnNetworks(results, state.history ?? [], now));
 
   const latest = (id) => state.sources[id]?.data;
   const status = {
@@ -177,7 +178,7 @@ async function main() {
     blocks: latest('ioda')?.blocks ?? [],
     routing: latest('routing') ?? [],
     reach: latest('reach') ?? [],
-    tracker: latest('tracker') ?? [],
+    tracker: (latest('tracker') ?? []).map(({id, count, usual}) => ({id, count, usual})),
     partners: (latest('partners') ?? []).filter((topic) => topic.created).map(
         ({id, title, url, network, active, created, solved, replies, summary, town}) => (
           {id, title, url, network, active, created, solved, replies, summary, town})),

@@ -49,10 +49,12 @@ export function findPastAt({zip, area, town}, history) {
   const exact = zip ? history.filter((past) => past.zips.includes(zip)) : [];
   if (exact.length) return {items: exact, where: zip};
   if (area) {
-    return {items: history.filter((past) => past.zips.some((item) => areaOf(item) === area)),
-      where: `postcode area ${area}`};
+    return {items: history.filter((past) => past.zips.some((item) => areaOf(item) === area) ||
+        (!past.zips.length && (past.towns?.includes(town) || (town && past.place === town)))),
+    where: `postcode area ${area}`};
   }
-  return {items: history.filter((past) => past.place === town), where: town};
+  return {items: history.filter((past) => past.place === town || past.towns?.includes(town)),
+    where: town};
 }
 
 /**
@@ -78,7 +80,7 @@ export function findRecurring(history, incidents) {
       .filter(({items}) => items.length > 1)
       .map(({area, items}) => ({
         area, place: items[0].place || items[0].province, title: items[0].title,
-        type: items[0].type, isOpen: items.some((item) => item.isOpen),
+        type: items[0].type, network: items[0].network ?? '', isOpen: items.some((item) => item.isOpen),
         items,
       }))
       .sort((a, b) => b.isOpen - a.isOpen || b.items.length - a.items.length ||

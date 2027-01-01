@@ -23,8 +23,9 @@ const MAX_POSTCODE_LOOKUPS = 6;
 /** Operators sometimes leave an outage listed long after it ended. */
 const OVERDUE_MS = 12 * HOUR;
 
-const SERVICE_NAMES = {internet: 'internet', fwa: '5G internet', tv: 'TV', mobile: 'mobile',
+const SERVICE_NAMES = {internet: 'internet', fwa: 'Klik&Klaar (5G internet)', tv: 'TV', mobile: 'mobile',
   app: 'app and website', phone: 'landline'};
+const MAX_TOWERS = 40;
 
 /** Returns the largest number in a text such as "< 50" or "100 - 250". */
 export function customerCount(value) {
@@ -42,13 +43,14 @@ function fromPower(item, geo, pops, masts, now) {
   const isPower = item.energy === 'power';
   const overdue = item.eta !== null && now - item.eta > OVERDUE_MS;
   const atRisk = isPower && !item.planned && !overdue && nearby;
-  const towers = !isPower || item.planned || overdue ? 0 : masts.filter(([lat, lon]) =>
-    points.some((spot) => distanceKm(spot, {lat, lon}) <= THRESHOLDS.mastKm)).length;
+  const towers = !isPower || item.planned || overdue ? [] : masts.filter(([lat, lon]) =>
+    points.some((spot) => distanceKm(spot, {lat, lon}) <= THRESHOLDS.mastKm));
   const risks = [
     atRisk && `${nearby.pop.name} (${nearby.pop.operator}) is ${Math.round(nearby.km * 1000)} m ` +
       'away. Internet nearby can be affected.',
-    towers && `Odido has ${towers} cell ${towers === 1 ? 'tower' : 'towers'} within ` +
-      `${THRESHOLDS.mastKm * 1000} m. Mobile and 5G internet can get worse if the power stays off.`,
+    towers.length && `Odido has ${towers.length} cell ` +
+      `${towers.length === 1 ? 'tower' : 'towers'} within ${THRESHOLDS.mastKm * 1000} m. ` +
+      'Mobile and Klik&Klaar (5G internet) can get slow or stop there.',
   ];
   const isLarge = customers >= THRESHOLDS.largePowerCut ||
       item.zips.length >= THRESHOLDS.largePowerCutPostcodes;
@@ -62,6 +64,7 @@ function fromPower(item, geo, pops, masts, now) {
       isPower ? 'Power outage' : 'Gas interruption',
     place: item.place || point?.town || '', province: point?.province ?? '',
     lat: point?.lat, lon: point?.lon,
+    towers: towers.slice(0, MAX_TOWERS).map(([lat, lon, , zip = '']) => ({lat, lon, zip})),
     zips: item.zips, streets: item.streets, customers: item.customers,
     started: item.started, eta: item.eta, status: item.status, url: item.url,
     detail: overdue ? `${item.operator} still lists this, but its end time has passed.` :
@@ -103,7 +106,7 @@ function fromProbes(probes) {
     if (!bad.length) continue;
     const confirmed = bad.filter((probe) => probe.confirmed && probe.state === 'loss');
     const isShared = confirmed.length >= 2;
-    const name = {'5G': '5G internet', 'VoIP': 'calling server', 'core': 'core network',
+    const name = {'5G': 'Klik&Klaar (5G internet)', 'VoIP': 'calling server', 'core': 'core network',
       'fiber': 'fiber'}[access] ?? access;
     if (isShared) {
       const isLarge = access === 'core' || confirmed.length >= group.length / 2;
@@ -173,10 +176,17 @@ function fromHomes({networks, homes}) {
   } else {
     const towns = Map.groupBy(badHomes, (home) => home.town);
     for (const [town, group] of towns) {
-      if (group.length < THRESHOLDS.homesInTown) continue;
+      const isShared = group.length >= THRESHOLDS.homesInTown;
+      const inProvince = badHomes.filter(({province}) => province === group[0].province).length;
+      if (!isShared && (group[0].state !== 'loss' || inProvince >= THRESHOLDS.homesInProvince)) {
+        continue;
+      }
       incidents.push({
-        id: `homes:${town}`, type: 'atlas', service: 'internet', source: 'atlas', level: 2,
-        title: `${group.length} measured Odido homes have trouble`, place: town,
+        // One home can also have a fault of its own, so it is only a weak signal.
+        id: `homes:${town}`, type: 'atlas', service: 'internet', source: 'atlas',
+        level: isShared ? 2 : 1, isWeak: !isShared, place: town,
+        title: isShared ? `${group.length} measured Odido homes have trouble` :
+          'A measured Odido home loses its connection',
         province: group[0].province, lat: group[0].lat, lon: group[0].lon,
         detail: describe(group), url: url(50266),
       });
@@ -194,7 +204,18 @@ function fromHomes({networks, homes}) {
     const all = homes.filter((home) => home.asn === asn && home.state !== 'unknown');
     const bad = all.filter(isBad);
     if (bad.length < THRESHOLDS.homesMinimum ||
-        bad.length < all.length * THRESHOLDS.homesShare) continue;
+        bad.length < all.length * THRESHOLDS.homesShare) {
+      if (name === 'VodafoneZiggo') continue; // Odido has no lines on it.
+      const towns = Map.groupBy(bad.filter((home) => home.state === 'loss'), (home) => home.town);
+      incidents.push(...[...towns].map(([town, group]) => ({
+        id: `homes:${asn}:${town}`, type: 'atlas', service: 'internet', source: 'atlas',
+        network: name, level: 1, place: town, province: group[0].province, lat: group[0].lat,
+        lon: group[0].lon, title: `${group.length === 1 ? 'A measured' : group.length} ${name} ` +
+          `${group.length === 1 ? 'home loses its' : 'homes lose their'} connection`,
+        detail: describe(group), url: url(asn),
+      })));
+      continue;
+    }
     incidents.push({
       id: `homes:${asn}`, type: 'atlas', service: 'internet', source: 'atlas', level: 1, network: name,
       title: `${bad.length} of ${all.length} measured ${name} homes have trouble`,
@@ -220,7 +241,8 @@ export function corroborate(incidents, now) {
   return incidents.map((item) => {
     if (!EVIDENCE[item.type] || item.network || item.level === 0 || item.level === 3) return item;
     const support = new Set(incidents.filter((other) => other.type !== item.type &&
-        EVIDENCE[other.type] && other.level > 0 && other.service === item.service &&
+        EVIDENCE[other.type] && other.level > 0 && !other.isWeak &&
+        other.service === item.service &&
         (!other.network || other.type === 'line' || (item.place && item.place === other.place)) &&
         Math.abs(time(other) - time(item)) < THRESHOLDS.supportMs &&
         (!item.place || !other.place || item.place === other.place))
@@ -230,11 +252,22 @@ export function corroborate(incidents, now) {
   });
 }
 
+/** Lists single fault reports with a town that are not part of a cluster. */
+function singleReports(topics, clusters, now) {
+  const clustered = new Set(clusters.flatMap((cluster) => cluster.topics));
+  return topics.filter((topic) => isLive(topic, now) && topic.town && !clustered.has(topic) &&
+      ['internet', 'fwa', 'mobile'].includes(topic.service))
+      .map((topic) => ({service: topic.service, town: topic.town, topics: [topic], isWeak: true}));
+}
+
 function fromReports(topics, geo, now) {
-  return findClusters(topics, now).map(({service, town, topics: reports, usual}) => ({
+  const clusters = findClusters(topics, now);
+  const all = [...clusters, ...singleReports(topics, clusters, now)];
+  return all.map(({service, town, topics: reports, usual, isWeak = false}) => ({
     id: `reports:${service}:${town || 'nl'}`, type: 'reports', service, source: 'topics',
-    level: 2,
-    title: `${reports.length} recent ${SERVICE_NAMES[service]} fault reports`,
+    level: isWeak ? 1 : 2, isWeak,
+    title: `${reports.length} recent ${SERVICE_NAMES[service]} fault ` +
+      `${reports.length === 1 ? 'report' : 'reports'}`,
     place: town, province: reports[0].town === town ? reports[0].province : '',
     lat: geo[`place:${town}`]?.lat, lon: geo[`place:${town}`]?.lon,
     started: Math.min(...reports.map((topic) => topic.created)),
@@ -298,6 +331,24 @@ function fromTracker(counts) {
     detail: `Usually ${usual} or fewer. ${spots.length ?
       `Most came from ${spots.map(({town}) => town).join(', ')}.` : ''}`.trim(),
   }));
+}
+
+/**
+ * Turns outages on other networks that ended before this run into history, so
+ * that an agent can see what happened in an area.
+ */
+export function pastOnNetworks({freedom = [], providers = [], tracker = []}, history, now) {
+  const notices = fromNotices([...freedom.map((item) => ({...item, source: 'freedom'})),
+    ...providers.map((item) => ({...item, source: 'providers'}))].filter((item) =>
+    item.ended && !item.planned && item.started), now)
+      .map((item) => ({...toHistory(item, now), ended: item.eta ?? item.started}));
+  const counts = tracker.filter(({network}) => network).flatMap(({id, name, network, url, peaks}) =>
+    peaks.filter(({started, ended}) => !history.some((past) => past.id === `tracker:${id}` &&
+        past.started < ended + 3 * HOUR && past.ended > started - 3 * HOUR))
+        .map(({started, ended, count}) => ({...toHistory({id: `tracker:${id}:${started}`, network,
+          type: 'tracker', level: 2, url, started, title: `Up to ${count} ${name} reports in one hour`},
+        now), ended})));
+  return [...notices, ...counts].filter((item) => now - item.ended < HISTORY_MS);
 }
 
 /** How long customers can still call about a night with maintenance. */
@@ -366,7 +417,8 @@ export function buildIncidents({power = [], probes = [], atlas = {networks: [], 
       detail: `${item.title}. Cloudflare serves odido.nl.`,
     })),
     ...fromNotices([...freedom.map((item) => ({...item, source: 'freedom'})),
-      ...providers.map((item) => ({...item, source: 'providers'}))], now),
+      ...providers.map((item) => ({...item, source: 'providers'}))]
+        .filter((item) => !item.ended), now),
     ...fromPartnerTopics(partners, now),
     ...fromTracker(tracker),
     ...fromMaintenance(maintenance, now),
@@ -409,8 +461,9 @@ export function neededLookups({power = [], nlalert: nlAlert = [], topics = []},
 /** Keeps the facts of a past incident that help to recognize it. */
 function toHistory(item, now) {
   const {id, type, network = '', title, place, province, zips, customers, level, url} = item;
+  const towns = (item.spots ?? []).map(({town}) => town);
   return {
-    id, type, network, title, place: place ?? '', province: province ?? '', zips: (zips ?? []).slice(0, 20),
+    id, type, network, title, towns, place: place ?? '', province: province ?? '', zips: (zips ?? []).slice(0, 20),
     customers: customers ?? null, level, url, started: item.started ?? item.seen ?? now,
     // An operator can list an outage long after its end.
     ended: item.overdue ? item.eta : now,
@@ -422,7 +475,7 @@ function toHistory(item, now) {
  * If a source failed, its incidents stay open until `staleMs` has passed, so a
  * failed request never looks like a repair.
  */
-export function trackChanges(current, state, sources, now) {
+export function trackChanges(current, state, sources, now, past = []) {
   const previous = new Map((state.incidents ?? []).map((item) => [item.id, item]));
   const events = state.events ?? [];
   const history = state.history ?? [];
@@ -439,11 +492,11 @@ export function trackChanges(current, state, sources, now) {
     const known = previous.get(item.id);
     const pastIndex = known ? -1 : history.findIndex((past) =>
       past.id === item.id && now - past.ended < REOPEN_MS);
-    const [past] = pastIndex < 0 ? [] : history.splice(pastIndex, 1);
-    if (!known && !past) log('start', item);
+    const [earlier] = pastIndex < 0 ? [] : history.splice(pastIndex, 1);
+    if (!known && !earlier) log('start', item);
     else if (known && item.level > known.level) log('worse', item);
     // On the first run nothing is new: it was only not seen before.
-    const firstSeen = past?.started ?? (isFirstRun ? item.started : now);
+    const firstSeen = earlier?.started ?? (isFirstRun ? item.started : now);
     return {...item, seen: known?.seen || (firstSeen ?? now - REOPEN_MS), lastSeen: now};
   });
   const openIds = new Set(open.map((item) => item.id));
@@ -458,6 +511,8 @@ export function trackChanges(current, state, sources, now) {
     if (!item.planned && !NO_HISTORY.has(item.type)) history.unshift(toHistory(item, now));
   }
 
+  const logged = new Set([...openIds, ...history.map(({id}) => id)]);
+  history.push(...past.filter(({id}) => !logged.has(id)));
   state.incidents = open.sort((a, b) =>
     b.level - a.level || (b.started ?? b.seen) - (a.started ?? a.seen));
   state.history = history.filter((item) => now - (item.ended ?? item.started) < HISTORY_MS)

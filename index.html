@@ -52,6 +52,7 @@
     </section>
     <section id="now" class="panel grow" aria-labelledby="now-title" tabindex="-1">
       <h2 id="now-title" class="title-medium">Happening now</h2>
+      <p id="now-note" class="known-verdict body-medium" hidden></p>
       <div id="provinces" class="chips" role="group" aria-label="Filter by province"></div>
       <ol id="incidents" class="scroll"></ol>
     </section>
@@ -70,10 +71,15 @@
           <ul id="legend"></ul>
           <ul>
             <li class="trouble"><span class="marker trouble"><svg class="icon" viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20m1 15h-2v-2h2zm0-4h-2V7h2z"/></svg></span><span id="map-trouble"></span></li>
-            <li><i class="dot home"></i><span id="map-network"></span></li>
+            <li class="towers"><span class="marker towers"></span><span id="map-towers"></span></li>
+            <li><i class="dot tower"></i>Odido cell tower</li>
           </ul>
-          <button type="button" id="show-masts" class="chip" aria-pressed="false">Odido cell towers</button>
-          <button type="button" id="show-pops" class="chip" aria-pressed="false">Telecom buildings</button>
+          <div class="map-tools">
+            <button type="button" id="show-pops" class="chip" aria-pressed="false" aria-describedby="pops-note">Fiber POPs</button>
+            <button type="button" id="zoom-in" class="icon-button" aria-label="Zoom in on the map" title="Zoom in"></button>
+            <button type="button" id="zoom-out" class="icon-button" aria-label="Zoom out on the map" title="Zoom out" disabled></button>
+          </div>
+          <p id="pops-note" hidden>A POP is a building where the fiber of a whole area comes together. A fault or power cut there can stop the internet for that area. Only some are known.</p>
         </div>
       </div>
     </section>
@@ -114,7 +120,7 @@
 <footer class="body-medium muted">
   <p>Not an official Odido product. Only public sources are used, so a quiet page doesn’t prove
     that there is no outage. The postcodes and towns that you check stay in your browser.</p>
-  <p>Telecom buildings © OpenStreetMap contributors. Provinces: CBS and Kadaster, CC BY 4.0.
+  <p>Fiber POPs © OpenStreetMap contributors. Provinces: CBS and Kadaster, CC BY 4.0.
     Weather warnings: MeteoAlarm. Cell towers: Antenneregister (RDI), matched to Odido by frequency.
     Report counts: Storingen.nl.</p>
 </footer>

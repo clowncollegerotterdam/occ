@@ -27,9 +27,9 @@ async function getJson(url, options) {
 
 function operatorName(value = '') {
   if (/kpn/i.test(value)) return 'KPN';
-  if (/open dutch/i.test(value)) return 'Open Dutch Fiber';
+  if (/open dutch|^odf$/i.test(value)) return 'Open Dutch Fiber';
   if (/delta/i.test(value)) return 'Delta Fiber';
-  return value || 'operator unknown';
+  return '';
 }
 
 const [osm, {data: [network]}] = await Promise.all([
@@ -40,7 +40,8 @@ const ids = network.netfac_set.map((item) => item.fac_id).join(',');
 const {data: facilities} = await getJson(`${PEERINGDB_URL}/fac?id__in=${ids}`);
 
 const exchanges = osm.elements
-    .filter(({tags}) => !/ziggo|starlink/i.test(tags.operator ?? ''))
+    // Odido has no lines through the buildings of other companies.
+    .filter(({tags}) => operatorName(tags.operator))
     .map(({tags, lat, lon, center}) => ({
       kind: 'exchange',
       name: (tags.name ?? `Exchange ${tags['addr:city'] ?? ''}`).trim(),

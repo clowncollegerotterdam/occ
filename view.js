@@ -10,7 +10,7 @@ const LATE_MS = 30 * MINUTE;
 /** The sources that have to work before a service can be called quiet. */
 export const SERVICES = [
   {id: 'internet', name: 'Internet', needs: ['threads', 'pingscope']},
-  {id: 'fwa', name: '5G internet', needs: ['pingscope']},
+  {id: 'fwa', name: 'Klik&Klaar (5G internet)', needs: ['pingscope']},
   {id: 'tv', name: 'TV', needs: ['threads', 'reach']},
   {id: 'mobile', name: 'Mobile', needs: ['threads', 'routing', 'atlas']},
   {id: 'app', name: 'App and website', needs: ['reach']},
@@ -35,6 +35,17 @@ export const categoryOf = ({type, network}) => network ? 'partner' : type === 'a
 
 /** What Odido calls its lines on the fiber of other companies. */
 const LINE_NAMES = {'KPN': 'WBA', 'Open Dutch Fiber': 'ODF', 'Delta Fiber': 'DFN'};
+
+/** True if Odido's cell towers stand in a power outage, which also hits Klik&Klaar. */
+export const hasTowerRisk = (item) => Boolean(item.towers?.length) && item.level > 0;
+
+/** Tells whether an incident matters for a service. One outage can hit several. */
+export const affects = (item, service) => item.service === service ||
+    ((service === 'mobile' || service === 'fwa') && hasTowerRisk(item));
+
+/** Lists the places where cell towers stand in a power outage. */
+export const areasAtRisk = ({incidents}) =>
+  [...new Set(incidents.filter(hasTowerRisk).map((item) => item.place || item.province))];
 
 /** Explains what trouble on another network means for a customer of Odido. */
 export function networkNote({network}) {
@@ -96,6 +107,7 @@ export function summarizeServices(status) {
     const other = all.find((item) => item.network && item.level > 1);
     const level = Math.max(0, ...active.map((item) => item.level));
     const broken = needs.filter((source) => !sourceOk.get(source)).length;
+    const areas = id === 'mobile' || id === 'fwa' ? areasAtRisk(status) : [];
     let text;
     if (id === 'power' && active.length) {
       const cuts = active.filter((item) => item.type === 'power').length;
@@ -103,6 +115,8 @@ export function summarizeServices(status) {
     } else if (level >= 2) {
       const worst = active.find((item) => item.level === level);
       text = active.length > 1 ? `${active.length} signals` : worst.title;
+    } else if (areas.length) {
+      text = `Power out near towers: ${areas[0]}${areas.length > 1 ? ` +${areas.length - 1}` : ''}`;
     } else if (broken) {
       text = 'Not fully checked';
     } else if (other) {
@@ -110,7 +124,8 @@ export function summarizeServices(status) {
     } else {
       text = level ? 'Minor signals only' : 'No known problems';
     }
-    return {id, name, text, level: level || (broken || other ? 1 : 0)};
+    return {id, name, text, level: level || (broken || other || areas.length ? 1 : 0),
+      isIssue: Boolean(active.length || other || areas.length)};
   });
 }
 
@@ -135,8 +150,11 @@ export function summarizeAll(status) {
   }
   const others = [...new Set(status.incidents.filter((item) => item.network && item.level > 1)
       .map((item) => item.network))];
-  return {level: 0, text: others.length ?
-    `No known Odido outage, but trouble at ${others.join(' and ')}` : 'No known Odido outage'};
+  const areas = areasAtRisk(status).length;
+  const also = [others.length && `trouble at ${others.join(' and ')}`,
+    areas && `power cuts near cell towers in ${plural(areas, 'place')}`].filter(Boolean);
+  return {level: 0, text: ['No known Odido outage', also.join(', and ')]
+      .filter(Boolean).join(', but ')};
 }
 
 /** Describes how fresh the data is, and if it should be fresher. */
@@ -265,7 +283,7 @@ export function summarizeNetworks({probes, homes, atlas, routing, globalping, tr
   return [
     {title: 'Odido', networks: [
       network('fiber', 'Fiber internet', odido('fiber'), [50266, 13127]),
-      network('fwa', '5G internet (FWA)', odido('5G')),
+      network('fwa', 'Klik&Klaar (5G, FWA)', odido('5G')),
       network('mobile', 'Mobile', none, [31615]),
       network('core', 'Core and calling', (probe) => odido('core')(probe) || odido('VoIP')(probe)),
     ]},

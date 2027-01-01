@@ -196,7 +196,8 @@ test('reads notices, warnings, alerts, and ratings', () => {
       `<description>${text}</description></item></rss>`;
   const open = 'Begintijd : vrijdag 1 januari 2027 16.00 Op het netwerk van KPN';
   assert.equal(parseFreedom(item('Storing', open), NOW)[0].network, 'KPN');
-  assert.equal(parseFreedom(item('Storing', `${open} Eindtijd : vrijdag 1 januari 2027 17.00`), NOW).length, 0);
+  assert.equal(parseFreedom(item('Storing', `${open} Eindtijd : vrijdag 1 januari 2027 17.00`), NOW)[0].ended, true);
+  assert.equal(parseFreedom(item('Storing', open), NOW)[0].ended, false);
   assert.equal(parseFreedom(item('Helpdesk', 'Begintijd : vrijdag 1 januari 2027 16.00'), NOW).length, 0);
   const entry = (severity) => `<feed><entry><cap:event>Wind</cap:event><cap:severity>${severity}</cap:severity>` +
       '<cap:expires>2027-01-02T00:00:00Z</cap:expires><cap:areaDesc>Zeeland</cap:areaDesc></entry></feed>';
@@ -298,7 +299,8 @@ test('reports homes with trouble by town, by province, and nationally', () => {
   const fine = (count) => Array(count).fill(home('Ede', 'Gelderland', 'ok'));
   const build = (...homes) => buildIncidents({atlas: {networks: [], homes}}, {}, NOW)
       .map((item) => [item.place || item.province || 'NL', item.level]);
-  assert.deepEqual(build(home('Goes', 'Zeeland'), ...fine(60)), []);
+  assert.deepEqual(build(home('Goes', 'Zeeland'), ...fine(60)), [['Goes', 1]]);
+  assert.deepEqual(build(home('Goes', 'Zeeland', 'slow'), ...fine(60)), []);
   assert.deepEqual(build(home('Goes', 'Zeeland'), home('Goes', 'Zeeland'), ...fine(60)), [['Goes', 2]]);
   assert.deepEqual(build(home('Goes', 'Zeeland'), home('Tholen', 'Zeeland'),
       home('Veere', 'Zeeland'), ...fine(60)), [['Zeeland', 2]]);

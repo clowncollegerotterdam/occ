@@ -20,9 +20,15 @@ that there is no outage.
 - **Filter**: click a service, a kind of problem, or a province on the map. Click it again to show
   everything.
 - **See where a network is measured**: click a network to list every line and home with its delay,
-  and to show them on the map.
+  and where each line and home is.
 - **History** shows problems that came back at the same place in the past 30 days, recent changes,
   and all past outages. An incident that came back has a label such as **3rd in 30 days**.
+- **The map** always shows Odido's cell towers, and networks only where they have trouble. Click a
+  marker to select it and zoom in, and click it again to go back. A click next to the provinces
+  zooms in too. **Fiber POPs** are the buildings where the fiber of a whole area comes together.
+- **Mobile and Klik&Klaar at risk** means that Odido has cell towers within 500 m of a power cut. It
+  is a warning, not a measured outage. It counts for both services, because Klik&Klaar is internet
+  over the mobile network (FWA).
 - **Copy note** puts the facts, the source, and the time on your clipboard for the ticket.
 - **Alert me** shows a notification when a new incident needs attention. Keep the tab open.
 
@@ -45,7 +51,7 @@ along with packet loss. Most thresholds compare with what is usual, and are in
 | Odido Community | Fault reports; questions, billing, moving, and travel topics are filtered out |
 | Website checks, App Store | Whether odido.nl and Odido TV answer; app versions, release notes, and sudden low ratings |
 | Odido's TV changelog and product threads | Versions, changes, known issues, and workarounds of the TV software |
-| PingScope | Packet loss and delay every minute on Odido fiber, 5G internet (FWA), and calling (VoIP), and on lines over KPN (WBA), Open Dutch Fiber (ODF), and Delta Fiber (DFN) |
+| PingScope | Packet loss and delay every minute on Odido fiber, Klik&Klaar (5G internet, FWA), and calling (VoIP), and on lines over KPN (WBA), Open Dutch Fiber (ODF), and Delta Fiber (DFN) |
 | RIPE Atlas | Ping replies every four minutes from about 300 homes of Odido, KPN, Delta Fiber, and VodafoneZiggo customers, by town, and devices that drop off |
 | Globalping | More homes that are online, by town |
 | RIPEstat, IODA | Whether these networks are visible on the internet, and how many address blocks answer pings |

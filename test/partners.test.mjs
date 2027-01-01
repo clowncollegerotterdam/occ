@@ -2,10 +2,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 import {HOUR, MINUTE} from '../scripts/lib/config.mjs';
-import {buildIncidents, corroborate} from '../scripts/lib/incidents.mjs';
+import {buildIncidents, corroborate, pastOnNetworks, trackChanges} from '../scripts/lib/incidents.mjs';
 import * as partners from '../scripts/lib/partners.mjs';
+import {findPastAt} from '../history.js';
 import {
-  countMasts, matchPlace, networkNote, summarizeAll, summarizeNetworks, summarizeServices,
+  affects, areasAtRisk, countMasts, matchPlace, networkNote, summarizeAll, summarizeNetworks,
+  summarizeServices,
 } from '../view.js';
 
 const NOW = Date.parse('2027-01-01T16:45:00Z');
@@ -16,8 +18,11 @@ const status = (incidents) => ({incidents, topics: [], sources});
 
 test('reads an incident of Fiber NL with its area and network', () => {
   const overview = '<h2>Storingen</h2><a href="/incident/open-1/" class="incident">Storing <span>In onderzoek</span></a>' +
-      '<h3>Recent afgerond</h3><a href="/incident/old-1/" class="incident">Oud <span>Opgelost</span></a>';
-  assert.deepEqual(partners.parseFiberOverview(overview), ['/incident/open-1/']);
+      '<h3>Recent afgerond</h3><a href="/incident/old-1/" class="incident">Oud <span>Opgelost</span>' +
+      '<div class="meta">afgerond 20 dec. 2026, 02:35</div></a>';
+  const [open, old] = partners.parseFiberOverview(overview);
+  assert.deepEqual([open.path, open.isOver, old.isOver], ['/incident/open-1/', false, true]);
+  assert.equal(old.end, Date.parse('2026-12-20T01:35:00Z'));
   assert.throws(() => partners.parseFiberOverview('<h1>Onderhoud</h1>'));
   const item = partners.parseFiberIncident('<h2 class="incident-title">Storing omgeving Beverwijk</h2>' +
       '<table><tr><th>Gestart</th> <td>1 jan. 2027, 14:52</td></tr><tr><th>Locatie</th><td>1940-1942</td></tr></table>' +
@@ -111,9 +116,17 @@ test('lets another network support Odido signals only if it is confirmed or clos
 test('warns about cell towers near a power cut', () => {
   const power = [{id: 'x', operator: 'Stedin', energy: 'power', planned: false, place: '', zips: ['3118 AB'],
     streets: [], customers: '', started: NOW - MINUTE, eta: null}];
-  const masts = [[51.9191, 4.389, 7], [51.95, 4.389, 1]];
+  const masts = [[51.9191, 4.389, 7, '3118 XY'], [51.95, 4.389, 1, '3119 AA']];
   const [item] = build({power}, {geo: {'3118 AB': SCHIEDAM}, masts});
   assert.match(item.detail, /^Odido has 1 cell tower within 500 m/);
+  assert.deepEqual(item.towers.map(({zip}) => zip), ['3118 XY']);
+  assert.deepEqual(['power', 'mobile', 'fwa', 'tv'].map((service) => affects(item, service)), [true, true, true, false]);
+  assert.deepEqual(areasAtRisk(status([item])), ['Schiedam']);
+  assert.match(summarizeAll(status([item])).text, /power cuts near cell towers in 1 place$/);
+  const tiles = summarizeServices(status([item]));
+  assert.match(tiles.find(({id}) => id === 'mobile').text, /near towers: Schiedam$/);
+  assert.match(tiles.find(({id}) => id === 'fwa').name, /^Klik&Klaar/);
+  assert.equal(buildIncidents({power: [{...power[0], planned: true, eta: NOW + HOUR}]}, {geo: {'3118 AB': SCHIEDAM}, masts}, NOW)[0].towers.length, 0);
   assert.deepEqual(countMasts(masts, SCHIEDAM, 5), {all: 2, with5g: 1});
 });
 
@@ -122,4 +135,31 @@ test('the list of cell towers is complete and inside the country', () => {
   assert.ok(masts.length > 3000);
   assert.ok(masts.every(([lat, lon, flags]) =>
     lat > 50.7 && lat < 55.8 && lon > 2.5 && lon < 7.3 && flags > 0 && flags < 8));
+});
+
+test('finds past outages in the graph of the tracker', () => {
+  const graph = (values) => `<figure data-start="1798225200" data-step="3600" data-values="${values}" data-baseline="${
+    values.split(',').map(() => 5).join(',')}"></figure>`;
+  const peaks = partners.parseReportPeaks(graph('0,53,135,2,40,0,0,0,0,0,20,0,99'));
+  const hour = (time) => (time / 1000 - 1798225200) / 3600;
+  assert.deepEqual(peaks.map(({started, ended, count}) => [hour(started), hour(ended), count]),
+      [[1, 5, 135], [10, 11, 20]]);
+  assert.throws(() => partners.parseReportPeaks('<p></p>'));
+});
+
+test('logs past outages of other networks once, and finds them for a caller', () => {
+  const notice = {id: 'x', provider: 'Fiber NL', title: 'Storing', text: '', url: '', network: '', planned: false,
+    started: NOW - 9 * HOUR, eta: NOW - 5 * HOUR, ended: true, zips: [], spots: [SCHIEDAM, {...SCHIEDAM, town: 'Vlaardingen'}]};
+  const tracker = [{id: 'delta', name: 'Delta', network: 'Delta Fiber', url: '', count: 0, usual: 5, spots: [],
+    peaks: [{started: NOW - 30 * HOUR, ended: NOW - 25 * HOUR, count: 135}]}];
+  assert.equal(build({providers: [notice], tracker}).length, 0);
+  const state = {incidents: []};
+  for (const time of [NOW, NOW + HOUR]) {
+    const past = pastOnNetworks({providers: [notice], tracker}, state.history ?? [], time);
+    trackChanges([], state, {}, time, past);
+  }
+  assert.deepEqual(state.history.map(({network, ended}) => [network, (NOW - ended) / HOUR]),
+      [['Network of Fiber NL', 5], ['Delta Fiber', 25]]);
+  assert.equal(findPastAt({zip: '', area: '3131', town: 'Vlaardingen'}, state.history).items.length, 1);
+  assert.equal(findPastAt({zip: '', area: '1011', town: 'Amsterdam'}, state.history).items.length, 0);
 });

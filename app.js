@@ -7,9 +7,10 @@ import {
   collectProblems, countSymptoms, describeProblems, searchProblems,
 } from './problems.js';
 import {
-  CATEGORIES, MINUTE, SERVICES, categoryOf, describeFreshness, distanceKm, formatAge,
-  countMasts, formatClock, formatDay, formatTime, isNew, isRecentRelease, matchPlace, networkNote,
-  spotsOf, summarizeAll, summarizeNetworks, summarizeServices, ticketNote, translateStatus,
+  CATEGORIES, MINUTE, SERVICES, affects, areasAtRisk, categoryOf, describeFreshness, distanceKm,
+  formatAge, countMasts, formatClock, formatDay, formatTime, hasTowerRisk, isNew, isRecentRelease,
+  matchPlace, networkNote, spotsOf, summarizeAll, summarizeNetworks, summarizeServices,
+  ticketNote, translateStatus,
 } from './view.js';
 
 const IS_LOCAL = ['localhost', '127.0.0.1'].includes(location.hostname);
@@ -32,6 +33,9 @@ const MAX_PAST = 5;
 const POP_NEAR_KM = 10;
 const HOMES_NEAR_KM = 15;
 const MASTS_NEAR_KM = 2;
+const MAX_ZOOM = 16;
+/** How far the map zooms in on a point that an agent selects. */
+const PICK_ZOOM = 5;
 /** Odido's own network numbers. */
 const OWN_NETWORKS = [50266, 31615, 13127];
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -65,8 +69,10 @@ const PRODUCT_WORDS = {
 };
 
 const byId = (id) => document.getElementById(id);
-const filters = {service: '', province: '', symptom: '', history: 'recurring', pops: false, masts: false,
-  network: 'fiber'};
+const filters = {service: '', province: '', symptom: '', history: 'recurring', pops: false};
+/** The point on the map that is selected, and the part of the map that shows. */
+let picked = '';
+let zoom = {level: 1, x: 0.5, y: 0.5};
 /** The network whose separate lines and homes are listed. */
 let openNetwork = '';
 let status = null;
@@ -163,6 +169,9 @@ function incidentCard(item, now, label) {
   }
   what.append(item.title);
   if (item.network) what.append(el('span', {className: 'badge other', textContent: 'Not Odido’s network'}));
+  if (hasTowerRisk(item)) {
+    what.append(el('span', {className: 'badge risk', textContent: 'Mobile and Klik&Klaar at risk'}));
+  }
   if (item.customers) what.append(`, ${item.customers} customers`);
   const earlier = findEarlier(item, pastIncidents);
   if (earlier.items.length) {
@@ -173,7 +182,7 @@ function incidentCard(item, now, label) {
   const start = item.started ? formatTime(item.started, now) : '';
   const end = item.eta ? `until ${formatTime(item.eta, now)}` : '';
   const arrow = svg('svg', {viewBox: '0 0 24 24', class: 'arrow'});
-  arrow.append(svg('path', {d: 'M7 10l5 5 5-5z'}));
+  arrow.append(svg('path', {d: 'm6 9 6 6 6-6'}));
   const summary = el('button', {type: 'button', className: 'summary'},
       el('span', {className: `marker ${category} ${item.level ? '' : 'ended'}`,
         title: CATEGORIES[category].name}, icon(CATEGORIES[category].icon)), what,
@@ -196,12 +205,15 @@ function incidentCard(item, now, label) {
       el('p', {className: 'muted', textContent: facts.join(' · ')}),
       item.network && el('p', {}, el('b', {textContent: networkNote(item)})),
       item.detail && el('p', {textContent: item.detail}),
+      hasTowerRisk(item) ? el('p', {}, el('b', {textContent: 'Cell towers at: '}),
+          [...new Set(item.towers.map(({zip}) => zip).filter(Boolean))].join(', ')) : null,
       earlier.items.length ? el('p', {}, el('b', {textContent: `Earlier at ${earlier.where}: `}),
           listDates(earlier.items)) : null,
       el('p', {className: 'actions'}, link(item.url, 'Source', 'text-button'), copyButton));
 
   // What an agent has to act on is open from the start.
-  const isOpen = opened.has(item.id) !== (item.level >= 2 || Boolean(label));
+  const isOpen = opened.has(item.id) !==
+      (item.level >= 2 || Boolean(label) || Boolean(filters.service) || picked === item.id);
   details.hidden = !isOpen;
   summary.setAttribute('aria-expanded', String(isOpen));
   summary.addEventListener('click', () => {
@@ -211,7 +223,8 @@ function incidentCard(item, now, label) {
     else opened.add(item.id);
   });
   summary.dataset.key = `incident:${label ? 'caller:' : ''}${item.id}`;
-  const card = el('li', {className: 'incident'}, summary, details);
+  const card = el('li', {className: `incident ${picked === item.id && !label ? 'picked' : ''}`},
+      summary, details);
   card.dataset.id = item.id;
   return card;
 }
@@ -223,11 +236,12 @@ function renderSummary() {
   const headline = byId('headline');
   headline.textContent = summary.text;
   headline.className = `label-large level-${summary.level}`;
-  byId('services').replaceChildren(...summarizeServices(status).map(({id, name, text, level}) => {
+  byId('services').replaceChildren(...summarizeServices(status).map(({id, name, text, level, isIssue}) => {
     const tile = filterChip('service', id, '');
     tile.className = `tile level-${level}`;
     tile.append(icon(SERVICE_ICONS[id]), el('b', {className: 'body-medium', textContent: name}),
-        el('span', {className: 'body-small', textContent: text}));
+        el('span', {className: `body-small ${isIssue ? 'issue' : ''}`},
+            isIssue ? icon('error') : null, text));
     return tile;
   }));
   const attention = status.incidents.filter((item) => item.level >= 2).length;
@@ -244,7 +258,7 @@ function renderAge() {
 
 function visibleIncidents() {
   const {service, province} = filters;
-  return status.incidents.filter((item) => (!service || item.service === service) &&
+  return status.incidents.filter((item) => (!service || affects(item, service)) &&
       (!province || !item.province || item.province === province));
 }
 
@@ -253,11 +267,15 @@ function renderIncidents(now) {
   const items = visibleIncidents();
   const active = items.filter((item) => item.level > 0).length;
   byId('now-title').textContent = `Happening now (${active})`;
+  const areas = ['mobile', 'fwa'].includes(filters.service) ? areasAtRisk(status) : [];
+  byId('now-note').hidden = !areas.length;
+  byId('now-note').textContent = `Power is out near Odido cell towers in ${areas.join(', ')}. ` +
+      'Mobile and Klik&Klaar (5G internet) can be slow or down there.';
   byId('incidents').replaceChildren(...(items.length ?
     items.map((item) => incidentCard(item, now)) :
     [empty('Nothing is reported for this selection.')]));
   const counts = Map.groupBy(status.incidents.filter((item) => item.province && item.level > 0 &&
-      (!filters.service || item.service === filters.service)), (item) => item.province);
+      (!filters.service || affects(item, filters.service))), (item) => item.province);
   if (filters.province && !counts.has(filters.province)) counts.set(filters.province, []);
   byId('provinces').replaceChildren(...[...counts].sort(([a], [b]) => a.localeCompare(b))
       .map(([name, group]) => filterChip('province', name, `${name} ${group.length}`)));
@@ -270,7 +288,7 @@ function marker({cx, cy}, radius, className, iconName, text) {
   const glyph = svg('svg', {viewBox: '0 0 24 24', x: cx - size / 2, y: cy - size / 2,
     width: size, height: size});
   glyph.append(svg('path', {d: ICONS[iconName]}));
-  if (className === 'trouble') group.append(svg('circle', {cx, cy, r: radius * 1.7, class: 'halo'}));
+  if (/trouble|towers/.test(className)) group.append(svg('circle', {cx, cy, r: radius * 1.7, class: 'halo'}));
   group.append(svg('circle', {cx, cy, r: radius}), glyph);
   return group;
 }
@@ -286,7 +304,18 @@ function renderLegend() {
 function renderMap() {
   if (!map) return;
   const root = byId('map');
-  root.setAttribute('viewBox', `0 0 ${map.width} ${map.height}`);
+  const width = map.width / zoom.level;
+  const height = map.height / zoom.level;
+  // Keep the edges of the country at the edges of the picture.
+  const start = (center, size, total) =>
+    Math.min(Math.max(center * total - size / 2, 0), total - size);
+  root.setAttribute('viewBox', [start(zoom.x, width, map.width), start(zoom.y, height, map.height),
+    width, height].map((value) => value.toFixed(1)).join(' '));
+  root.classList.toggle('zoomed', zoom.level > 2);
+  byId('zoom-in').disabled = zoom.level >= MAX_ZOOM;
+  byId('zoom-out').disabled = zoom.level === 1;
+  /** Markers keep their size on the screen. */
+  const size = (radius) => radius / zoom.level;
   const position = ({lat, lon}) => ({cx: ((lon - map.west) * map.xScale).toFixed(1),
     cy: ((map.north - lat) * map.yScale).toFixed(1)});
   const shapes = map.provinces.map(({name, path}) => {
@@ -298,23 +327,28 @@ function renderMap() {
     return shape;
   });
   const buildings = filters.pops ? pops.map((pop) =>
-    svg('circle', {...position(pop), r: 1.8, class: 'pop'}, `${pop.name} (${pop.operator})`)) : [];
+    svg('circle', {...position(pop), r: size(3), class: 'pop'},
+        `${pop.name} (${pop.operator})`)) : [];
   // One path for all towers, because thousands of circles are slow to draw.
-  const towers = filters.masts ? [svg('path', {class: 'masts', d: masts.map(([lat, lon]) => {
+  const towers = svg('path', {class: 'masts', d: masts.map(([lat, lon]) => {
     const {cx, cy} = position({lat, lon});
     return `M${cx} ${cy}h0`;
-  }).join('')})] : [];
+  }).join('')});
+  const risky = status.incidents.filter(hasTowerRisk).flatMap((item) => item.towers);
+  const towersAtRisk = risky.map((tower) =>
+    svg('circle', {...position(tower), r: size(3), class: 'at-risk'}));
   const incidents = visibleIncidents().filter((item) => item.level > 0).reverse()
       .flatMap((item) => spotsOf(item).map((spot) => {
         const category = categoryOf(item);
-        const text = [item.title, spot.town ?? item.place, networkNote(item)]
-            .filter(Boolean).join('. ');
-        const dot = marker(position(spot), 5 + item.level * 1.5, category,
-            CATEGORIES[category].icon, text);
-        dot.addEventListener('click', () => pick(item.id));
+        const isTowers = hasTowerRisk(item);
+        const text = [item.title, spot.town ?? item.place, isTowers && item.detail,
+          networkNote(item)].filter(Boolean).join('. ');
+        const dot = marker(position(spot), size(5 + item.level * 1.5 + (isTowers ? 1 : 0)),
+            `${isTowers ? 'towers' : category} ${picked === item.id ? 'picked' : ''}`,
+            isTowers ? 'fwa' : CATEGORIES[category].icon, text);
+        dot.addEventListener('click', () => pick(item.id, position(spot)));
         return dot;
       }));
-  const network = selectedNetwork();
   const isBad = (point) => point.state === 'loss' || point.state === 'slow';
   // Lines and homes are drawn at the center of their town.
   const toPoints = ({lines, homes}) => [
@@ -322,36 +356,62 @@ function renderMap() {
     ...homes.map((home) => ({...home, text: `Home in ${home.town}`})),
   ].filter((point) => point.lat).map((point) => ({...point, text: `${point.text}: ${
     point.ms === null ? 'no reply' : `${point.ms} ms`}`}));
-  const working = toPoints(network).filter((point) => !isBad(point)).map((point) =>
-    svg('circle', {...position(point), r: 2.5, class: 'home'}, point.text));
-  // Trouble always shows, whichever network is selected.
-  const trouble = networkGroups.flatMap((group) => group.networks)
-      .flatMap(toPoints).filter(isBad)
-      .map((point) => marker(position(point), 7, 'trouble', 'error', point.text));
-  byId('map-network').textContent = `${network.name} works here`;
+  // Networks only show where they don't work. Odido goes first, because its line
+  // also counts for the network that it runs over.
+  const bad = new Map();
+  for (const {title, networks} of networkGroups.slice(0, 2)) {
+    for (const network of networks) {
+      for (const point of toPoints(network).filter(isBad)) {
+        const key = `${point.text}|${point.lat}|${point.lon}`;
+        if (!bad.has(key)) {
+          bad.set(key, {...point, key, network: network.name, isOwn: title === 'Odido'});
+        }
+      }
+    }
+  }
+  const trouble = [...bad.values()].reverse().map((point) => {
+    const dot = marker(position(point), size(7), `trouble ${point.isOwn ? '' : 'other'} ${
+      picked === point.key ? 'picked' : ''}`, 'error', `${point.network}. ${point.text}`);
+    dot.addEventListener('click', () => pick(point.key, position(point)));
+    return dot;
+  });
   const count = trouble.length;
   byId('map-trouble').textContent = count ? `${plural(count, 'place')} with trouble` : 'No trouble now';
   byId('map-trouble').parentElement.classList.toggle('present', count > 0);
-  const here = caller?.lat ? [svg('circle', {...position(caller), r: 9, class: 'here'})] : [];
-  root.replaceChildren(...shapes, ...towers, ...buildings, ...working, ...incidents, ...trouble,
+  byId('map-towers').textContent = risky.length ?
+    `${plural(risky.length, 'cell tower')} in a power outage` : 'No cell tower in a power outage';
+  byId('map-towers').parentElement.classList.toggle('present', risky.length > 0);
+  const here = caller?.lat ? [svg('circle', {...position(caller), r: size(9), class: 'here'})] : [];
+  root.replaceChildren(...shapes, towers, ...buildings, ...towersAtRisk, ...incidents, ...trouble,
       ...here);
 }
 
-function pick(id) {
-  filters.service = '';
-  filters.province = '';
-  const item = status.incidents.find((incident) => incident.id === id);
-  if (item.level < 2) opened.add(id);
+/** Selects a point on the map and zooms in on it. A second click undoes that. */
+function pick(id, {cx, cy}) {
+  const isSame = picked === id;
+  picked = isSame ? '' : id;
+  opened.delete(id);
+  zoom = isSame ? {level: 1, x: 0.5, y: 0.5} :
+    {level: Math.max(zoom.level, PICK_ZOOM), x: cx / map.width, y: cy / map.height};
   render();
-  for (const card of document.querySelectorAll('#incidents .incident')) {
-    const isPicked = card.dataset.id === id;
-    card.classList.toggle('picked', isPicked);
-    if (isPicked) card.scrollIntoView({block: 'nearest'});
-  }
+  document.querySelector('#incidents .picked')?.scrollIntoView({block: 'nearest'});
 }
 
-const selectedNetwork = () => networkGroups.flatMap((group) => group.networks)
-    .find((network) => network.id === filters.network);
+/** Zooms the map by a factor, around a point if there is one. */
+function zoomMap(factor, {x, y} = zoom) {
+  const level = Math.min(Math.max(zoom.level * factor, 1), MAX_ZOOM);
+  zoom = {level, x, y};
+  renderMap();
+}
+
+/** Zooms in where an agent clicks next to the provinces. */
+function zoomAtClick(event) {
+  const root = byId('map');
+  if (event.target !== root || !map) return;
+  const point = new DOMPoint(event.clientX, event.clientY)
+      .matrixTransform(root.getScreenCTM().inverse());
+  zoomMap(2, {x: point.x / map.width, y: point.y / map.height});
+}
 
 /** Creates a pill with an optional number. */
 function pill(text, value, state = 'ok') {
@@ -379,7 +439,7 @@ function networkItem(network) {
   const metric = (iconName, text, title) => el('span', {className: 'metric', title},
       icon(iconName), el('b', {textContent: text}));
   const button = el('button', {type: 'button', className: 'network-head',
-    title: isOpen ? 'Show less' : 'Show every line and home, here and on the map'},
+    title: isOpen ? 'Show less' : 'Show every line and home'},
   el('span', {className: 'title-small', textContent: network.name}),
   el('span', {className: `status ${network.isBad ? 'bad' : ''}`},
       icon(network.isBad ? 'error' : 'check'), network.isBad ? 'Trouble' : 'Works'),
@@ -389,13 +449,10 @@ function networkItem(network) {
       network.ms === null ? null : metric('timer', formatMs(network.ms), 'Usual delay now'),
       network.reports && metric('reports', String(network.reports.count),
           `Reports at Storingen.nl in the last hour. Usually ${network.reports.usual} or fewer.`)));
-  button.setAttribute('aria-pressed', String(network.id === filters.network));
   button.setAttribute('aria-expanded', String(isOpen));
   button.addEventListener('click', () => {
     openNetwork = isOpen ? '' : network.id;
-    filters.network = network.id;
     keepFocus(renderNetworks);
-    renderMap();
   });
   button.dataset.key = `network:${network.id}`;
 
@@ -539,7 +596,7 @@ const categoryIcon = (item) => el('span', {className: `marker ${categoryOf(item)
   title: CATEGORIES[categoryOf(item)].name}, icon(CATEGORIES[categoryOf(item)].icon));
 
 const pastRow = (item) => el('li', {className: 'past body-medium'}, categoryIcon(item),
-    el('span', {}, el('b', {textContent: item.place || item.province}),
+    el('span', {}, el('b', {textContent: item.place || item.towns?.join(', ') || item.province}),
         ` ${item.title}${item.customers ? `, ${item.customers} customers` : ''}`,
         item.zips.length ? el('span', {className: 'muted',
           textContent: ` ${item.zips.slice(0, 3).join(', ')}`}) : null),
@@ -548,9 +605,11 @@ const pastRow = (item) => el('li', {className: 'past body-medium'}, categoryIcon
 /** Shows problems that came back, all changes, or all past incidents. */
 function renderHistory(now) {
   const recurring = findRecurring(pastIncidents, status.incidents);
+  const onNetworks = pastIncidents.filter((item) => item.network);
   byId('history-filter').replaceChildren(
       filterChip('history', 'recurring', `Came back ${recurring.length}`, 'recurring'),
       filterChip('history', 'changes', 'Changes', 'recurring'),
+      filterChip('history', 'networks', `KPN, ODF, and Delta ${onNetworks.length}`, 'recurring'),
       filterChip('history', 'past', `Past 30 days ${pastIncidents.length}`, 'recurring'));
   const draw = {
     recurring: () => recurring.slice(0, MAX_HISTORY).map((group) =>
@@ -564,6 +623,7 @@ function renderHistory(now) {
       el('li', {className: 'change body-medium'}, el('time', {textContent: formatClock(event.at)}),
           el('span', {className: event.kind, textContent: CHANGE_NAMES[event.kind]}),
           link(event.url, event.place ? `${event.title} in ${event.place}` : event.title)), now),
+    networks: () => rowsByDay(onNetworks, (item) => item.started, pastRow, now),
     past: () => rowsByDay(pastIncidents, (item) => item.started, pastRow, now),
   };
   const rows = draw[filters.history]();
@@ -1008,13 +1068,18 @@ function bindEvents() {
   });
   byId('check-clear').addEventListener('click', clearCaller);
   byId('alerts').addEventListener('click', toggleAlerts);
-  for (const layer of ['pops', 'masts']) {
-    byId(`show-${layer}`).addEventListener('click', ({currentTarget}) => {
-      filters[layer] = !filters[layer];
-      currentTarget.setAttribute('aria-pressed', String(filters[layer]));
-      renderMap();
-    });
-  }
+  byId('show-pops').addEventListener('click', ({currentTarget}) => {
+    filters.pops = !filters.pops;
+    currentTarget.setAttribute('aria-pressed', String(filters.pops));
+    byId('pops-note').hidden = !filters.pops;
+    renderMap();
+  });
+  byId('map').addEventListener('click', zoomAtClick);
+  byId('zoom-in').append(icon('add'));
+  byId('zoom-in').addEventListener('click', () => zoomMap(2));
+  byId('zoom-out').append(icon('remove'));
+  byId('zoom-out').addEventListener('click', () => zoomMap(0.5));
+  document.querySelector('.legend .marker.towers').append(icon('fwa'));
   const dialog = byId('product');
   byId('product-close').addEventListener('click', () => dialog.close());
   dialog.addEventListener('click', (event) => {

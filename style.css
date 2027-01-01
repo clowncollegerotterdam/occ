@@ -127,7 +127,16 @@ button {
   color: var(--on-secondary-container);
 }
 
-.chip[aria-pressed=true]::after { content: '✓'; order: -1; margin: 0 .5rem 0 -.5rem; }
+.chip[aria-pressed=true]::after {
+  content: '';
+  order: -1;
+  width: 1.125rem;
+  height: 1.125rem;
+  margin-left: -.5rem;
+  margin-right: .25rem;
+  background: currentColor;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='m5 12.6 4.6 4.6L19 7.8' fill='none' stroke='%23000' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+}
 
 /* Search bar. */
 .search-bar {
@@ -230,6 +239,9 @@ main { display: grid; gap: .75rem; padding: 0 1.5rem .75rem; }
 .tile.level-1 span { color: var(--on-surface-variant); }
 .tile.level-2 { background: var(--warning-container); color: var(--on-warning-container); }
 .tile.level-3 { background: var(--error-container); color: var(--on-error-container); }
+.tile span.issue { display: flex; gap: .25rem; align-items: center; color: var(--warning); font-weight: 700; }
+.tile span.issue .icon { flex: none; width: 1rem; height: 1rem; color: inherit; }
+.tile.level-2 span.issue, .tile.level-3 span.issue { color: inherit; }
 .tile[aria-pressed=true] { outline: 2px solid var(--primary); outline-offset: 2px; }
 
 /* One incident per line. A click shows the details. */
@@ -250,7 +262,7 @@ main { display: grid; gap: .75rem; padding: 0 1.5rem .75rem; }
 
 .summary .what { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .summary .when { white-space: nowrap; font-variant-numeric: tabular-nums; }
-.summary .arrow { width: 1rem; height: 1rem; fill: var(--on-surface-variant); transition: transform 150ms; }
+.summary .arrow { width: 1rem; height: 1rem; fill: none; stroke: var(--on-surface-variant); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; transition: transform 150ms; }
 .summary[aria-expanded=true] .arrow { transform: rotate(180deg); }
 .details { padding: 0 .25rem .5rem 2.5rem; }
 .details .actions { margin-left: -.75rem; }
@@ -271,6 +283,7 @@ main { display: grid; gap: .75rem; padding: 0 1.5rem .75rem; }
 .badge[class*=level] { margin-left: 0; margin-right: .25rem; }
 .badge.level-2 { background: var(--warning); color: var(--surface); }
 .badge.other { background: none; box-shadow: inset 0 0 0 1px var(--type-partner); color: var(--type-partner); }
+.badge.risk { background: var(--type-power); color: #1b1b1f; }
 .badge.level-3 { background: var(--error); color: var(--surface); }
 
 /* A colored circle with an icon, in lists, in the legend, and on the map. */
@@ -278,6 +291,8 @@ main { display: grid; gap: .75rem; padding: 0 1.5rem .75rem; }
 span.marker { display: inline-grid; flex: none; place-items: center; width: 1.5rem; height: 1.5rem; border-radius: 50%; }
 span.marker .icon { width: 1rem; height: 1rem; }
 .marker.network, .marker.trouble { background: var(--type-network); --fill: var(--type-network); }
+.marker.trouble.other { background: var(--type-partner); --fill: var(--type-partner); }
+.marker.towers { background: var(--type-power); --fill: var(--type-power); color: #1b1b1f; }
 .marker.power { background: var(--type-power); --fill: var(--type-power); color: #1b1b1f; }
 .marker.gas { background: var(--type-gas); --fill: var(--type-gas); }
 .marker.reports { background: var(--type-reports); --fill: var(--type-reports); }
@@ -287,25 +302,36 @@ span.marker .icon { width: 1rem; height: 1rem; }
 .marker.ended { background: none; box-shadow: inset 0 0 0 2px var(--outline-variant); color: var(--on-surface-variant); }
 
 .dot { display: inline-block; width: .75rem; height: .75rem; border-radius: 50%; background: var(--outline); }
-.dot.home { width: .625rem; height: .625rem; margin: .4375rem; background: var(--success); }
+.dot.tower { width: .375rem; height: .375rem; margin: .5625rem; background: var(--primary); }
 
 #map-box { display: flex; gap: 1rem; align-items: center; justify-content: center; min-height: 0; }
 #map { flex: 0 1 auto; width: 100%; height: min(29dvh, 20rem); }
+#map { cursor: zoom-in; }
+#map path, #map circle { vector-effect: non-scaling-stroke; }
 #map path { fill: var(--surface-container-highest); stroke: var(--surface-container-low); stroke-width: 1.5; cursor: pointer; }
 #map path:hover, #map path.picked { fill: var(--secondary-container); }
 #map path.masts { fill: none; stroke: var(--primary); stroke-width: 1.3; stroke-linecap: round; opacity: .7; pointer-events: none; }
+#map.zoomed path.masts { stroke-width: 4; }
+#map circle.at-risk { fill: var(--type-power); stroke: var(--error); stroke-width: 1.5; pointer-events: none; }
 #map .marker { cursor: pointer; }
 #map .marker circle { fill: var(--fill); stroke: var(--surface-container-low); stroke-width: 1; }
 #map .marker path { fill: currentColor; stroke: none; pointer-events: none; }
 #map .marker .halo { fill: var(--type-network); stroke: none; opacity: .3; animation: pulse 1.2s ease-in-out 4; }
-#map circle.home { fill: var(--success); }
-#map circle.pop { fill: var(--primary); stroke: none; }
+#map .marker.towers .halo, #map .marker.other .halo { fill: var(--fill); }
+#map .marker.picked circle:not(.halo) { stroke: var(--on-surface); stroke-width: 3; }
+#map circle.pop { fill: var(--type-site); stroke: var(--surface-container-low); stroke-width: 1; }
 #map circle.here { fill: none; stroke: var(--primary); stroke-width: 2.5; pointer-events: none; }
 .legend { display: grid; flex: none; gap: .75rem; justify-items: start; }
 .legend ul { display: grid; gap: .375rem; }
 .legend li { display: flex; align-items: center; gap: .5rem; color: var(--on-surface-variant); }
 .legend li.present { color: var(--on-surface); font-weight: 700; }
 .legend .trouble:not(.present) .marker { background: none; box-shadow: inset 0 0 0 2px var(--outline-variant); color: var(--on-surface-variant); }
+.legend .towers:not(.present) .marker { background: none; box-shadow: inset 0 0 0 2px var(--outline-variant); color: var(--on-surface-variant); }
+.legend .towers.present .marker { box-shadow: 0 0 0 2px var(--error); }
+.legend p { max-width: 13rem; }
+.map-tools { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+.map-tools .icon-button { border: 1px solid var(--outline); }
+.map-tools .icon-button:disabled { opacity: .38; cursor: default; }
 .legend .trouble.present .marker { box-shadow: 0 0 0 4px color-mix(in srgb, var(--type-network) 30%, transparent); }
 
 @keyframes pulse { 50% { opacity: .6; } }
@@ -330,7 +356,6 @@ span.marker .icon { width: 1rem; height: 1rem; }
 }
 
 .net-card.open { grid-column: 1 / -1; }
-.net-card:has([aria-pressed=true]) { border-color: var(--primary); box-shadow: inset 0 0 0 1px var(--primary); }
 .net-card.bad { border-color: var(--type-network); box-shadow: inset 0 0 0 1px var(--type-network); }
 
 .network-head {

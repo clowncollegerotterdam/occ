@@ -89,14 +89,14 @@ export function parseFreedom(xml, now) {
     const planned = /onderhoud|werkzaamheden/i.test(`${title} ${field(item, 'category')}`);
     // Notices without an end time stay open on their site, sometimes for weeks.
     const expires = ended ?? started + 2 * DAY;
-    if (!started || expires < now || started > now + 3 * DAY) return [];
+    if (!started || now - expires > 30 * DAY || started > now + 3 * DAY) return [];
     const url = field(item, 'link').trim();
     const network = networkIn(`${title} ${text}`);
     // Faults in Freedom's own systems say nothing about Odido.
     if (!network) return [];
     return [{
       id: url.split('/').pop(), title, text: clip(text, 400), network, planned, started,
-      eta: ended, provider: 'Freedom', zips: [], towns: findTowns(title), url: url.startsWith('https://freedom.nl/') ? url : 'https://freedom.nl/storingen',
+      eta: ended, ended: expires < now, provider: 'Freedom', zips: [], towns: findTowns(title), url: url.startsWith('https://freedom.nl/') ? url : 'https://freedom.nl/storingen',
     }];
   });
 }
