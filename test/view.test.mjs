@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
+import {ICONS} from '../icons.js';
 import {Places, findPostcode} from '../places.js';
 import * as view from '../view.js';
 
@@ -56,8 +57,8 @@ test('summarizes measurements per network, with their area', () => {
   const fiber = odido.networks[0];
   assert.deepEqual([fiber.working, fiber.lines.length, fiber.isBad], [1, 2, true]);
   assert.deepEqual([fiber.replying, fiber.homes.length, fiber.extraHomes], [2, 3, 2]);
-  assert.deepEqual(view.describeArea(fiber), {trouble: 'Hattem, 1 of 1 homes in Zeeland',
-    lines: 'Leiden', homes: 'Zeeland 1, Utrecht 2'});
+  assert.deepEqual(fiber.provinces.map(({name, total, bad}) => [name, total, bad]),
+      [['Zeeland', 1, 1], ['Utrecht', 2, 0]]);
   assert.equal(owners.networks[0].lines.length, 3);
 });
 
@@ -70,4 +71,13 @@ test('warns about late data during work hours only', () => {
 test('writes a complete ticket note', () => {
   assert.equal(view.ticketNote(cut, NOW), 'Power outage in 1012 HX Amsterdam. Since 16:45. ' +
       'Expected end: 18:45. Customers: < 50. Source: https://www.liander.nl/ Checked 1 Jan, 17:45.');
+});
+
+test('gives every kind of incident a category with an icon', () => {
+  for (const type of ['official', 'probe', 'atlas', 'routing', 'line']) {
+    assert.equal(view.categoryOf({type}), 'network');
+  }
+  assert.equal(view.categoryOf({type: 'app'}), 'site');
+  assert.equal(view.categoryOf({type: 'power'}), 'power');
+  for (const {icon} of Object.values(view.CATEGORIES)) assert.ok(ICONS[icon], icon);
 });

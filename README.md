@@ -54,7 +54,8 @@ telecom buildings is incomplete, because OpenStreetMap volunteers maintain it.
 On a desktop, the page fits on one screen. It follows Ben Shneiderman's order for visual
 information seeking: overview first, then zoom and filter, then details on demand. The service tiles
 and the status are the overview, the chips and the map filter, and a click on an incident or a
-network shows the details. Color only marks trouble, so that it stands out.
+network shows the details. Each kind of incident has its own color
+and icon, and red is only for network trouble, so that it stands out.
 
 ## How updates work
 

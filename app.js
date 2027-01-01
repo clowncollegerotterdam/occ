@@ -1,7 +1,8 @@
 /** Outage monitor page: loads the status every minute and draws it. */
+import {ICONS} from './icons.js';
 import {Places, findPostcode} from './places.js';
 import {
-  MINUTE, SERVICES, describeArea, describeFreshness, distanceKm, formatAge, formatClock,
+  CATEGORIES, MINUTE, SERVICES, categoryOf, describeFreshness, distanceKm, formatAge, formatClock,
   formatDay, formatTime, isNew, isRecentRelease, matchPlace, summarizeAll,
   summarizeNetworks, summarizeServices, ticketNote, translateStatus,
 } from './view.js';
@@ -12,6 +13,9 @@ const STATUS_URL = IS_LOCAL ? 'out/status.json' :
 const POLL_MS = MINUTE;
 const TIMEOUT_MS = 15_000;
 const MAX_TOPICS = 60;
+/** Pills per row on a network card, until the agent opens the card. */
+const MAX_TOWN_PILLS = 4;
+const MAX_PROVINCE_PILLS = 3;
 const MAX_TIMELINE = 30;
 const POP_NEAR_KM = 10;
 const HOMES_NEAR_KM = 15;
@@ -28,6 +32,18 @@ const MANUAL_CHECKS = [
   ['Allestoringen', 'https://allestoringen.nl/storing/odido/'],
   ['Delay graphs', 'https://smokeping.trans-ix.nl/cgi-bin/smokeping.cgi?target=Netherlands.Odido'],
 ];
+
+const SERVICE_ICONS = {internet: 'wifi', fwa: 'fwa', tv: 'tv', mobile: 'mobile', app: 'app',
+  phone: 'phone', power: 'power'};
+
+/** Icon per product, by words in its name. The first match counts. */
+const PRODUCT_ICONS = [
+  [/firmware/i, 'firmware'], [/mediabox/i, 'mediabox'], [/android tv/i, 'androidTv'],
+  [/samsung|lg/i, 'smartTv'], [/fire/i, 'stick'], [/online tv/i, 'onlineTv'],
+  [/klik/i, 'router'], [/app/i, 'app'],
+];
+const productIcon = (name) =>
+  PRODUCT_ICONS.find(([pattern]) => pattern.test(name))?.[1] ?? 'tv';
 
 const byId = (id) => document.getElementById(id);
 const filters = {service: '', province: '', topics: 'faults', pops: false, network: 'fiber'};
@@ -71,6 +87,13 @@ function svg(tag, attributes, text) {
   return node;
 }
 
+/** Creates an icon. The text next to it has the meaning, so it is hidden. */
+function icon(name, className = '') {
+  const node = svg('svg', {'viewBox': '0 0 24 24', 'class': `icon ${className}`, 'aria-hidden': 'true'});
+  node.append(svg('path', {d: ICONS[name]}));
+  return node;
+}
+
 /** Creates an external link, or plain text if the address is not HTTPS. */
 function link(href, text, className = '') {
   return /^https:\/\//.test(href) ?
@@ -93,8 +116,13 @@ async function copy(button, text) {
 /** Creates one line per incident. Its details open below it. */
 function incidentCard(item, now, label) {
   const where = item.place || item.province;
+  const category = categoryOf(item);
   const what = el('span', {className: 'what body-medium'});
   if (where) what.append(el('b', {textContent: where}), ' ');
+  const levelName = {3: 'Large', 2: 'Attention'}[item.level];
+  if (levelName) {
+    what.append(el('span', {className: `badge level-${item.level}`, textContent: levelName}), ' ');
+  }
   what.append(item.title);
   if (item.customers) what.append(`, ${item.customers} customers`);
   if (isNew(item, now)) what.append(el('span', {className: 'badge', textContent: 'New'}));
@@ -103,7 +131,8 @@ function incidentCard(item, now, label) {
   const arrow = svg('svg', {viewBox: '0 0 24 24', class: 'arrow'});
   arrow.append(svg('path', {d: 'M7 10l5 5 5-5z'}));
   const summary = el('button', {type: 'button', className: 'summary'},
-      el('i', {className: `dot level-${item.level}`}), what,
+      el('span', {className: `marker ${category} ${item.level ? '' : 'ended'}`,
+        title: CATEGORIES[category].name}, icon(CATEGORIES[category].icon)), what,
       el('span', {className: 'when body-small muted', textContent: [start, end].join(' ').trim()}),
       arrow);
 
@@ -149,7 +178,7 @@ function renderSummary() {
   byId('services').replaceChildren(...summarizeServices(status).map(({id, name, text, level}) => {
     const tile = filterChip('service', id, '');
     tile.className = `tile level-${level}`;
-    tile.append(el('b', {className: 'body-medium', textContent: name}),
+    tile.append(icon(SERVICE_ICONS[id]), el('b', {className: 'body-medium', textContent: name}),
         el('span', {className: 'body-small', textContent: text}));
     return tile;
   }));
@@ -186,6 +215,26 @@ function renderIncidents(now) {
       .map(([name, group]) => filterChip('province', name, `${name} ${group.length}`)));
 }
 
+/** Draws a round map marker with an icon in it. */
+function marker({cx, cy}, radius, className, iconName, text) {
+  const size = radius * 1.5;
+  const group = svg('g', {class: `marker ${className}`}, text);
+  const glyph = svg('svg', {viewBox: '0 0 24 24', x: cx - size / 2, y: cy - size / 2,
+    width: size, height: size});
+  glyph.append(svg('path', {d: ICONS[iconName]}));
+  if (className === 'trouble') group.append(svg('circle', {cx, cy, r: radius * 1.7, class: 'halo'}));
+  group.append(svg('circle', {cx, cy, r: radius}), glyph);
+  return group;
+}
+
+/** Explains the colors. Only kinds of incidents that occur now are bold. */
+function renderLegend() {
+  const present = new Set(status.incidents.filter((item) => item.level > 0).map(categoryOf));
+  byId('legend').replaceChildren(...Object.entries(CATEGORIES).map(([id, {name, icon: glyph}]) =>
+    el('li', {className: present.has(id) ? 'present' : ''},
+        el('span', {className: `marker ${id}`}, icon(glyph)), name)));
+}
+
 function renderMap() {
   if (!map) return;
   const root = byId('map');
@@ -204,26 +253,29 @@ function renderMap() {
     svg('circle', {...position(pop), r: 1.8, class: 'pop'}, `${pop.name} (${pop.operator})`)) : [];
   const incidents = visibleIncidents().filter((item) => item.lat && item.level > 0)
       .reverse().map((item) => {
-        const dot = svg('circle', {...position(item), r: 3.5 + item.level * 1.5,
-          class: `level-${item.level}`}, `${item.title}, ${item.place}`);
+        const category = categoryOf(item);
+        const dot = marker(position(item), 5 + item.level * 1.5, category,
+            CATEGORIES[category].icon, `${item.title}, ${item.place}`);
         dot.addEventListener('click', () => pick(item.id));
         return dot;
       });
   const network = selectedNetwork();
-  // Lines and homes are drawn at the center of their town.
-  const points = [
-    ...network.lines.map((line) => ({...places?.townInside(line.place), ...line,
-      text: `${line.label}: ${line.ms ?? 'no reply'} ms`})),
-    ...network.homes.map((home) => ({...home,
-      text: `Home in ${home.town}: ${home.ms === null ? 'no reply' : `${home.ms} ms`}`})),
-  ].filter((point) => point.lat);
   const isBad = (point) => point.state === 'loss' || point.state === 'slow';
-  const homes = points.sort((a, b) => isBad(a) - isBad(b)).map((point) => svg('circle',
-      {...position(point), r: isBad(point) ? 4 : 2.5, class: `home ${isBad(point) ? 'bad' : ''}`},
-      point.text));
-  byId('map-network').textContent = `${network.name}, works`;
+  // Lines and homes are drawn at the center of their town.
+  const toPoints = ({lines, homes}) => [
+    ...lines.map((line) => ({...places?.townInside(line.place), ...line, text: line.label})),
+    ...homes.map((home) => ({...home, text: `Home in ${home.town}`})),
+  ].filter((point) => point.lat).map((point) => ({...point, text: `${point.text}: ${
+    point.ms === null ? 'no reply' : `${point.ms} ms`}`}));
+  const working = toPoints(network).filter((point) => !isBad(point)).map((point) =>
+    svg('circle', {...position(point), r: 2.5, class: 'home'}, point.text));
+  // Trouble always shows, whichever network is selected.
+  const trouble = summarizeNetworks(status).flatMap((group) => group.networks)
+      .flatMap(toPoints).filter(isBad)
+      .map((point) => marker(position(point), 7, 'trouble', 'error', point.text));
+  byId('map-network').textContent = `${network.name} works here`;
   const here = caller?.lat ? [svg('circle', {...position(caller), r: 9, class: 'here'})] : [];
-  root.replaceChildren(...shapes, ...buildings, ...homes, ...incidents, ...here);
+  root.replaceChildren(...shapes, ...buildings, ...working, ...incidents, ...trouble, ...here);
 }
 
 function pick(id) {
@@ -242,49 +294,74 @@ function pick(id) {
 const selectedNetwork = () => summarizeNetworks(status).flatMap((group) => group.networks)
     .find((network) => network.id === filters.network);
 
-/** Draws a network: its numbers, where it is measured, and each line. */
+/** Creates a pill with an optional number. */
+function pill(text, value, state = 'ok') {
+  return el('li', {className: `pill ${state === 'ok' ? '' : 'bad'}`},
+      state === 'ok' ? null : icon('error'), text,
+      value === undefined ? null : el('b', {textContent: value}));
+}
+
+const formatMs = (ms) => ms === null ? 'no reply' : `${Math.round(ms)} ms`;
+
+/** Lists the pills that fit, and says how many more there are. */
+function pillRow(iconName, title, pills, max) {
+  if (!pills.length) return null;
+  const hidden = pills.length - max;
+  const row = el('ul', {className: 'pills'}, el('li', {title}, icon(iconName)),
+      ...pills.slice(0, max), hidden > 0 ? el('li', {className: 'muted', textContent: `+${hidden}`}) : null);
+  row.setAttribute('aria-label', title);
+  return row;
+}
+
+/** Draws a card for a network: its state, its numbers, and where it is measured. */
 function networkItem(network) {
-  const isSelected = network.id === filters.network;
-  const {trouble, lines, homes} = describeArea(network);
-  const count = (good, total, word) => el('span', {
-    className: `number body-medium ${good < total ? 'bad' : ''}`,
-  }, ...(total ? [el('b', {textContent: `${good}/${total}`}), ` ${word}`] : []));
-  const area = (title, text, className = 'muted') => text &&
-      el('span', {className: `area body-small ${className}`}, el('b', {textContent: `${title}: `}), text);
-  const button = el('button', {type: 'button', title: 'Show every line and home, here and on the map'},
-      el('b', {className: `body-medium ${network.isBad ? 'bad' : ''}`, textContent: network.name}),
-      count(network.working, network.lines.length, 'lines'),
-      count(network.replying, network.homes.length, 'homes'),
-      el('span', {className: 'number body-medium',
-        textContent: network.ms === null ? '' : `${Math.round(network.ms)} ms`}),
-      area('Trouble', trouble, 'trouble'), area('Lines', lines), area('Homes', homes));
-  button.setAttribute('aria-pressed', String(isSelected));
-  button.setAttribute('aria-expanded', String(openNetwork === network.id));
+  const isOpen = openNetwork === network.id;
+  const {lines, homes, provinces} = network;
+  const metric = (iconName, text, title) => el('span', {className: 'metric', title},
+      icon(iconName), el('b', {textContent: text}));
+  const button = el('button', {type: 'button', className: 'network-head',
+    title: isOpen ? 'Show less' : 'Show every line and home, here and on the map'},
+  el('span', {className: 'title-small', textContent: network.name}),
+  el('span', {className: `status ${network.isBad ? 'bad' : ''}`},
+      icon(network.isBad ? 'error' : 'check'), network.isBad ? 'Trouble' : 'Works'),
+  el('span', {className: 'metrics body-medium'},
+      lines.length ? metric('line', `${network.working}/${lines.length}`, 'Lines that work') : null,
+      homes.length ? metric('home', `${network.replying}/${homes.length}`, 'Homes that reply') : null,
+      network.ms === null ? null : metric('timer', formatMs(network.ms), 'Usual delay now')));
+  button.setAttribute('aria-pressed', String(network.id === filters.network));
+  button.setAttribute('aria-expanded', String(isOpen));
   button.addEventListener('click', () => {
-    openNetwork = openNetwork === network.id ? '' : network.id;
+    openNetwork = isOpen ? '' : network.id;
     filters.network = network.id;
     renderNetworks();
     renderMap();
   });
-  const item = el('li', {className: 'network'}, button);
-  if (openNetwork !== network.id) return item;
-  const towns = [...Map.groupBy(network.homes, (home) => home.town)]
-      .map(([town, group]) => ({label: group.length > 1 ? `${town} (${group.length})` : town,
-        ms: Math.max(...group.map((home) => home.ms ?? 0)) || null,
-        state: group.find((home) => home.state !== 'ok')?.state ?? 'ok'}));
-  const measured = [
-    ...network.lines.map((line) => ({...line, label: line.label.replace(/^Odido /, '')})),
-    ...towns.sort((a, b) => a.label.localeCompare(b.label)),
-  ];
-  item.append(el('ul', {className: 'lines body-small'}, ...measured.map((line) =>
-    el('li', {className: line.state === 'ok' ? '' : 'bad'}, `${line.label} `,
-        el('b', {textContent: line.ms === null ? 'no reply' : `${Math.round(line.ms)} ms`})))));
-  if (network.extraHomes) {
-    item.append(el('p', {className: 'body-small muted lines', textContent:
-      `${network.extraHomes} more homes are online through Globalping: ${
-        network.extraTowns.join(', ')}.`}));
+
+  const isBad = (item) => item.state !== 'ok';
+  const badFirst = (list) => list.toSorted((a, b) => isBad(b) - isBad(a));
+  const rows = [];
+  if (isOpen) {
+    const towns = [...Map.groupBy(homes, (home) => home.town)].map(([town, group]) => ({
+      label: group.length > 1 ? `${town} (${group.length})` : town,
+      ms: Math.max(...group.map((home) => home.ms ?? 0)) || null,
+      state: group.find(isBad)?.state ?? 'ok'})).sort((a, b) => a.label.localeCompare(b.label));
+    const toPill = (line) => pill(line.label.replace(/^Odido /, ''), formatMs(line.ms), line.state);
+    rows.push(pillRow('line', 'Lines', badFirst(lines).map(toPill), Infinity),
+        pillRow('home', 'Homes by town', badFirst(towns).map(toPill), Infinity),
+        network.extraHomes ? pillRow('place', 'Online through Globalping',
+            network.extraTowns.map((town) => pill(town)), Infinity) : null);
+  } else {
+    const places = new Map();
+    for (const line of badFirst(lines)) {
+      if (line.place && !places.has(line.place)) places.set(line.place, line.state);
+    }
+    rows.push(pillRow('line', 'Towns with a measured line',
+        [...places].map(([town, state]) => pill(town, undefined, state)), MAX_TOWN_PILLS),
+    pillRow('home', 'Measured homes by province', provinces.map(({name, total, bad}) =>
+      pill(name, bad ? `${total - bad}/${total}` : total, bad ? 'loss' : 'ok')), MAX_PROVINCE_PILLS));
   }
-  return item;
+  return el('li', {className: `net-card ${network.isBad ? 'bad' : ''} ${isOpen ? 'open' : ''}`},
+      button, ...rows);
 }
 
 function renderNetworks() {
@@ -294,10 +371,10 @@ function renderNetworks() {
       .map((network) => network.name);
   const dead = status.probes.filter((probe) => probe.state === 'dead').map((probe) => probe.name);
   box.replaceChildren(
-      el('ul', {}, ...summarizeNetworks(status).flatMap(({title, networks}) => [
-        el('li', {className: 'group label-large', textContent: title}),
-        ...networks.map(networkItem),
-      ])),
+      ...summarizeNetworks(status).flatMap(({title, networks}) => [
+        el('h3', {className: 'group label-large', textContent: title}),
+        el('ul', {className: `network-cards ${networks.length === 3 ? 'three' : ''}`}, ...networks.map(networkItem)),
+      ]),
       el('p', {className: `body-small ${reduced.length ? 'bad' : 'muted'}`, textContent:
         reduced.length ? `Partly unreachable from the internet: ${reduced.join(', ')}.` :
           'All these networks are fully visible on the internet.'}),
@@ -366,9 +443,11 @@ function renderTables(now) {
   byId('versions').replaceChildren(...products.map(({name, version, released, url}) => {
     const isRecent = released && isRecentRelease(released, now);
     return el('li', {className: 'body-small'},
+        el('span', {className: 'product'}, icon(productIcon(name))),
         el('span', {className: 'name muted', title: name}, url ? link(url, name) : name),
-        el('b', {textContent: version}), ' · ', el('b', {textContent: day(released)}),
-        isRecent ? el('span', {className: 'badge', textContent: 'New'}) : null);
+        el('span', {className: 'version'}, el('b', {textContent: version}),
+            isRecent ? el('span', {className: 'badge', textContent: 'New'}) : null),
+        el('b', {className: 'date', textContent: day(released)}));
   }));
   const failed = status.sources.filter((source) => !source.ok).length;
   byId('sources-title').textContent = failed ?
@@ -448,6 +527,7 @@ function render() {
   renderSummary();
   renderCaller(now);
   renderIncidents(now);
+  renderLegend();
   renderMap();
   renderNetworks();
   renderTopics(now);

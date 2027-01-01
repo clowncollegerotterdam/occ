@@ -17,16 +17,20 @@
 <a class="skip" href="#now">Skip to current incidents</a>
 <div id="screen">
 <header>
-  <h1 class="title-large">Odido <b>Community</b> Checker</h1>
-  <p id="headline" class="label-large" role="status">Loading the latest status…</p>
+  <div class="brand">
+    <h1 class="title-large">Odido <span class="accent"><b>Community</b> Checker</span></h1>
+    <p id="headline" class="label-large" role="status">Loading the latest status…</p>
+  </div>
   <form id="check-form" class="search-bar" role="search" autocomplete="off">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 14h-.8l-.3-.3a6.5 6.5 0 1 0-.7.7l.3.3v.8l5 5 1.5-1.5zm-6 0a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9"/></svg>
     <input id="place" type="search" maxlength="60" spellcheck="false" enterkeyhint="search"
            aria-label="Caller’s postcode or town" placeholder="Caller’s postcode or town">
     <button type="button" id="check-clear" class="icon-button" aria-label="Clear" hidden>✕</button>
   </form>
-  <p id="age" class="body-medium muted">Loading…</p>
-  <button type="button" id="alerts" class="chip" aria-pressed="false">Alert me</button>
+  <div class="tools">
+    <p id="age" class="body-medium muted">Loading…</p>
+    <button type="button" id="alerts" class="chip" aria-pressed="false">Alert me</button>
+  </div>
 </header>
 <main>
   <div id="services" role="group" aria-label="Filter by service"></div>
@@ -50,14 +54,14 @@
     <section class="panel" aria-label="Map">
       <div id="map-box">
         <svg id="map" aria-hidden="true"></svg>
-        <ul class="legend body-small muted">
-          <li><i class="dot level-3"></i>Large</li>
-          <li><i class="dot level-2"></i>Attention</li>
-          <li><i class="dot level-1"></i>Local</li>
-          <li><i class="dot home"></i><span id="map-network"></span></li>
-          <li><i class="dot home bad"></i>Trouble</li>
-          <li><button type="button" id="show-pops" class="chip" aria-pressed="false">Telecom buildings</button></li>
-        </ul>
+        <div class="legend body-small">
+          <ul id="legend"></ul>
+          <ul>
+            <li class="present trouble"><span class="marker trouble"><svg class="icon" viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20m1 15h-2v-2h2zm0-4h-2V7h2z"/></svg></span>Line or home with trouble</li>
+            <li><i class="dot home"></i><span id="map-network"></span></li>
+          </ul>
+          <button type="button" id="show-pops" class="chip" aria-pressed="false">Telecom buildings</button>
+        </div>
       </div>
     </section>
     <section class="panel grow" aria-labelledby="community-title">

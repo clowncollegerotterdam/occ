@@ -18,6 +18,20 @@ export const SERVICES = [
   {id: 'power', name: 'Power', needs: ['liander', 'stedin', 'enexis']},
 ];
 
+/** Kinds of incidents. Each has a color in style.css, and an icon. */
+export const CATEGORIES = {
+  network: {name: 'Network fault', icon: 'network'},
+  power: {name: 'Power outage', icon: 'power'},
+  gas: {name: 'Gas interruption', icon: 'gas'},
+  reports: {name: 'Customer reports', icon: 'reports'},
+  site: {name: 'App or website', icon: 'site'},
+  warning: {name: 'Weather or NL-Alert', icon: 'warning'},
+};
+
+/** Everything that is measured in the network has the same color. */
+export const categoryOf = ({type}) => type === 'app' ? 'site' :
+  type in CATEGORIES ? type : 'network';
+
 const TIME_ZONE = 'Europe/Amsterdam';
 const clock = new Intl.DateTimeFormat('en-GB',
     {timeZone: TIME_ZONE, hour: '2-digit', minute: '2-digit'});
@@ -224,17 +238,4 @@ export function summarizeNetworks({probes, homes, atlas, routing, globalping}) {
       network('kpn5g', 'KPN 5G internet', (probe) => probe.isp === 'KPN' && probe.access === '5G'),
     ]},
   ];
-}
-
-/** Describes where a network is measured, with the trouble spots apart. */
-export function describeArea({lines, provinces}) {
-  const names = (list) => [...new Set(list.map((line) => line.place).filter(Boolean))];
-  const trouble = names(lines.filter((line) => line.state !== 'ok'));
-  const bad = provinces.filter((province) => province.bad);
-  return {
-    trouble: [...trouble, ...bad.map(({name, total, bad: count}) =>
-      `${count} of ${total} homes in ${name}`)].join(', '),
-    lines: names(lines).filter((name) => !trouble.includes(name)).join(', '),
-    homes: provinces.map(({name, total}) => `${name} ${total}`).join(', '),
-  };
 }
