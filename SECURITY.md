@@ -17,7 +17,7 @@ everything that it downloads as untrusted.
 | Very large or slow responses | Limits on size, time, redirects, and number of requests. | CWE-400, CWE-770 |
 | Tampered data | No public proxies or archives. Sources are read directly over TLS. | CWE-345 |
 | A failure that looks like "all clear" | Unknown pages are errors, and the page shows failed sources. | CWE-636, CWE-754 |
-| Stolen workflow token | Least privilege per job, a pinned action, no packages, and no stored credentials. | CWE-250, CWE-829 |
+| Stolen workflow token | Least privilege per job, no third-party actions or packages, and no stored credentials. | CWE-250, CWE-829 |
 | Personal data | No author names or review texts are published. Postcodes and towns are looked up in a bundled table, so they never leave the browser. | CWE-359, ASVS 5.0 V14 |
 
 GitHub Pages doesn't support custom response headers, so the policy is in a `<meta>` element.

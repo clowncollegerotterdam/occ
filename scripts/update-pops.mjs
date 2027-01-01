@@ -2,7 +2,7 @@
 /**
  * Rebuilds data/pops.json: telephone exchanges and fiber points of presence
  * from OpenStreetMap, and Odido's interconnection sites from PeeringDB.
- * These rarely change, so run this by hand a few times per year.
+ * The maintenance workflow runs this every month.
  */
 import fs from 'node:fs/promises';
 

@@ -4,9 +4,7 @@
  * digits) and town, from the national address register through PDOK. With this
  * file, the page finds a caller's area without sending it to anyone.
  *
- *   node scripts/update-places.mjs POSTCODES.txt
- *
- * POSTCODES.txt has one four-digit area per line. Run this about once a year.
+ *   node scripts/update-places.mjs
  */
 import fs from 'node:fs/promises';
 
@@ -14,6 +12,7 @@ const BASE = 'https://api.pdok.nl/bzk/locatieserver/search/v3_1/free';
 const PARALLEL = 12;
 const SAMPLE = 60;
 const MIN_TOWNS = 2000;
+const MIN_AREAS = 3900;
 const FILE = new URL('../data/places.json', import.meta.url);
 
 async function search(params) {
@@ -57,9 +56,10 @@ const towns = townDocs.map((doc) => ({name: doc.woonplaatsnaam,
   province: provinces.indexOf(doc.provincienaam), ...point(doc)}))
     .sort((a, b) => a.name.localeCompare(b.name, 'nl'));
 
-const areas = (await fs.readFile(process.argv[2], 'utf8')).match(/\b[1-9]\d{3}\b/g);
+/** Every number that can be a postcode area; about 4,000 of them exist. */
+const areas = Array.from({length: 9000}, (_, i) => String(1000 + i));
 const zips = {};
-await forEachParallel(new Set(areas), async (area) => {
+await forEachParallel(areas, async (area) => {
   const {docs} = await search({q: '*', fq: `postcode:${area}*`, rows: SAMPLE,
     fl: 'woonplaatsnaam,provincienaam,centroide_ll,type'});
   const found = docs.filter((doc) => doc.woonplaatsnaam && doc.centroide_ll);
@@ -72,6 +72,7 @@ await forEachParallel(new Set(areas), async (area) => {
   const middle = (key) => round(median(points.map((item) => item[key])));
   zips[area] = [middle('lat'), middle('lon'), town];
 });
+if (Object.keys(zips).length < MIN_AREAS) throw new Error('Too few postcode areas');
 await fs.writeFile(FILE, JSON.stringify({
   updated: new Date().toISOString().slice(0, 10), source: 'Kadaster/PDOK, CC0', provinces,
   towns: towns.map(({name, province, lat, lon}) => [name, province, round(lat), round(lon)]),

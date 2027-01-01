@@ -1,0 +1,76 @@
+name: Maintain
+
+# Keeps the monitor working without anyone looking after it. Every week, this
+# reports sources that stopped working and keeps GitHub from switching off the
+# schedules, which it does after 60 days without activity. Every month, it also
+# refreshes the towns, postcode areas, and telecom buildings.
+
+on:
+  workflow_dispatch:
+    inputs:
+      refresh_data:
+        description: Refresh the towns and telecom buildings now
+        type: boolean
+        default: false
+  schedule:
+    - cron: '40 6 * * 1'
+
+permissions: {}
+
+jobs:
+  maintain:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      actions: write   # Keep the schedules on, and restart the refresh chain.
+      contents: write  # Commit refreshed data.
+      issues: write    # Report broken sources.
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Get the code
+        run: git clone -q --depth 1 "https://github.com/$GITHUB_REPOSITORY.git" .
+
+      - name: Keep the schedules on
+        run: |
+          for file in refresh.yml maintain.yml; do
+            gh api -X PUT "repos/$GH_REPO/actions/workflows/$file/enable"
+          done
+
+      - name: Report sources that failed for three days
+        run: |
+          gh api "repos/$GH_REPO/contents/status.json?ref=data" \
+            -H 'Accept: application/vnd.github.raw' > "$RUNNER_TEMP/status.json"
+          node scripts/report-sources.mjs "$RUNNER_TEMP/status.json" > "$RUNNER_TEMP/report.md"
+          gh label create broken-source --force --color B3261E \
+            --description 'A source stopped working'
+          issue=$(gh issue list --label broken-source --json number --jq '.[0].number // empty')
+          if [ -s "$RUNNER_TEMP/report.md" ]; then
+            if [ -n "$issue" ]; then
+              gh issue edit "$issue" --body-file "$RUNNER_TEMP/report.md"
+            else
+              gh issue create --title 'A source stopped working' --label broken-source \
+                --assignee "$GITHUB_REPOSITORY_OWNER" --body-file "$RUNNER_TEMP/report.md"
+            fi
+          elif [ -n "$issue" ]; then
+            gh issue close "$issue" --comment 'All sources work again.'
+          fi
+
+      - name: Refresh the towns and telecom buildings
+        if: always()
+        env:
+          FORCE: ${{ inputs.refresh_data }}
+        run: |
+          if [ "$FORCE" != true ] && [ "$(date +%-d)" -gt 7 ]; then exit 0; fi
+          # Each script leaves its file alone if the answer looks incomplete.
+          node scripts/update-pops.mjs || echo '::warning::Telecom buildings not refreshed'
+          node scripts/update-places.mjs || echo '::warning::Towns not refreshed'
+          node --test
+          if git diff --quiet; then exit 0; fi
+          git -c user.name='odido-monitor-bot' \
+              -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit -qam "Refresh towns and telecom buildings"
+          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          echo "::add-mask::$auth"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" push -q origin HEAD:main

@@ -14,6 +14,7 @@ import {
 import {parseFreedom, parseNlAlert, parseWeather, summarizeReviews} from '../scripts/lib/services.mjs';
 import {dutchTime, parseDutchTime, placeName} from '../scripts/lib/text.mjs';
 import {nextRun} from '../scripts/next-run.mjs';
+import {reportSources} from '../scripts/report-sources.mjs';
 
 const NOW = Date.parse('2027-01-01T16:45:00Z'); // 17:45 in the Netherlands.
 const MINUTE = 60_000;
@@ -256,4 +257,13 @@ test('keeps useful answers without names, and drops personal ones', () => {
   assert.equal(answer('Hi @Jan Jansen, zet de router uit en weer aan. Groet'),
       'zet de router uit en weer aan. Groet');
   assert.equal(answer('Hoi Piet! Ik heb je een privébericht gestuurd.'), '');
+});
+
+test('reports only sources that stay broken', () => {
+  const source = (ok, hours) => ({name: 'Stedin', site: 'https://www.stedin.net/', ok,
+    error: 'HTTP 403', lastOk: NOW - hours * HOUR});
+  const report = (...sources) => reportSources({at: NOW, sources}, NOW);
+  assert.equal(report(source(true, 0), source(false, 5)), '');
+  assert.match(report(source(false, 100)), /Stedin.*HTTP 403/);
+  assert.match(reportSources({at: NOW - 100 * HOUR, sources: []}, NOW), /last updated/);
 });

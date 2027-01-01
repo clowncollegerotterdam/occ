@@ -63,6 +63,22 @@ timer of a deployment environment does the waiting without using a runner:
 If you change `WORK_HOURS` in `scripts/lib/config.mjs`, change the `overnight` timer too. To
 pause updates, disable the workflow. To resume, enable it and run it once.
 
+## Maintenance
+
+None is needed as long as the sources keep working. `.github/workflows/maintain.yml` runs every
+Monday:
+
+- It opens an issue if a source failed for three days, and closes it when the source works again.
+  Until then, the page shows **Not fully checked** for the services that depend on it.
+- It keeps GitHub from switching off the schedules after 60 days without activity.
+- Once a month, it refreshes the towns, postcode areas, and telecom buildings.
+
+If a run fails, the next one still starts. If the chain ever breaks, the schedule restarts it. The
+workflows use no third-party actions or packages, so there is nothing to upgrade.
+
+A site that is redesigned does need a code change, which no automation can prevent. The issue tells
+you which one.
+
 ## Develop
 
 You need Node.js 22 or later. There are no packages to install.
@@ -79,5 +95,3 @@ Then open <http://localhost:8000>, which reads `out/status.json`.
   `scripts/fetch.mjs`, and allow its host in `scripts/lib/http.mjs`.
 - A collector must throw an error if it doesn't recognize a page. Otherwise a redesign looks like
   "no outages".
-- To refresh the telecom buildings, run `node scripts/update-pops.mjs`. To refresh the towns and
-  postcode areas, run `node scripts/update-places.mjs`.
