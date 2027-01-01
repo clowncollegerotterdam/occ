@@ -149,6 +149,8 @@ async function main() {
     state = {history: state.history, events: state.events, firmware: state.firmware};
   }
   state.sources ??= {};
+  // MIGRATION
+  state.history = state.history?.filter(({id, access}) => !id.startsWith('drops:') || access);
   const pops = (await readJson(path.join(ROOT, 'data', 'pops.json'), {pops: []})).pops;
 
   const {masts} = await readJson(path.join(ROOT, 'data', 'masts.json'), {masts: []});

@@ -86,9 +86,14 @@ function describeLine(probe) {
 const LINE_NAMES = {'5G': 'Klik&Klaar (5G internet) line', 'VoIP': 'calling server',
   'core': 'core network', 'fiber': 'fiber line', 'DSL': 'DSL line', 'cable': 'cable line'};
 
-/** Names a line, such as "Odido fiber line". */
+/** What Odido calls its lines on the fiber of other companies. */
+const OWNER_NAMES = {'KPN': 'WBA', 'Open Dutch Fiber': 'ODF', 'Delta Fiber': 'DFN'};
+
+/** Names a line, such as "Odido fiber line over ODF". */
 const lineTitle = ({isp, owner, access}) =>
-  `${isp === 'Odido' ? 'Odido' : owner} ${LINE_NAMES[access] ?? 'line'}`.replace(/fiber fiber/i, 'Fiber');
+  (`${isp === 'Odido' ? 'Odido' : owner} ${LINE_NAMES[access] ?? 'line'}` +
+    (isp === 'Odido' && OWNER_NAMES[owner] ? ` over ${OWNER_NAMES[owner]}` : ''))
+      .replace(/fiber fiber/i, 'Fiber');
 
 /** Describes the drops of a line, such as "5 drops in 2 h, up to 75% loss". */
 function describeDrops({started, ended, count, peak}) {
@@ -123,8 +128,10 @@ export function pastDrops(probes, history, now) {
       .map((episode) => ({...toHistory({
         id: `drops:${probe.id}:${episode.started}`, type: 'probe', level: 1, url: PINGSCOPE_URL,
         network: probe.isp === 'Odido' ? '' : probe.owner, place: placeName(probe.place),
-        title: `${lineTitle(probe)} dropped`, started: episode.started}, now),
-      ended: episode.ended, note: describeDrops(episode)})));
+        service: LINE_SERVICES[probe.access], title: `${lineTitle(probe)} dropped`,
+        started: episode.started}, now),
+      ended: episode.ended, drops: episode.count, access: probe.access, owner: probe.owner,
+      note: describeDrops(episode)})));
 }
 
 /**
@@ -508,8 +515,9 @@ export function neededLookups({power = [], nlalert: nlAlert = [], topics = []},
 function toHistory(item, now) {
   const {id, type, network = '', title, place, province, zips, customers, level, url} = item;
   const towns = (item.spots ?? []).map(({town}) => town);
+  const towers = item.towers?.length ?? 0;
   return {
-    id, type, network, title, towns, place: place ?? '', province: province ?? '', zips: (zips ?? []).slice(0, 20),
+    id, type, service: item.service ?? 'internet', network, title, towns, towers, place: place ?? '', province: province ?? '', zips: (zips ?? []).slice(0, 20),
     customers: customers ?? null, level, url, started: item.started ?? item.seen ?? now,
     // An operator can list an outage long after its end.
     ended: item.overdue ? item.eta : now,

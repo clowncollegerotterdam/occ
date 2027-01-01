@@ -119,30 +119,14 @@ export const onlineText = ({name, detail, state}) => `${name}: ${detail}, ${ONLI
 export function summarizeServices(status) {
   const sourceOk = new Map(status.sources.map((source) => [source.id, source.ok]));
   return SERVICES.map(({id, name, needs}) => {
-    const all = status.incidents.filter((item) => item.service === id && item.level > 0);
-    const active = all.filter((item) => !item.network);
-    const other = all.find((item) => item.network && item.level > 1);
-    const level = Math.max(0, ...active.map((item) => item.level));
-    const broken = needs.filter((source) => !sourceOk.get(source)).length;
-    const areas = id === 'mobile' || id === 'fwa' ? areasAtRisk(status) : [];
-    let text;
-    if (id === 'power' && active.length) {
-      const cuts = active.filter((item) => item.type === 'power').length;
-      text = cuts ? plural(cuts, 'outage') : plural(active.length, 'warning');
-    } else if (level >= 2) {
-      const worst = active.find((item) => item.level === level);
-      text = active.length > 1 ? `${active.length} signals` : worst.title;
-    } else if (areas.length) {
-      text = `Power out near towers: ${areas[0]}${areas.length > 1 ? ` +${areas.length - 1}` : ''}`;
-    } else if (broken) {
-      text = 'Not fully checked';
-    } else if (other) {
-      text = `Trouble at ${other.network}`;
-    } else {
-      text = level ? 'Minor signals only' : 'No known problems';
-    }
-    return {id, name, text, level: level || (broken || other || areas.length ? 1 : 0),
-      isIssue: Boolean(active.length || other || areas.length)};
+    const issues = status.incidents.filter((item) => affects(item, id) && item.level > 0);
+    // Trouble on another network, or a tower that can lose its power, is a warning.
+    const level = Math.max(0, ...issues.map((item) =>
+      item.network || item.service !== id ? 1 : item.level));
+    const broken = needs.some((source) => !sourceOk.get(source));
+    return {id, name, level: level || (broken ? 1 : 0), isIssue: issues.length > 0,
+      text: issues.length ? plural(issues.length, 'known issue') :
+        broken ? 'Not fully checked' : 'No known problems'};
   });
 }
 

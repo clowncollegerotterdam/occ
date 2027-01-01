@@ -88,7 +88,7 @@ test('shows trouble on another network as such', () => {
   const cards = summarizeNetworks({probes: [], homes: [], atlas: [], routing: [], globalping: [],
     tracker, incidents: [item]}).flatMap(({networks}) => networks);
   assert.deepEqual(cards.filter(({isBad}) => isBad).map(({id}) => id), ['dfn']);
-  assert.equal(summarizeServices(status([item])).find(({id}) => id === 'internet').text, 'Trouble at Delta Fiber');
+  assert.equal(summarizeServices(status([item])).find(({id}) => id === 'internet').text, '1 known issue');
   const near = matchPlace({...SCHIEDAM, zip: '', area: '3118', town: 'Vlaardingen'}, status([item]));
   assert.equal(near.incidents.length, 1);
   assert.equal(build({tracker: [{...tracker[0], count: 12}]}).length, 0);
@@ -124,7 +124,7 @@ test('warns about cell towers near a power cut', () => {
   assert.deepEqual(areasAtRisk(status([item])), ['Schiedam']);
   assert.match(summarizeAll(status([item])).text, /power cuts near cell towers in 1 place$/);
   const tiles = summarizeServices(status([item]));
-  assert.match(tiles.find(({id}) => id === 'mobile').text, /near towers: Schiedam$/);
+  assert.equal(tiles.find(({id}) => id === 'mobile').text, '1 known issue');
   assert.match(tiles.find(({id}) => id === 'fwa').name, /^Klik&Klaar/);
   assert.equal(buildIncidents({power: [{...power[0], planned: true, eta: NOW + HOUR}]}, {geo: {'3118 AB': SCHIEDAM}, masts}, NOW)[0].towers.length, 0);
   assert.deepEqual(countMasts(masts, SCHIEDAM, 5), {all: 2, with5g: 1});

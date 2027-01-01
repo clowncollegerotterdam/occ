@@ -13,11 +13,13 @@ that there is no outage.
   problem such as `subtitles` or `samsung sound`, in English or Dutch. The page shows whether Odido
   lists it as a known issue, and whether other customers report it. Nothing that you type leaves
   your browser.
-- **Open a product** under **App and TV software** to read its known issues, its changes, and
+- **Open a product** under **Apps and TV software** to read its known issues, its changes, and
   recently solved problems without leaving the page.
 - **Check firmware**: type a version such as `T56 b10` in the search bar, or open
   **Equipment firmware**. The page shows how many versions it is behind, and when each was first mentioned.
-- **Filter**: click a service, a kind of problem, or a province on the map. Click it again to show
+- **Open a service** at the top, such as **Mobile** or **Landline**, to see its known issues, its
+  measurements, what customers report, and what happened in the past 30 days.
+- **Filter**: click a kind of problem, or a province on the map. Click it again to show
   everything.
 - **See where a network is measured**: click a network to list every line and home with its delay,
   and where each line and home is.
@@ -25,14 +27,15 @@ that there is no outage.
   and all past outages. An incident that came back has a label such as **3rd in 30 days**.
 - **The map** always shows Odido's cell towers, and networks only where they have trouble. Click a
   marker to select it and zoom in, and click it again to go back. A click next to the provinces
-  zooms in too. **Fiber POPs** are the buildings where the fiber of a whole area comes together.
+  zooms in too, and you can drag the map while it is zoomed in. **Fiber POPs** are the buildings where the fiber of a whole area comes together.
 - **Mobile and Klik&Klaar at risk** means that Odido has cell towers within 500 m of a power cut. It
   is a warning, not a measured outage. It counts for both services, because Klik&Klaar is internet
   over the mobile network (FWA).
 - **Trouble at the service itself** is a banner that only shows if a bank, DigiD, a streaming service
   such as Viaplay, or another service in `online.js` has an outage. To check one, type its name in
   the search bar.
-- **Line drops** in the history lists every time that a measured line lost its connection, with the
+- **Drops** on each network card count how often its measured lines lost their connection in a day,
+  a week, and 30 days, also on lines over ODF, WBA, and DFN. **Line drops** in the history lists every time that a measured line lost its connection, with the
   number of drops, so that a flapping line stands out.
 - **Copy note** puts the facts, the source, and the time on your clipboard for the ticket.
 - **Alert me** shows a notification when a new incident needs attention. Keep the tab open.

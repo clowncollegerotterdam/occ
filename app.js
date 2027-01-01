@@ -1,6 +1,8 @@
 /** Outage monitor page: loads the status every minute and draws it. */
 import {DEVICES, addMentions, formatVersion, judgeVersion} from './firmware.js';
-import {findEarlier, findPastAt, findRecurring, ordinal} from './history.js';
+import {
+  affectedPast, countDrops, findEarlier, findPastAt, findRecurring, ordinal,
+} from './history.js';
 import {ICONS} from './icons.js';
 import {ONLINE_SERVICES, findServices} from './online.js';
 import {Places, findPostcode} from './places.js';
@@ -37,6 +39,8 @@ const MASTS_NEAR_KM = 2;
 const MAX_ZOOM = 16;
 /** How far the map zooms in on a point that an agent selects. */
 const PICK_ZOOM = 5;
+/** A shorter movement is a click. */
+const DRAG_START_PX = 4;
 /** Odido's own network numbers. */
 const OWN_NETWORKS = [50266, 31615, 13127];
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -72,7 +76,9 @@ const PRODUCT_WORDS = {
 };
 
 const byId = (id) => document.getElementById(id);
-const filters = {service: '', province: '', symptom: '', history: 'recurring', pops: false};
+const filters = {province: '', symptom: '', history: 'recurring'};
+/** The service whose dialog is open. */
+let openService = '';
 /** The point on the map that is selected, and the part of the map that shows. */
 let picked = '';
 let zoom = {level: 1, x: 0.5, y: 0.5};
@@ -216,7 +222,7 @@ function incidentCard(item, now, label) {
 
   // What an agent has to act on is open from the start.
   const isOpen = opened.has(item.id) !==
-      (item.level >= 2 || Boolean(label) || Boolean(filters.service) || picked === item.id);
+      (item.level >= 2 || Boolean(label) || picked === item.id);
   details.hidden = !isOpen;
   summary.setAttribute('aria-expanded', String(isOpen));
   summary.addEventListener('click', () => {
@@ -225,7 +231,7 @@ function incidentCard(item, now, label) {
     if (opened.has(item.id)) opened.delete(item.id);
     else opened.add(item.id);
   });
-  summary.dataset.key = `incident:${label ? 'caller:' : ''}${item.id}`;
+  summary.dataset.key = `incident:${label ?? ''}:${item.id}`;
   const card = el('li', {className: `incident ${picked === item.id && !label ? 'picked' : ''}`},
       summary, details);
   card.dataset.id = item.id;
@@ -240,8 +246,10 @@ function renderSummary() {
   headline.textContent = summary.text;
   headline.className = `label-large level-${summary.level}`;
   byId('services').replaceChildren(...summarizeServices(status).map(({id, name, text, level, isIssue}) => {
-    const tile = filterChip('service', id, '');
-    tile.className = `tile level-${level}`;
+    const tile = el('button', {type: 'button', className: `tile level-${level}`});
+    tile.dataset.key = `service:${id}`;
+    tile.setAttribute('aria-haspopup', 'dialog');
+    tile.addEventListener('click', () => showService(id));
     tile.append(icon(SERVICE_ICONS[id]), el('b', {className: 'body-medium', textContent: name}),
         el('span', {className: `body-small ${isIssue ? 'issue' : ''}`},
             isIssue ? icon('error') : null, text));
@@ -273,9 +281,9 @@ function renderAge() {
 }
 
 function visibleIncidents() {
-  const {service, province} = filters;
-  return status.incidents.filter((item) => (!service || affects(item, service)) &&
-      (!province || !item.province || item.province === province));
+  const {province} = filters;
+  return status.incidents.filter((item) =>
+    !province || !item.province || item.province === province);
 }
 
 function renderIncidents(now) {
@@ -283,15 +291,11 @@ function renderIncidents(now) {
   const items = visibleIncidents();
   const active = items.filter((item) => item.level > 0).length;
   byId('now-title').textContent = `Happening now (${active})`;
-  const areas = ['mobile', 'fwa'].includes(filters.service) ? areasAtRisk(status) : [];
-  byId('now-note').hidden = !areas.length;
-  byId('now-note').textContent = `Power is out near Odido cell towers in ${areas.join(', ')}. ` +
-      'Mobile and Klik&Klaar (5G internet) can be slow or down there.';
   byId('incidents').replaceChildren(...(items.length ?
     items.map((item) => incidentCard(item, now)) :
     [empty('Nothing is reported for this selection.')]));
-  const counts = Map.groupBy(status.incidents.filter((item) => item.province && item.level > 0 &&
-      (!filters.service || affects(item, filters.service))), (item) => item.province);
+  const counts = Map.groupBy(status.incidents.filter((item) => item.province && item.level > 0),
+  (item) => item.province);
   if (filters.province && !counts.has(filters.province)) counts.set(filters.province, []);
   byId('provinces').replaceChildren(...[...counts].sort(([a], [b]) => a.localeCompare(b))
       .map(([name, group]) => filterChip('province', name, `${name} ${group.length}`)));
@@ -317,16 +321,52 @@ function renderLegend() {
         el('span', {className: `marker ${id}`}, icon(glyph)), name)));
 }
 
+/** Shows the part of the map that is zoomed in on. */
+function setView() {
+  // Keep the edges of the country at the edges of the picture.
+  const half = 0.5 / zoom.level;
+  const inside = (center) => Math.min(Math.max(center, half), 1 - half);
+  zoom = {...zoom, x: inside(zoom.x), y: inside(zoom.y)};
+  byId('map').setAttribute('viewBox', [(zoom.x - half) * map.width, (zoom.y - half) * map.height,
+    map.width / zoom.level, map.height / zoom.level].map((value) => value.toFixed(1)).join(' '));
+}
+
+/** Lets an agent drag the map while it is zoomed in. */
+function bindMapDrag(root) {
+  let from = null;
+  root.addEventListener('pointerdown', (event) => {
+    if (event.button === 0 && zoom.level > 1) from = {x: event.clientX, y: event.clientY, zoom};
+  });
+  root.addEventListener('pointermove', (event) => {
+    if (!from) return;
+    const moved = {x: event.clientX - from.x, y: event.clientY - from.y};
+    if (!root.classList.contains('dragging')) {
+      if (Math.hypot(moved.x, moved.y) < DRAG_START_PX) return;
+      root.classList.add('dragging');
+      root.setPointerCapture(event.pointerId);
+    }
+    const {a: scale} = root.getScreenCTM();
+    zoom = {...from.zoom, x: from.zoom.x - moved.x / scale / map.width,
+      y: from.zoom.y - moved.y / scale / map.height};
+    setView();
+  });
+  const stop = () => {
+    from = null;
+    // The click that ends a drag comes right after this, and must not select anything.
+    setTimeout(() => root.classList.remove('dragging'));
+  };
+  root.addEventListener('pointerup', stop);
+  root.addEventListener('pointercancel', stop);
+  root.addEventListener('click', (event) => {
+    if (root.classList.contains('dragging')) event.stopPropagation();
+  }, {capture: true});
+}
+
 function renderMap() {
   if (!map) return;
   const root = byId('map');
-  const width = map.width / zoom.level;
-  const height = map.height / zoom.level;
-  // Keep the edges of the country at the edges of the picture.
-  const start = (center, size, total) =>
-    Math.min(Math.max(center * total - size / 2, 0), total - size);
-  root.setAttribute('viewBox', [start(zoom.x, width, map.width), start(zoom.y, height, map.height),
-    width, height].map((value) => value.toFixed(1)).join(' '));
+  setView();
+  root.classList.toggle('can-drag', zoom.level > 1);
   root.classList.toggle('zoomed', zoom.level > 2);
   byId('zoom-in').disabled = zoom.level >= MAX_ZOOM;
   byId('zoom-out').disabled = zoom.level === 1;
@@ -342,9 +382,9 @@ function renderMap() {
     });
     return shape;
   });
-  const buildings = filters.pops ? pops.map((pop) =>
+  const buildings = pops.map((pop) =>
     svg('circle', {...position(pop), r: size(3), class: 'pop'},
-        `${pop.name} (${pop.operator})`)) : [];
+        `Fiber POP ${pop.name} (${pop.operator})`));
   // One path for all towers, because thousands of circles are slow to draw.
   const towers = svg('path', {class: 'masts', d: masts.map(([lat, lon]) => {
     const {cx, cy} = position({lat, lon});
@@ -496,8 +536,11 @@ function networkItem(network) {
     pillRow('home', 'Measured homes by province', provinces.map(({name, total, bad}) =>
       pill(name, bad ? `${total - bad}/${total}` : total, bad ? 'loss' : 'ok')), MAX_PROVINCE_PILLS));
   }
+  const drops = countDrops(network.id, pastIncidents, status.probes, Date.now());
+  const dropLine = drops && el('p', {className: 'body-small muted',
+    textContent: dropsText(drops), title: 'The count started on 29 December 2026.'});
   return el('li', {className: `net-card ${network.isBad ? 'bad' : ''} ${isOpen ? 'open' : ''}`},
-      button, ...rows);
+      button, dropLine, ...rows);
 }
 
 function renderNetworks() {
@@ -616,6 +659,8 @@ const pastRow = (item) => el('li', {className: 'past body-medium'}, categoryIcon
     el('span', {}, el('b', {textContent: item.place || item.towns?.join(', ') || item.province}),
         ` ${item.title}${item.customers ? `, ${item.customers} customers` : ''}`,
         item.note ? el('span', {className: 'muted', textContent: `: ${item.note}`}) : null,
+        item.towers ? el('span', {className: 'badge risk', textContent:
+          `${plural(item.towers, 'cell tower')} at risk`}) : null,
         item.zips.length ? el('span', {className: 'muted',
           textContent: ` ${item.zips.slice(0, 3).join(', ')}`}) : null),
     el('span', {className: 'body-small muted when', textContent: formatClock(item.started)}));
@@ -623,7 +668,7 @@ const pastRow = (item) => el('li', {className: 'past body-medium'}, categoryIcon
 /** Shows problems that came back, all changes, or all past incidents. */
 function renderHistory(now) {
   const recurring = findRecurring(pastIncidents, status.incidents);
-  const onNetworks = pastIncidents.filter((item) => item.network && !item.note);
+  const onNetworks = pastIncidents.filter((item) => item.network || item.owner);
   const drops = pastIncidents.filter((item) => item.note);
   byId('history-filter').replaceChildren(
       filterChip('history', 'recurring', `Came back ${recurring.length}`, 'recurring'),
@@ -738,12 +783,60 @@ function dutchText(blocks) {
   return box;
 }
 
+/** The networks that carry a service. */
+const SERVICE_NETWORKS = {internet: ['fiber', 'kpn', 'odf', 'dfn'], fwa: ['fwa'],
+  mobile: ['mobile'], phone: ['core']};
+/** Reports and past incidents in the dialog of a service. */
+const MAX_SERVICE_ROWS = 40;
+
+const dropsText = ({day, week, month}) => month ?
+  `Drops: ${day} in 24 hours, ${week} in 7 days, ${month} in 30 days` : 'No drops in 30 days';
+
+/** Lists the known issues of a service, its measurements, its reports, and its past. */
+function serviceContent(id, now) {
+  const note = (text) => el('p', {className: 'body-medium muted', textContent: text});
+  const active = status.incidents.filter((item) => affects(item, id) && item.level > 0);
+  const areas = ['mobile', 'fwa'].includes(id) ? areasAtRisk(status) : [];
+  const {text} = summarizeServices(status).find((service) => service.id === id);
+  const issues = section('Known issues', ...(areas.length ? [el('p', {className: 'body-medium'},
+      el('b', {textContent: `Power is out near Odido cell towers in ${areas.join(', ')}. `}),
+      'Mobile and Klik&Klaar (5G internet) can be slow or down there.')] : []),
+  active.length ? el('ol', {}, ...active.map((item) =>
+    incidentCard(item, now, CATEGORIES[categoryOf(item)].name))) : note(`${text}.`));
+  issues.className = active.length ? 'issues' : '';
+
+  const networks = networkGroups.flatMap((group) => group.networks)
+      .filter((network) => SERVICE_NETWORKS[id]?.includes(network.id));
+  const reports = problems.filter(({topic}) => topic?.fault && topic.service === id);
+  const past = pastIncidents.filter((item) => affectedPast(item, id));
+  return [issues,
+    networks.length ? section('Measured now', el('ul', {}, ...networks.map((network) => {
+      const drops = countDrops(network.id, pastIncidents, status.probes, now);
+      return el('li', {className: 'problem body-medium'}, el('b', {textContent: network.name}),
+          `: ${network.isBad ? 'trouble' : 'works'}. `,
+          drops ? el('span', {className: 'muted', textContent: `${dropsText(drops)}.`}) : null);
+    }))) : null,
+    ['tv', 'app'].includes(id) ? note('Each app has its own known issues, under Apps and TV software.') : null,
+    section('Customers report', reports.length ? el('ul', {}, ...reports.slice(0, MAX_SERVICE_ROWS)
+        .map((entry) => problemItem(entry, now))) : note('No fault reports in the past 30 days.')),
+    section('Past 30 days', past.length ? el('ol', {}, ...rowsByDay(
+        past.slice(0, MAX_SERVICE_ROWS), (item) => item.started, pastRow, now)) :
+      note('Nothing happened.'))];
+}
+
+function showService(id) {
+  openDialog(SERVICE_ICONS[id], SERVICES.find((service) => service.id === id).name,
+      ...serviceContent(id, Date.now()));
+  openService = id;
+}
+
 const section = (title, ...children) => el('section', {},
     el('h3', {className: 'title-medium', textContent: title}), ...children);
 
 function openDialog(iconName, title, ...content) {
   byId('product-icon').replaceChildren(icon(iconName));
   byId('product-title').textContent = title;
+  openService = '';
   byId('product-body').replaceChildren(...content.filter(Boolean));
   byId('product').showModal();
   byId('product-body').scrollTop = 0;
@@ -999,6 +1092,13 @@ function drawAll() {
   renderHistory(now);
   renderProducts(now);
   renderSources(now);
+  // A known issue must not look open in the dialog after it ended.
+  if (openService && byId('product').open) {
+    const body = byId('product-body');
+    const {scrollTop} = body;
+    body.replaceChildren(...serviceContent(openService, now).filter(Boolean));
+    body.scrollTop = scrollTop;
+  }
 }
 
 /** Finds the caller's area in the bundled table. Nothing is sent anywhere. */
@@ -1094,13 +1194,8 @@ function bindEvents() {
   });
   byId('check-clear').addEventListener('click', clearCaller);
   byId('alerts').addEventListener('click', toggleAlerts);
-  byId('show-pops').addEventListener('click', ({currentTarget}) => {
-    filters.pops = !filters.pops;
-    currentTarget.setAttribute('aria-pressed', String(filters.pops));
-    byId('pops-note').hidden = !filters.pops;
-    renderMap();
-  });
   byId('map').addEventListener('click', zoomAtClick);
+  bindMapDrag(byId('map'));
   byId('zoom-in').append(icon('add'));
   byId('zoom-in').addEventListener('click', () => zoomMap(2));
   byId('zoom-out').append(icon('remove'));

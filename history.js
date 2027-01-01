@@ -15,6 +15,41 @@ function separate(items) {
   return items.filter((item, i) => i === 0 || items[i - 1].started - item.started > HOUR_MS);
 }
 
+/** Tells whether a past incident mattered for a service. */
+export const affectedPast = ({type, service = ['power', 'gas'].includes(type) ? 'power' : 'internet',
+  towers}, wanted) => service === wanted || (towers > 0 && (wanted === 'mobile' || wanted === 'fwa'));
+
+const DAY_MS = 24 * HOUR_MS;
+/** A line that dropped this recently can still be flapping, and isn't in the history yet. */
+const RECENT_DROP_MS = 3 * HOUR_MS;
+
+/** Which lines belong to a network card. */
+const CARD_LINES = {
+  fiber: ({access, network}) => access === 'fiber' && !network,
+  fwa: ({access, network}) => access === '5G' && !network,
+  core: ({access}) => access === 'core' || access === 'VoIP',
+  kpn: ({owner}) => owner === 'KPN',
+  odf: ({owner}) => owner === 'Open Dutch Fiber',
+  dfn: ({owner}) => owner === 'Delta Fiber',
+};
+
+/**
+ * Counts how often the measured lines of a network dropped, in the past day,
+ * week, and month. Lines that Odido rents count for Odido and for the owner.
+ * @return {?{day: number, week: number, month: number}} Null without lines.
+ */
+export function countDrops(card, history, probes, now) {
+  const belongs = CARD_LINES[card];
+  if (!belongs) return null;
+  const current = probes.flatMap(({isp, access, owner, drops: [last] = []}) =>
+    last && now - last.ended < RECENT_DROP_MS ? [{access, owner, started: last.started,
+      network: isp === 'Odido' ? '' : owner, drops: last.count}] : []);
+  const all = [...current, ...history.filter((item) => item.drops)].filter(belongs);
+  const since = (days) => all.filter(({started}) => now - started < days * DAY_MS)
+      .reduce((sum, {drops}) => sum + drops, 0);
+  return {day: since(1), week: since(7), month: since(30)};
+}
+
 const areaOf = (zip) => zip.slice(0, 4);
 
 /**

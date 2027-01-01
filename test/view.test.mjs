@@ -18,7 +18,7 @@ test('summarizes the status for each service', () => {
   const services = (...args) => Object.fromEntries(
       view.summarizeServices(status(...args)).map((service) => [service.id, service.text]));
   assert.equal(services([]).internet, 'No known problems');
-  assert.equal(services([cut]).power, '1 outage');
+  assert.equal(services([cut]).power, '1 known issue');
   assert.equal(services([], {threads: false}).internet, 'Not fully checked');
   assert.equal(view.summarizeAll(status([cut])).text, 'No known Odido outage');
   assert.equal(view.summarizeAll(status([{type: 'official', service: 'mobile', level: 3}])).text,

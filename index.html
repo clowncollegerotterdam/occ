@@ -48,7 +48,7 @@
     <h2 id="online-title" class="title-small">Trouble at the service itself, probably not at Odido</h2>
     <ul id="online-list" class="chips"></ul>
   </section>
-  <div id="services" role="group" aria-label="Filter by service"></div>
+  <div id="services" role="group" aria-label="Known issues per service"></div>
 
   <div id="left" class="column">
     <section id="check" class="panel" aria-label="Result for the caller" aria-live="polite" hidden>
@@ -56,7 +56,6 @@
     </section>
     <section id="now" class="panel grow" aria-labelledby="now-title" tabindex="-1">
       <h2 id="now-title" class="title-medium">Happening now</h2>
-      <p id="now-note" class="known-verdict body-medium" hidden></p>
       <div id="provinces" class="chips" role="group" aria-label="Filter by province"></div>
       <ol id="incidents" class="scroll"></ol>
     </section>
@@ -77,13 +76,12 @@
             <li class="trouble"><span class="marker trouble"><svg class="icon" viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20m1 15h-2v-2h2zm0-4h-2V7h2z"/></svg></span><span id="map-trouble"></span></li>
             <li class="towers"><span class="marker towers"></span><span id="map-towers"></span></li>
             <li><i class="dot tower"></i>Odido cell tower</li>
+            <li title="A fault or power cut at a POP can stop the internet for that area. Only some are known."><i class="dot pop"></i>Fiber POP: where the fiber of an area comes together</li>
           </ul>
           <div class="map-tools">
-            <button type="button" id="show-pops" class="chip" aria-pressed="false" aria-describedby="pops-note">Fiber POPs</button>
             <button type="button" id="zoom-in" class="icon-button" aria-label="Zoom in on the map" title="Zoom in"></button>
             <button type="button" id="zoom-out" class="icon-button" aria-label="Zoom out on the map" title="Zoom out" disabled></button>
           </div>
-          <p id="pops-note" hidden>A POP is a building where the fiber of a whole area comes together. A fault or power cut there can stop the internet for that area. Only some are known.</p>
         </div>
       </div>
     </section>
@@ -101,7 +99,7 @@
     </section>
   </div>
   <section id="software" class="panel" aria-labelledby="software-title">
-    <h2 id="software-title" class="title-medium">App and TV software</h2>
+    <h2 id="software-title" class="title-medium">Apps and TV software</h2>
     <ul id="products"></ul>
   </section>
   <noscript><p>This page needs JavaScript to show the status.</p></noscript>

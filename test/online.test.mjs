@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import {affectedPast, countDrops} from '../history.js';
 import {ICONS} from '../icons.js';
 import {ONLINE_SERVICES, findServices, serviceByName} from '../online.js';
 import {HOUR, MINUTE} from '../scripts/lib/config.mjs';
-import {buildIncidents, pastDrops} from '../scripts/lib/incidents.mjs';
+import {buildIncidents, pastDrops, trackChanges} from '../scripts/lib/incidents.mjs';
 import {groupDrops} from '../scripts/lib/network.mjs';
 import * as online from '../scripts/lib/online.mjs';
 import {describeOnline} from '../view.js';
@@ -92,4 +93,34 @@ test('ignores small loss, and faults of the probe itself', () => {
   assert.deepEqual(withDrops(drop(1, 50, 5))[0].drops, []);
   assert.deepEqual(withDrops(drop(1, 50), drop(2, 50), drop(3, 50))[0].drops, []);
   assert.equal(withDrops(drop(1, 50), drop(2, 50))[0].drops.length, 1);
+});
+
+test('counts drops per network over a day, a week, and a month', () => {
+  const probes = withDrops(drop(1, 60), drop(2, 20));
+  const past = (days, fields) => ({started: NOW - days * 24 * HOUR, drops: 2, network: '', access: 'fiber', owner: '', ...fields});
+  const history = [past(2, {owner: 'Open Dutch Fiber'}), past(20, {}), past(3, {owner: 'Open Dutch Fiber', network: 'Open Dutch Fiber'}),
+    {started: NOW, title: 'Power outage'}];
+  const count = (card) => Object.values(countDrops(card, history, probes, NOW));
+  assert.deepEqual(count('fiber'), [1, 3, 5]);
+  assert.deepEqual(count('odf'), [0, 4, 4]); // Also Odido's line over ODF.
+  assert.deepEqual(count('kpn'), [1, 1, 1]);
+  assert.equal(countDrops('mobile', history, probes, NOW), null);
+});
+
+test('knows which services a past outage affected', () => {
+  const hits = (past) => ['power', 'mobile', 'fwa', 'internet'].filter((id) => affectedPast(past, id));
+  assert.deepEqual(hits({type: 'power', service: 'power', towers: 2}), ['power', 'mobile', 'fwa']);
+  assert.deepEqual(hits({type: 'power'}), ['power']); // Logged before services were.
+  assert.deepEqual(hits({type: 'probe', service: 'fwa', towers: 0}), ['fwa']);
+});
+
+test('keeps a power cut near a tower in the history when it is over', () => {
+  const state = {incidents: []};
+  const power = [{id: 'x', operator: 'Stedin', energy: 'power', planned: false, place: 'Delft', zips: ['2611 AA'],
+    streets: [], customers: '', started: NOW, eta: null}];
+  const context = {geo: {'2611 AA': {lat: 52, lon: 4.3, town: 'Delft', province: 'Zuid-Holland'}}, masts: [[52, 4.3, 7, '2611 AB']]};
+  trackChanges(buildIncidents({power}, context, NOW), state, {}, NOW);
+  assert.deepEqual(state.incidents.map(({towers}) => towers.length), [1]);
+  trackChanges([], state, {}, NOW + HOUR);
+  assert.deepEqual(state.history.map(({towers, place, zips}) => [towers, place, zips[0]]), [[1, 'Delft', '2611 AA']]);
 });
