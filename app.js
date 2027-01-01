@@ -11,10 +11,10 @@ import {
 } from './problems.js';
 import {
   CATEGORIES, MINUTE, SERVICES, affects, areasAtRisk, categoryOf, countMasts, describeFreshness,
-  describeOnline, distanceKm, formatAge, formatClock, formatDay, formatDuration, formatTime,
-  hasTowerRisk, isNew, isOld, isPlannedNow, isRecentRelease, matchPlace, networkBadge, networkNote,
-  onlineText,
-  spotsOf, summarizeAll, summarizeNetworks, summarizeServices, ticketNote, translateStatus,
+  describeOnline, distanceKm, formatAge, formatClock, formatDay, formatDuration, formatPeriod,
+  formatTime, hasTowerRisk, isNew, isOld, isPlannedNow, isRecentRelease, matchPlace, networkBadge,
+  networkNote, onlineText, spotsOf, summarizeAll, summarizeNetworks, summarizeServices,
+  ticketNote, translateStatus,
 } from './view.js';
 
 const IS_LOCAL = ['localhost', '127.0.0.1'].includes(location.hostname);
@@ -210,14 +210,12 @@ function incidentCard(item, now, label = '', isDetailed = false) {
       textContent: `${ordinal(earlier.items.length + 1)} in 30 days`}));
   }
   if (isNew(item, now)) what.append(el('span', {className: 'badge', textContent: 'New'}));
-  const start = item.started ? formatTime(item.started, now) : '';
-  const end = item.eta ? `until ${formatTime(item.eta, now)}` : '';
   const arrow = svg('svg', {viewBox: '0 0 24 24', class: 'arrow'});
   arrow.append(svg('path', {d: 'm6 9 6 6 6-6'}));
   const summary = el('button', {type: 'button', className: 'summary'},
       el('span', {className: `marker ${category} ${item.level ? '' : 'ended'}`,
         title: CATEGORIES[category].name}, icon(CATEGORIES[category].icon)), what,
-      el('span', {className: 'when body-small muted', textContent: [start, end].join(' ').trim()}),
+      el('span', {className: 'when body-small muted', textContent: formatPeriod(item.started, item.eta, now)}),
       arrow);
 
   const facts = [
@@ -504,9 +502,13 @@ function renderMap() {
     });
     return shape;
   });
-  const buildings = pops.map((pop) =>
-    svg('circle', {...position(pop), r: size(3), class: 'pop'},
-        `Fiber POP ${pop.name} (${pop.operator})`));
+  const buildings = pops.map((pop) => {
+    const key = `pop:${pop.lat},${pop.lon}`;
+    const dot = svg('circle', {...position(pop), r: size(picked === key ? 6 : 3), class: 'pop'},
+        `Fiber POP ${pop.name} (${pop.operator})`);
+    dot.addEventListener('click', () => pick(key, position(pop)));
+    return dot;
+  });
   // One path for all towers, because thousands of circles are slow to draw.
   const towers = svg('path', {class: 'masts', d: masts.map(([lat, lon]) => {
     const {cx, cy} = position({lat, lon});
@@ -658,8 +660,7 @@ function networkItem(network) {
       pill(name, bad ? `${total - bad}/${total}` : total, bad ? 'loss' : 'ok')), MAX_PROVINCE_PILLS));
   }
   const drops = countDrops(network.id, pastIncidents, status.probes, status.at);
-  const dropLine = drops && el('p', {className: 'body-small muted',
-    textContent: dropsText(drops), title: 'The count started on 29 December 2026.'});
+  const dropLine = drops && el('p', {className: 'body-small muted', textContent: dropsText(drops)});
   return el('li', {className: `net-card ${network.isBad ? 'bad' : ''} ${isOpen ? 'open' : ''}`},
       button, dropLine, ...rows);
 }
@@ -710,7 +711,7 @@ function topicItem({topic}, now) {
   return el('li', {className: 'problem body-medium'},
       el('p', {}, el('span', {className: `kind ${state}`, textContent: label}),
           Object.assign(link(topic.url, topic.title), {lang: 'nl'})),
-      extract && el('p', {className: 'extract body-small', title: extract},
+      extract && el('p', {className: 'extract body-small'},
           topic.answer ? el('b', {textContent: 'Answer: '}) : null,
           el('span', {lang: 'nl', textContent: extract})),
       el('p', {className: 'body-small muted', textContent: facts.join(' · ')}));

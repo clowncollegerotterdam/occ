@@ -79,3 +79,12 @@ test('does not present old data as current', () => {
   assert.deepEqual([HOUR / 3, 3 * HOUR, 70 * HOUR].map(view.formatDuration),
       ['20 min', '3 h', '3 days']);
 });
+
+test('names a day only once in a period', () => {
+  const start = NOW - 24 * HOUR;
+  assert.equal(view.formatPeriod(start, start + 2 * HOUR, NOW), '31 Dec, 17:45–19:45');
+  assert.equal(view.formatPeriod(NOW - HOUR, NOW, NOW), '16:45–17:45');
+  assert.equal(view.formatPeriod(start, NOW, NOW), '31 Dec, 17:45 until 17:45');
+  assert.equal(view.formatPeriod(null, NOW, NOW), 'until 17:45');
+  assert.equal(view.formatPeriod(null, null, NOW), '');
+});

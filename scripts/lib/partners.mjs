@@ -41,6 +41,20 @@ export function networkIn(text) {
         /\b(glasdraad|fiber operator)\b/i.test(text) ? 'Glasdraad' : '';
 }
 
+const CARRIER_RE = new RegExp('\\b(?:open dutch fiber|odf|wba|dfn)\\b|' +
+    '\\b(?:kpn|delta)[- ]?(?:netwerk|network|lijn|line|glasvezel|fiber|aansluiting|kabel|monteur)|' +
+    '\\b(?:netwerk|network|lijn|line|glasvezel|fiber|aansluiting|kabel|monteur)s? ' +
+    '(?:van|via|over|of) (?:de )?(?:kpn|delta)\\b', 'i');
+
+/**
+ * Names the network that a customer of Odido says the line runs over. The name of
+ * a company alone isn't enough, because many customers write that they left KPN.
+ */
+export function carrierIn(text) {
+  const [found = ''] = CARRIER_RE.exec(text) ?? [];
+  return /^wba$/i.test(found) ? 'KPN' : /^dfn$/i.test(found) ? 'Delta Fiber' : networkIn(found);
+}
+
 /** Reads the topics on Delta's user forum. Its dates are in English. */
 export function parseDeltaForum(html) {
   if (!html.includes('forum-caption')) throw new Error('Page not recognized');

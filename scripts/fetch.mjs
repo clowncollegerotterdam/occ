@@ -24,7 +24,7 @@ import {
 } from './lib/network.mjs';
 import {
   collectMaintenance, collectPartnerTopics, collectProviderNotices, collectReportCounts,
-  collectSharedTopics, networkIn,
+  carrierIn, collectSharedTopics,
 } from './lib/partners.mjs';
 import {
   collectIdeal, collectLive, collectLogius, collectOverview, collectStoringNu, liveServices,
@@ -136,7 +136,7 @@ function publicTopic(topic, now) {
     hasOdidoReply = false, active, created, service, fault, zip, town, province, answer} = topic;
   return {id, title, url, board, summary, devices, replies, views, solved, hasOdidoReply, active,
     created, service, fault, zip, town, province, answer, live: isLive(topic, now),
-    carrier: networkIn(`${title} ${summary}`)};
+    carrier: carrierIn(`${title} ${summary}`)};
 }
 
 /** Reads the firmware of TV equipment from Odido's own changelog. */

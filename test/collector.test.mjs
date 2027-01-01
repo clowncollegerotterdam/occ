@@ -375,3 +375,12 @@ test('summarizes a report without greetings or personal data', () => {
       'Ik ben al jaren klant en het beeld bevriest');
   assert.equal(summarize('Kort.', 'x'), '');
 });
+
+test('does not put an outage of last evening in the future', () => {
+  const midnight = Date.parse('2027-01-01T23:40:00Z'); // 00:40 in the Netherlands.
+  const outage = (cause) => ({outageNumber: 1, energyType: 'Elektriciteit', cause,
+    reportTime: 'Vandaag om 23:29u', affectedPlaces: 'Leeuwarden', affectedPostalCodes: '8924 HL'});
+  const started = (cause) => parseLiander({outages: [outage(cause)]}, midnight)[0].started;
+  assert.equal(started('Kabel'), Date.parse('2027-01-01T22:29:00Z'));
+  assert.equal(started('Gepland werk'), Date.parse('2027-01-02T22:29:00Z'));
+});

@@ -1,5 +1,5 @@
 /** Power and gas interruptions from the Dutch grid operators. */
-import {LIMITS} from './config.mjs';
+import {DAY, HOUR, LIMITS} from './config.mjs';
 import {getJson, getText, mapLimited} from './http.mjs';
 import {htmlToText, parseDutchTime, placeName, postcode} from './text.mjs';
 
@@ -12,6 +12,8 @@ const WESTLAND_URL = 'https://hestia.westlandinfra.nl/ords/f?p=165:500';
  */
 function interruption(operator, fields) {
   const zips = [...new Set((fields.zips ?? []).map(postcode).filter(Boolean))];
+  // Just after midnight, a site can still say "today" about yesterday evening.
+  const isTomorrow = !fields.planned && fields.started > (fields.now ?? Infinity) + HOUR;
   return {
     id: `${operator}:${fields.id}`,
     operator,
@@ -21,7 +23,7 @@ function interruption(operator, fields) {
     zips: zips.slice(0, 60),
     streets: (fields.streets ?? []).map((s) => s.trim()).filter(Boolean).slice(0, 8),
     customers: fields.customers ?? null,
-    started: fields.started ?? null,
+    started: isTomorrow ? fields.started - DAY : fields.started ?? null,
     eta: fields.eta ?? null,
     status: fields.status ?? '',
     url: fields.url,
@@ -30,6 +32,7 @@ function interruption(operator, fields) {
 
 export function parseLiander(data, now) {
   return data.outages.map((item) => interruption('Liander', {
+    now,
     id: item.outageNumber,
     planned: /gepland/i.test(item.cause ?? ''),
     energy: item.energyType,

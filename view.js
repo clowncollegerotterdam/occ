@@ -79,6 +79,14 @@ export function formatTime(time, now) {
     `${formatDay(time)}, ${formatClock(time)}`;
 }
 
+/** Writes a period, and names a day only once: "1 Jan, 14:50–17:15". */
+export function formatPeriod(start, end, now) {
+  if (!end) return start ? formatTime(start, now) : '';
+  if (!start) return `until ${formatTime(end, now)}`;
+  return formatDay(start) === formatDay(end) ? `${formatTime(start, now)}–${formatClock(end)}` :
+    `${formatTime(start, now)} until ${formatTime(end, now)}`;
+}
+
 /** Writes how long something took, such as "45 min" or "3 h". */
 export function formatDuration(ms) {
   const minutes = Math.round(ms / MINUTE);

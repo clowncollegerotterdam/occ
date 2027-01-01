@@ -186,3 +186,11 @@ test('counts mobile trouble at Simpel as a signal for Odido’s network', () => 
   assert.deepEqual([item.service, item.source, item.level], ['mobile', 'shared', 1]);
   assert.match(networkNote(item), /^Simpel uses Odido’s mobile network/);
 });
+
+test('finds the network of a line, and not a provider that somebody left', () => {
+  const names = ['Storing via ODF', 'Glasvezel van KPN ligt eruit', 'KPN-netwerk', 'over WBA', 'Delta glasvezel']
+      .map(partners.carrierIn);
+  assert.deepEqual(names, ['Open Dutch Fiber', 'KPN', 'KPN', 'KPN', 'Delta Fiber']);
+  assert.equal(partners.carrierIn('I recently switched my home internet from KPN to Odido'), '');
+  assert.equal(partners.carrierIn('Overgestapt van Delta'), '');
+});
