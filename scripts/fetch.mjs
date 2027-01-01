@@ -63,6 +63,7 @@ const SOURCES = [
       stedin: 'https://www.stedin.net/storing-en-onderhoud',
       enexis: 'https://www.enexis.nl/storingen-en-onderhoud',
       coteq: 'https://coteqnetbeheer.nl/storingsoverzicht',
+      westland: 'https://hestia.westlandinfra.nl/ords/f?p=165:500',
     }[id]})),
 ];
 
@@ -139,8 +140,8 @@ async function main() {
     events: state.events.slice(0, MAX_EVENTS_SHOWN),
     threads: latest('threads') ?? [],
     probes: latest('pingscope') ?? [],
-    atlas: {online: latest('atlas')?.online ?? null,
-      offline: latest('atlas')?.offline.length ?? null},
+    atlas: (latest('atlas') ?? []).map(({asn, name, online, offline, state: atlasState}) => (
+      {asn, name, online, offline: offline.length, state: atlasState})),
     routing: latest('routing') ?? [],
     reach: latest('reach') ?? [],
     apps: latest('apps') ?? [],

@@ -4,6 +4,7 @@ import {getJson, getText, mapLimited} from './http.mjs';
 import {htmlToText, parseDutchTime, placeName, postcode} from './text.mjs';
 
 const PARALLEL_PLACES = 4;
+const WESTLAND_URL = 'https://hestia.westlandinfra.nl/ords/f?p=165:500';
 
 /**
  * Describes one interruption in the same way for every operator.
@@ -100,7 +101,8 @@ export function parseCoteq(html) {
   const start = text.indexOf('Storingen Het kan gebeuren');
   const end = text.search(/\d+ Opgeloste storingen/i);
   if (start < 0 || end < 0) throw new Error('Page not recognized');
-  const block = /Postcodes?\s+((?:[1-9]\d{3} ?[A-Z]{2}[\s,]*)+)\s*Van\s+([\d-]+ \| [\d:]+)(?:\s*Tot\s+([\d-]+ \| [\d:]+))?\s*Plaats en wijk\/buurt\s+(.+?)\s+Getroffen klanten\s+(\S+)/g;
+  // The text has single spaces, so the pattern needs no open-ended gaps.
+  const block = /Postcodes? ((?:[1-9]\d{3} ?[A-Z]{2},? )+)Van ([\d-]+ \| [\d:]+)(?: Tot ([\d-]+ \| [\d:]+))? Plaats en wijk\/buurt ([^|]{1,80}?) Getroffen klanten (\S+)/g;
   return [...text.slice(start, end).matchAll(block)]
       .map(([, zips, from, to, place, customers]) => interruption('Coteq', {
         id: `${zips.slice(0, 7).replace(/\s/g, '')}-${from.replace(/\D/g, '')}`,
@@ -112,6 +114,27 @@ export function parseCoteq(html) {
         eta: parseDutchTime(to),
         url: 'https://coteqnetbeheer.nl/storingsoverzicht',
       }));
+}
+
+/** Reads Westland Infra's table, which lists recent and current interruptions. */
+export function parseWestland(html, now) {
+  if (!/storingsoverzicht/i.test(html) || !/DATUM_EINDE|geen/i.test(html)) {
+    throw new Error('Page not recognized');
+  }
+  const rows = [...html.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/g)].map(([, row]) =>
+    Object.fromEntries([...row.matchAll(/headers="([A-Z_]+)"[^>]*>([\s\S]*?)<\/td>/g)]
+        .map(([, name, cell]) => [name, htmlToText(cell)])));
+  // Dates look like "21-DEC-2026 06:33"; the parser expects "21 dec 2026".
+  const time = (text = '') => parseDutchTime(text.replace(/-([A-Z]{3})-/,
+      (match, month) => ` ${({MAR: 'maa', MAY: 'mei', OCT: 'okt'})[month] ?? month} `));
+  return rows.filter((row) => row.PLAATS).map((row) => interruption('Westland Infra', {
+    id: `${row.POSTCODE}-${row.DATUM_BEGIN}`.replace(/\W+/g, ''),
+    energy: /leiding/i.test(row.OMSCHRIJVING) ? 'gas' : 'power',
+    place: row.PLAATS, zips: [row.POSTCODE], streets: [row.LOCATIE ?? ''],
+    customers: row.KLANTEN || null,
+    started: time(row.DATUM_BEGIN), eta: time(row.DATUM_EINDE),
+    url: WESTLAND_URL,
+  })).filter((item) => !item.eta || item.eta > now);
 }
 
 async function liander(now) {
@@ -144,6 +167,10 @@ async function coteq() {
   return parseCoteq(await getText('https://coteqnetbeheer.nl/storingsoverzicht'));
 }
 
+async function westland(now) {
+  return parseWestland(await getText(WESTLAND_URL), now);
+}
+
 /** Combines an interruption that is listed under several places. */
 export function dedupe(items) {
   const byId = new Map();
@@ -160,4 +187,5 @@ export const GRID_OPERATORS = [
   {id: 'stedin', name: 'Stedin', collect: stedin},
   {id: 'enexis', name: 'Enexis', collect: enexis},
   {id: 'coteq', name: 'Coteq', collect: coteq},
+  {id: 'westland', name: 'Westland Infra', collect: westland},
 ];

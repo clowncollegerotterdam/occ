@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import test from 'node:test';
+import {Places, findPostcode} from '../places.js';
 import * as view from '../view.js';
 
 const NOW = Date.parse('2027-01-01T16:45:00Z');
-const sources = ['threads', 'pingscope', 'reach', 'routing', 'topics', 'liander', 'stedin', 'enexis']
+const sources = ['threads', 'pingscope', 'reach', 'routing', 'atlas', 'topics', 'liander', 'stedin', 'enexis']
     .map((id) => ({id, ok: true}));
 const cut = {id: 'a', type: 'power', service: 'power', level: 1, title: 'Power outage',
   place: 'Amsterdam', province: 'Noord-Holland', zips: ['1012 HX'], lat: 52.374, lon: 4.898,
@@ -32,12 +34,21 @@ test('matches a caller from exact postcode to wider area', () => {
   assert.equal(rank({town: 'Zwolle'}, {level: 3, title: 'x'}), 4);
 });
 
-test('reads postcodes and towns, and refuses house numbers', () => {
-  assert.deepEqual(view.parsePlace('1012hx'), {area: '1012', zip: '1012 HX'});
-  assert.deepEqual(view.parsePlace('1012'), {area: '1012', zip: ''});
-  assert.deepEqual(view.parsePlace(' \'s-Gravenhage '), {town: '\'s-Gravenhage'});
-  assert.equal(view.parsePlace('1012 HX 25'), null);
-  assert.equal(view.parsePlace('<b>'), null);
+test('finds the caller without a house number and without a request', () => {
+  const places = new Places(JSON.parse(
+      fs.readFileSync(new URL('../data/places.json', import.meta.url), 'utf8')));
+  assert.deepEqual(findPostcode('1012hx 25'), {area: '1012', zip: '1012 HX'});
+  assert.equal(places.area('1012').town, 'Amsterdam');
+  assert.equal(places.town('den bosch').province, 'Noord-Brabant');
+  assert.equal(places.town('Qwertystad'), null);
+});
+
+test('summarizes measurements per network', () => {
+  const probe = (fields) => ({name: 'x', isp: 'Odido', access: 'fiber', owner: 'KPN', state: 'ok', ms: 5, ...fields});
+  const [odido, owners] = view.summarizeNetworks({routing: [], atlas: [{asn: 1136, online: 9, state: 'ok'}],
+    probes: [probe({}), probe({state: 'loss'}), probe({state: 'dead'}), probe({isp: 'Freedom'})]});
+  assert.deepEqual([odido.rows[0].working, odido.rows[0].lines, odido.rows[0].isBad], [1, 2, true]);
+  assert.deepEqual([owners.rows[0].working, owners.rows[0].lines, owners.rows[0].homes], [2, 3, 9]);
 });
 
 test('warns about late data during work hours only', () => {

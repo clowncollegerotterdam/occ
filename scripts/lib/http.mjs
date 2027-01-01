@@ -13,6 +13,7 @@ const ALLOWED_HOSTS = new Set([
   'coteqnetbeheer.nl',
   'feeds.meteoalarm.org',
   'freedom.nl',
+  'hestia.westlandinfra.nl',
   'itunes.apple.com',
   'smokeping.hostio.solutions',
   'stat.ripe.net',

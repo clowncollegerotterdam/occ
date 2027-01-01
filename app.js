@@ -1,14 +1,14 @@
 /** Outage monitor page: loads the status every minute and draws it. */
+import {Places, findPostcode} from './places.js';
 import {
   MINUTE, SERVICES, describeFreshness, distanceKm, formatAge, formatClock, formatDay,
-  formatTime, isNew, matchPlace, parsePlace, summarizeAll, summarizeLines,
-  summarizeServices, ticketNote, translateStatus,
+  formatTime, isNew, matchPlace, summarizeAll, summarizeNetworks, summarizeServices,
+  ticketNote, translateStatus,
 } from './view.js';
 
 const IS_LOCAL = ['localhost', '127.0.0.1'].includes(location.hostname);
 const STATUS_URL = IS_LOCAL ? 'out/status.json' :
   'https://raw.githubusercontent.com/clowncollegerotterdam/occ/data/status.json';
-const PDOK_URL = 'https://api.pdok.nl/bzk/locatieserver/search/v3_1/free';
 const POLL_MS = MINUTE;
 const TIMEOUT_MS = 15_000;
 const TOPICS_PER_PAGE = 12;
@@ -19,18 +19,20 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
 /** Checks that an agent can do by hand, for what no public feed offers. */
 const MANUAL_CHECKS = [
   ['Odido outage check', 'https://www.odido.nl/storingen-en-onderhoud'],
-  ['KPN network', 'https://www.kpn.com/service/storingen'],
-  ['All power and gas outages', 'https://energieonderbrekingen.nl/'],
+  ['KPN', 'https://www.kpn.com/service/storingen'],
+  ['Delta', 'https://www.delta.nl/klantenservice/storingen/'],
+  ['Power and gas', 'https://gasenstroomstoringen.nl/'],
   ['Allestoringen', 'https://allestoringen.nl/storing/odido/'],
 ];
 
 const byId = (id) => document.getElementById(id);
+const filters = {service: '', province: '', topics: 'live', pops: false};
 let status = null;
 let map = null;
 let pops = [];
-/** The caller's area, if the agent checked one. */
+let places = null;
+/** The caller's area, if the agent entered one. */
 let caller = null;
-let checkId = 0;
 let topicsShown = TOPICS_PER_PAGE;
 let alertsOn = false;
 let knownIds = null;
@@ -43,6 +45,18 @@ function el(tag, props = {}, ...children) {
   return node;
 }
 
+/** Creates a chip that filters the page, and marks the active one. */
+function filterChip(key, value, text) {
+  const chip = el('button', {type: 'button', className: 'chip', textContent: text});
+  chip.setAttribute('aria-pressed', String(filters[key] === value));
+  chip.addEventListener('click', () => {
+    // A second click on the active chip turns the filter off.
+    filters[key] = filters[key] === value ? '' : value;
+    render();
+  });
+  return chip;
+}
+
 function svg(tag, attributes, text) {
   const node = document.createElementNS(SVG_NS, tag);
   for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, value);
@@ -51,9 +65,9 @@ function svg(tag, attributes, text) {
 }
 
 /** Creates an external link, or plain text if the address is not HTTPS. */
-function link(href, text) {
+function link(href, text, className = '') {
   return /^https:\/\//.test(href) ?
-    el('a', {href, textContent: text, target: '_blank', rel: 'noopener noreferrer'}) :
+    el('a', {href, textContent: text, className, target: '_blank', rel: 'noopener noreferrer'}) :
     el('span', {textContent: text});
 }
 
@@ -77,8 +91,8 @@ async function copy(button, text) {
 function incidentCard(item, now, label) {
   const where = [item.place, item.place === item.province ? '' : item.province]
       .filter(Boolean).join(', ');
-  const title = el('h3', {}, where ? `${item.title} in ${where}` : item.title);
-  if (isNew(item, now)) title.append(el('span', {className: 'new', textContent: 'New'}));
+  const title = el('h3', {className: 'title-medium'}, where ? `${item.title} in ${where}` : item.title);
+  if (isNew(item, now)) title.append(el('span', {className: 'badge', textContent: 'New'}));
   const facts = [
     label,
     item.zips?.length ? item.zips.slice(0, 6).join(', ') +
@@ -88,30 +102,34 @@ function incidentCard(item, now, label) {
     item.eta ? `${item.eta < now ? 'Expected end was' : 'Expected end'} ${formatTime(item.eta, now)}` : '',
     item.stale ? 'The source stopped answering; this was its last report' : '',
   ].filter(Boolean);
-  const copyButton = el('button', {type: 'button', textContent: 'Copy note'});
+  const copyButton = el('button', {type: 'button', className: 'text-button', textContent: 'Copy note'});
   copyButton.addEventListener('click', () => copy(copyButton, ticketNote(item, Date.now())));
-  const card = el('li', {className: 'incident'},
+  const card = el('li', {className: 'incident list-item'},
       el('i', {className: `dot level-${item.level}`}), title,
-      el('p', {className: 'when meta', textContent: item.started ?
+      el('p', {className: 'when body-medium muted', textContent: item.started ?
         `Since ${formatTime(item.started, now)}` : item.seen ? `Seen ${formatTime(item.seen, now)}` : ''}),
       el('div', {className: 'body'},
-          facts.length ? el('p', {className: 'meta', textContent: facts.join(' · ')}) : null,
-          item.detail ? el('p', {textContent: item.detail}) : null,
-          el('p', {className: 'actions'}, link(item.url, 'Source'), copyButton)));
+          facts.length ? el('p', {className: 'body-medium muted', textContent: facts.join(' · ')}) : null,
+          item.detail ? el('p', {className: 'body-medium', textContent: item.detail}) : null,
+          el('p', {className: 'actions'}, link(item.url, 'Source', 'text-button'), copyButton)));
   card.dataset.id = item.id;
   return card;
 }
 
-const empty = (text) => el('li', {className: 'empty', textContent: text});
+const empty = (text) => el('li', {className: 'list-item body-medium muted', textContent: text});
 
 function renderSummary() {
   const summary = summarizeAll(status);
   const headline = byId('headline');
   headline.textContent = summary.text;
-  headline.className = `level-${summary.level}`;
-  byId('services').replaceChildren(...summarizeServices(status).map(({name, text, level}) =>
-    el('li', {className: `level-${level}`},
-        el('strong', {textContent: name}), el('span', {textContent: text}))));
+  headline.className = `headline level-${summary.level}`;
+  byId('services').replaceChildren(...summarizeServices(status).map(({id, name, text, level}) => {
+    const tile = filterChip('service', id, '');
+    tile.className = `tile level-${level}`;
+    tile.append(el('strong', {className: 'title-medium', textContent: name}),
+        el('span', {className: 'body-medium', textContent: text}));
+    return tile;
+  }));
   const attention = status.incidents.filter((item) => item.level >= 2).length;
   document.title = `${attention ? `(${attention}) ` : ''}Odido outage monitor`;
 }
@@ -121,27 +139,28 @@ function renderAge() {
   if (!status) return;
   const {text, late} = describeFreshness(status, Date.now());
   age.textContent = loadError ? `${text}. The last refresh failed; trying again.` : text;
-  age.className = late || loadError ? 'old' : '';
+  age.className = `body-medium ${late || loadError ? 'late' : 'muted'}`;
 }
 
 function visibleIncidents() {
-  const service = byId('service').value;
-  const province = byId('province').value;
+  const {service, province} = filters;
   return status.incidents.filter((item) => (!service || item.service === service) &&
       (!province || !item.province || item.province === province));
 }
 
 function renderIncidents(now) {
+  // Planned work goes last; the collector already sorts by importance.
   const items = visibleIncidents();
-  const active = items.filter((item) => item.level > 0);
-  const rest = items.filter((item) => item.level === 0);
-  byId('now-title').textContent = `Happening now (${active.length})`;
-  byId('incidents').replaceChildren(...(active.length ?
-    active.map((item) => incidentCard(item, now)) :
+  const active = items.filter((item) => item.level > 0).length;
+  byId('now-title').textContent = `Happening now (${active})`;
+  byId('incidents').replaceChildren(...(items.length ?
+    items.map((item) => incidentCard(item, now)) :
     [empty('Nothing is reported for this selection.')]));
-  byId('planned-title').textContent = `Planned work and overdue listings (${rest.length})`;
-  byId('planned-box').hidden = !rest.length;
-  byId('planned').replaceChildren(...rest.map((item) => incidentCard(item, now)));
+  const counts = Map.groupBy(status.incidents.filter((item) => item.province && item.level > 0 &&
+      (!filters.service || item.service === filters.service)), (item) => item.province);
+  if (filters.province && !counts.has(filters.province)) counts.set(filters.province, []);
+  byId('provinces').replaceChildren(...[...counts].sort(([a], [b]) => a.localeCompare(b))
+      .map(([name, group]) => filterChip('province', name, `${name} ${group.length}`)));
 }
 
 function renderMap() {
@@ -150,8 +169,15 @@ function renderMap() {
   root.setAttribute('viewBox', `0 0 ${map.width} ${map.height}`);
   const position = ({lat, lon}) => ({cx: ((lon - map.west) * map.xScale).toFixed(1),
     cy: ((map.north - lat) * map.yScale).toFixed(1)});
-  const shapes = map.provinces.map(({path}) => svg('path', {d: path}));
-  const buildings = byId('show-pops').checked ? pops.map((pop) =>
+  const shapes = map.provinces.map(({name, path}) => {
+    const shape = svg('path', {d: path, class: name === filters.province ? 'picked' : ''}, name);
+    shape.addEventListener('click', () => {
+      filters.province = filters.province === name ? '' : name;
+      render();
+    });
+    return shape;
+  });
+  const buildings = filters.pops ? pops.map((pop) =>
     svg('circle', {...position(pop), r: 1.8, class: 'pop'}, `${pop.name} (${pop.operator})`)) : [];
   const incidents = visibleIncidents().filter((item) => item.lat && item.level > 0)
       .reverse().map((item) => {
@@ -172,28 +198,27 @@ function pick(id) {
   }
 }
 
-function renderLines() {
-  const lines = summarizeLines(status.probes);
-  byId('lines').replaceChildren(
-      el('thead', {}, row(['Line', 'Working', 'Delay'], 'th')),
-      el('tbody', {}, ...lines.map((line) => row([line.name,
-        el('td', {
-          className: line.bad.length ? 'bad' : '', title: line.bad.join(', '),
-          textContent: `${line.total - line.bad.length} of ${line.total}`,
-        }),
-        line.ms === null ? '–' : `${Math.round(line.ms)} ms`]))));
-  const dead = status.probes.filter((probe) => probe.state === 'dead');
-  const notes = [`${status.atlas.online ?? 'No'} RIPE Atlas probes are online on Odido lines` +
-      (status.atlas.offline ? `; ${status.atlas.offline} dropped off in the last 3 hours.` : '.')];
-  for (const network of status.routing) {
-    notes.push(`AS${network.asn} (${network.name}): ` +
-        `visible to ${network.visiblePct}% of observers.`);
-  }
-  if (dead.length) {
-    notes.push(`Not counted, because they have been silent for over a day: ${
-      dead.map((probe) => probe.name).join(', ')}.`);
-  }
-  byId('lines-note').textContent = notes.join(' ');
+function renderNetworks() {
+  const body = summarizeNetworks(status).flatMap(({title, rows}) => [
+    el('tr', {}, el('th', {colSpan: 4, className: 'label-large group', textContent: title})),
+    ...rows.map((network) => {
+      const lines = el('td', {className: network.isBad ? 'bad' : '', title: network.bad.join(', '),
+        textContent: network.lines ? `${network.working}/${network.lines}` : '–'});
+      return row([network.name, lines, network.homes ?? '–',
+        network.ms === null ? '–' : `${Math.round(network.ms)} ms`]);
+    }),
+  ]);
+  byId('networks').replaceChildren(
+      el('thead', {}, row(['', 'Lines OK', 'Homes online', 'Delay'], 'th')),
+      el('tbody', {}, ...body));
+  const dead = status.probes.filter((probe) => probe.state === 'dead').map((probe) => probe.name);
+  const reduced = status.routing.filter((network) => network.state === 'reduced')
+      .map((network) => network.name);
+  byId('networks-note').textContent = [
+    reduced.length ? `Partly unreachable from the internet: ${reduced.join(', ')}.` :
+      'All networks are fully visible on the internet.',
+    dead.length ? `Broken probes that don’t count: ${dead.join(', ')}.` : '',
+  ].join(' ');
 }
 
 function topicItem(topic, now) {
@@ -205,14 +230,14 @@ function topicItem(topic, now) {
     `${topic.replies} ${topic.replies === 1 ? 'reply' : 'replies'}`,
     topic.solved ? 'solved' : '',
   ].filter(Boolean);
-  return el('li', {}, link(topic.url, topic.title),
-      el('p', {className: 'meta', textContent: facts.join(' · ')}),
-      topic.answer ? el('p', {className: 'answer', textContent: `Answer: ${topic.answer}`}) : null);
+  return el('li', {className: 'list-item'}, link(topic.url, topic.title, 'title-medium'),
+      el('p', {className: 'body-medium muted', textContent: facts.join(' · ')}),
+      topic.answer ? el('p', {className: 'body-medium', textContent: `Answer: ${topic.answer}`}) : null);
 }
 
 function renderTopics(now) {
   const words = byId('topic-search').value.toLowerCase().split(/\s+/).filter(Boolean);
-  const filters = {
+  const lists = {
     live: (topic) => topic.live,
     faults: (topic) => topic.fault,
     solved: (topic) => topic.fault && topic.answer,
@@ -222,7 +247,7 @@ function renderTopics(now) {
   const matches = status.topics.filter((topic) => words.length ?
     words.every((word) => `${topic.title} ${topic.town} ${topic.zip} ${topic.answer}`
         .toLowerCase().includes(word)) :
-    filters[byId('topic-filter').value](topic))
+    lists[filters.topics](topic))
       .sort((a, b) => (b.created ?? b.active) - (a.created ?? a.active));
   byId('topics').replaceChildren(...(matches.length ?
     matches.slice(0, topicsShown).map((topic) => topicItem(topic, now)) :
@@ -238,9 +263,9 @@ function renderTimeline(now) {
   for (const event of status.events.slice(0, MAX_TIMELINE)) {
     if (formatDay(event.at) !== day) {
       day = formatDay(event.at);
-      nodes.push(el('li', {className: 'day', textContent: day === formatDay(now) ? 'Today' : day}));
+      nodes.push(el('li', {className: 'day label-large', textContent: day === formatDay(now) ? 'Today' : day}));
     }
-    nodes.push(el('li', {}, el('time', {textContent: formatClock(event.at)}),
+    nodes.push(el('li', {className: 'change list-item body-medium'}, el('time', {textContent: formatClock(event.at)}),
         el('span', {className: event.kind, textContent: names[event.kind]}),
         link(event.url, event.place ? `${event.title} in ${event.place}` : event.title)));
   }
@@ -261,46 +286,61 @@ function renderTables(now) {
   byId('sources-title').textContent = failed ?
     `Sources: ${failed} of ${status.sources.length} failed` :
     `Sources: all ${status.sources.length} work`;
-  byId('sources').replaceChildren(
-      el('thead', {}, row(['Source', 'Last read'], 'th')),
-      el('tbody', {}, ...status.sources.map((source) => row([link(source.site, source.name),
-        el('td', {className: source.ok ? '' : 'bad',
-          textContent: source.ok ? formatTime(source.lastOk, now) :
-            `Failed (${source.error}). Last read ${
-              source.lastOk ? formatTime(source.lastOk, now) : 'never'}`})]))));
+  byId('sources').replaceChildren(...status.sources.map((source) => {
+    const time = source.lastOk ? formatTime(source.lastOk, now) : 'never';
+    const chip = link(source.site, source.ok ? source.name : `${source.name}: failed`,
+        `chip ${source.ok ? '' : 'failed'}`);
+    chip.title = source.ok ? `Last read ${time}` : `${source.error}. Last read ${time}`;
+    return el('li', {}, chip);
+  }));
 }
 
 function renderCaller(now) {
   const box = byId('check-result');
-  byId('check-clear').hidden = !caller;
+  const text = byId('place').value.trim();
+  byId('check-clear').hidden = !text;
+  box.hidden = !text;
+  if (!text) return;
   if (!caller) {
-    box.replaceChildren();
+    const towns = places?.suggest(text) ?? [];
+    box.replaceChildren(...(towns.length ? [el('div', {className: 'chips'},
+        ...towns.map(({town, province}) => {
+          const chip = el('button', {type: 'button', className: 'chip', textContent: town,
+            title: province});
+          chip.addEventListener('click', () => {
+            byId('place').value = town;
+            checkCaller();
+          });
+          return chip;
+        }))] : [el('p', {className: 'body-medium', textContent: /^\d{0,3}$/.test(text) ?
+      'Type at least four digits.' : 'This postcode or town is not known. Check the spelling.'})]));
     return;
   }
   const {incidents, topics} = matchPlace(caller, status);
   const name = [caller.zip || caller.area, caller.town].filter(Boolean).join(' ');
-  const close = incidents.filter((match) => match.rank < 4).length;
-  const nodes = [el('p', {className: 'verdict', textContent: incidents.length ?
+  const isLocal = incidents.some((match) => match.rank < 4);
+  const nodes = [el('p', {className: 'title-large', textContent: incidents.length ?
     `${incidents.length} ${incidents.length === 1 ? 'incident' : 'incidents'} for ${name}` +
-        (close ? '' : ', none of them local') :
+        (isLocal ? '' : ', none of them local') :
     `No known outage near ${name}`})];
   if (incidents.length) {
-    nodes.push(el('ol', {}, ...incidents.slice(0, 8)
+    nodes.push(el('ol', {className: 'list'}, ...incidents.slice(0, 8)
         .map(({item, label}) => incidentCard(item, now, label))));
   }
   if (topics.length) {
-    nodes.push(el('h3', {textContent: 'Open community reports'}),
-        el('ul', {}, ...topics.slice(0, 5).map((topic) => topicItem(topic, now))));
+    nodes.push(el('h3', {className: 'title-medium', textContent: 'Open community reports'}),
+        el('ul', {className: 'list'}, ...topics.slice(0, 5).map((topic) => topicItem(topic, now))));
   }
-  const nearest = caller.lat && pops.filter((pop) => pop.kind === 'exchange')
+  const nearest = pops.filter((pop) => pop.kind === 'exchange')
       .map((pop) => ({pop, km: distanceKm(pop, caller)})).sort((a, b) => a.km - b.km)[0];
-  if (nearest && nearest.km <= POP_NEAR_KM) {
-    nodes.push(el('p', {className: 'hint', textContent: `Nearest mapped telecom building: ${
-      nearest.pop.name} (${nearest.pop.operator}), ${nearest.km.toFixed(1)} km. ` +
-        'The caller’s line may use a different one.'}));
+  if (nearest?.km <= POP_NEAR_KM) {
+    nodes.push(el('p', {className: 'body-medium muted', textContent:
+      `Nearest mapped telecom building: ${nearest.pop.name} (${nearest.pop.operator}), about ` +
+      `${Math.max(1, Math.round(nearest.km))} km. The caller’s line may use a different one.`}));
   }
-  nodes.push(el('p', {className: 'actions'}, 'Check by hand: ',
-      ...MANUAL_CHECKS.map(([text, url]) => link(url, text))));
+  nodes.push(el('p', {className: 'actions'},
+      el('span', {className: 'body-medium muted', textContent: 'Check by hand:'}),
+      ...MANUAL_CHECKS.map(([label, url]) => link(url, label, 'text-button'))));
   box.replaceChildren(...nodes);
 }
 
@@ -312,65 +352,28 @@ function render() {
   renderCaller(now);
   renderIncidents(now);
   renderMap();
-  renderLines();
+  renderNetworks();
   renderTopics(now);
   renderTimeline(now);
   renderTables(now);
 }
 
-/** Finds the town and coordinates of a postcode or place name. */
-async function locate(place) {
-  const params = new URLSearchParams({rows: '1',
-    fl: 'woonplaatsnaam,provincienaam,centroide_ll', q: place.zip || place.area || place.town});
-  params.append('fq', place.town ? 'type:woonplaats' : 'type:postcode');
-  if (place.area) {
-    params.append('fq', place.zip ? `postcode:${place.zip.replace(' ', '')}` : `postcode:${place.area}*`);
+/** Finds the caller's area in the bundled table. Nothing is sent anywhere. */
+function checkCaller() {
+  const text = byId('place').value;
+  const postcode = findPostcode(text);
+  const area = postcode && places?.area(postcode.area);
+  caller = postcode ? area && {...area, ...postcode} : places?.town(text) ?? null;
+  if (status) {
+    renderCaller(Date.now());
+    renderMap();
   }
-  const response = await fetch(`${PDOK_URL}?${params}`,
-      {signal: AbortSignal.timeout(TIMEOUT_MS), credentials: 'omit'});
-  if (!response.ok) throw new Error(`PDOK answered ${response.status}`);
-  const doc = (await response.json()).response.docs[0];
-  const point = /POINT\(([\d.]+) ([\d.]+)\)/.exec(doc?.centroide_ll ?? '');
-  return point && {...place, town: doc.woonplaatsnaam, province: doc.provincienaam,
-    lon: Number(point[1]), lat: Number(point[2])};
-}
-
-async function checkCaller(event) {
-  event.preventDefault();
-  const id = ++checkId;
-  const box = byId('check-result');
-  const place = parsePlace(byId('place').value);
-  if (!place || !status) {
-    box.replaceChildren(el('p', {textContent: status ?
-      'Enter a postcode such as 1012 HX, or a town. Leave out the house number.' :
-      'The status has not loaded yet. Try again in a moment.'}));
-    return;
-  }
-  box.replaceChildren(el('p', {textContent: 'Checking…'}));
-  let located;
-  try {
-    located = await locate(place);
-  } catch {
-    located = place; // Matching on postcode and town still works.
-  }
-  if (id !== checkId) return;
-  if (!located) {
-    caller = null;
-    render();
-    box.replaceChildren(el('p', {textContent: `${byId('place').value.trim()} is not a known ` +
-        'postcode or town. Check the spelling with the caller.'}));
-    return;
-  }
-  caller = located;
-  render();
 }
 
 function clearCaller() {
-  checkId++;
-  caller = null;
   byId('place').value = '';
   byId('place').focus();
-  render();
+  checkCaller();
 }
 
 /** Shows a notification for incidents that need attention and were not there. */
@@ -417,48 +420,68 @@ async function load() {
     }
   }
   // Redrawing would take the focus away from someone who uses the keyboard.
-  const inList = document.activeElement?.closest('#incidents, #check-result, #topics');
+  const inList = document.activeElement?.closest('main')?.contains(document.activeElement) &&
+      !document.activeElement.matches('input');
   if (inList) renderAge();
   else render();
 }
 
-function fillFilters() {
-  byId('service').append(...SERVICES.map(({id, name}) => new Option(name, id)));
-  byId('province').append(...map.provinces.map(({name}) => name).sort()
-      .map((name) => new Option(name, name)));
-}
-
-async function main() {
-  const getJson = async (url) => (await fetch(url)).json();
-  byId('check-form').addEventListener('submit', checkCaller);
+function bindEvents() {
+  byId('place').addEventListener('input', checkCaller);
+  byId('check-form').addEventListener('submit', (event) => {
+    event.preventDefault();
+    byId('place').blur(); // Hides the keyboard on a phone.
+  });
   byId('check-clear').addEventListener('click', clearCaller);
   byId('alerts').addEventListener('click', toggleAlerts);
-  for (const id of ['service', 'province', 'show-pops']) {
-    byId(id).addEventListener('change', () => status && render());
-  }
-  for (const [id, type] of [['topic-filter', 'change'], ['topic-search', 'input']]) {
-    byId(id).addEventListener(type, () => {
-      topicsShown = TOPICS_PER_PAGE;
-      if (status) renderTopics(Date.now());
-    });
-  }
+  byId('show-pops').addEventListener('click', () => {
+    filters.pops = !filters.pops;
+    byId('show-pops').setAttribute('aria-pressed', String(filters.pops));
+    renderMap();
+  });
+  byId('topic-filter').addEventListener('click', ({target}) => {
+    if (!target.matches('.chip') || !status) return;
+    for (const chip of byId('topic-filter').children) {
+      chip.setAttribute('aria-pressed', String(chip === target));
+    }
+    filters.topics = target.dataset.value;
+    topicsShown = TOPICS_PER_PAGE;
+    renderTopics(Date.now());
+  });
+  byId('topic-search').addEventListener('input', () => {
+    topicsShown = TOPICS_PER_PAGE;
+    if (status) renderTopics(Date.now());
+  });
   byId('topics-more').addEventListener('click', () => {
     topicsShown += TOPICS_PER_PAGE;
     renderTopics(Date.now());
   });
   document.addEventListener('keydown', (event) => {
-    if (event.key !== '/' || event.target.matches('input, select')) return;
+    if (event.key !== '/' || event.target.matches('input')) return;
     event.preventDefault();
     byId('place').select();
   });
+}
+
+async function getJson(url) {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`HTTP ${response.status}: ${url}`);
+  return response.json();
+}
+
+async function main() {
+  bindEvents();
   const loading = load();
   try {
-    [map, {pops}] = await Promise.all([getJson('data/map.json'), getJson('data/pops.json')]);
-    fillFilters();
+    let table;
+    [map, {pops}, table] = await Promise.all(
+        ['data/map.json', 'data/pops.json', 'data/places.json'].map(getJson));
+    places = new Places(table);
   } catch (error) {
     console.error(error); // The list still works without the map.
   }
   await loading;
+  checkCaller();
   render();
   setInterval(load, POLL_MS);
 }

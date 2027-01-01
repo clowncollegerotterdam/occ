@@ -48,11 +48,12 @@ const NOT_A_FAULT = [
 ];
 
 const SERVICES = [
+  {id: 'fwa', pattern: /\b(klic?k ?(&|en|-)? ?klaar|fwa|5g[- ]?(thuis|internet|box|modem)|internet via 5g)\b/i, board: /klik/i},
   {id: 'tv', pattern: /\b(tv|televisie|mediabox|zenders?|beeld|afstandsbediening|npo|videoland|hbo)\b/i, board: /tv/i},
   {id: 'app', pattern: /\b(mijn odido|my odido|odido app|inloggen|login|website|webshop)\b/i, board: /mijn odido/i},
   {id: 'phone', pattern: /\b(vaste? (telefoon|bellen|nummer|lijn)|voip|kiestoon|huistelefoon)\b/i, board: /vast bellen/i},
   {id: 'mobile', pattern: /\b(mobiel\w*|4g|5g|bereik|sim|esim|zendmast|sms|data ?verbinding|telefoon)\b/i, board: /netwerk en verbinding|prepaid/i},
-  {id: 'internet', pattern: /\b(internet|wifi|glasvezel|modem|router|ont|pon|los|verbinding|klik ?(&|en) ?klaar)\b/i, board: /internet|wifi|thuisnetwerk|klik/i},
+  {id: 'internet', pattern: /\b(internet|wifi|glasvezel|modem|router|ont|pon|los|verbinding)\b/i, board: /internet|wifi|thuisnetwerk/i},
 ];
 
 const TOWN_PROVINCE = new Map(Object.entries(TOWNS)
@@ -175,7 +176,8 @@ export async function collectTopics(state, now) {
   }
 
   const wantsRead = (topic) => topic.failures < MAX_TOPIC_FAILURES &&
-      (topic.created === null || (topic.solved && !topic.answer && topic.readReplies !== topic.replies)) &&
+      (topic.created === null ||
+          (topic.solved && !topic.answer && topic.readReplies !== topic.replies)) &&
       now - topic.readAt > (topic.created === null ? 0 : REREAD_MS);
   const queue = [...topics.values()].filter(wantsRead)
       .sort((a, b) => b.fault - a.fault || b.active - a.active).slice(0, LIMITS.topicPages);
@@ -194,6 +196,15 @@ export async function collectTopics(state, now) {
   return state.topics;
 }
 
+/** Average number of fault reports per time window over the past two weeks. */
+export function usualReports(topics, service, now) {
+  const age = (topic) => now - topic.created;
+  const past = topics.filter((topic) => topic.fault && topic.service === service &&
+      topic.created && age(topic) >= THRESHOLDS.reportWindowMs && age(topic) < 14 * DAY);
+  const windows = (14 * DAY - THRESHOLDS.reportWindowMs) / THRESHOLDS.reportWindowMs;
+  return past.length / windows;
+}
+
 /**
  * Turns separate reports into signals: several in one town, or many at once.
  * @return {!Array<{service: string, town: string, topics: !Array}>}
@@ -209,8 +220,10 @@ export function findClusters(topics, now) {
     }
   }
   for (const [service, reports] of groupBy((topic) => topic.service)) {
-    if (reports.length >= THRESHOLDS.nationalReports) {
-      clusters.push({service, town: '', topics: reports});
+    const usual = usualReports(topics, service, now);
+    if (reports.length >= Math.max(THRESHOLDS.nationalReports,
+        usual * THRESHOLDS.nationalFactor)) {
+      clusters.push({service, town: '', topics: reports, usual});
     }
   }
   return clusters;

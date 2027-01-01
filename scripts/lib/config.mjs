@@ -1,6 +1,6 @@
 /** Sources, limits, and thresholds. Change behavior here, not in the collectors. */
 
-export const VERSION = '13.0';
+export const VERSION = '13.1';
 
 export const MINUTE = 60_000;
 export const HOUR = 60 * MINUTE;
@@ -14,6 +14,17 @@ export const ODIDO_ASNS = [
   {asn: 50266, name: 'Home internet', service: 'internet'},
   {asn: 31615, name: 'Mobile', service: 'mobile'},
   {asn: 13127, name: 'Former Tele2', service: 'internet'},
+];
+
+/**
+ * Networks of the companies that Odido's fiber lines run over, and one
+ * competitor for comparison. Open Dutch Fiber has no network number, because it
+ * only rents out the fiber itself.
+ */
+export const OTHER_NETWORKS = [
+  {asn: 1136, name: 'KPN', network: 'KPN'},
+  {asn: 15435, name: 'Delta Fiber', network: 'Delta Fiber'},
+  {asn: 33915, name: 'VodafoneZiggo', network: ''},
 ];
 
 export const COMMUNITY = 'https://community.odido.nl';
@@ -62,13 +73,21 @@ export const THRESHOLDS = {
   deadProbeMs: 24 * HOUR,
   probeLossPct: 20,
   probeLossHourPct: 10,
-  /** Live community reports in one town, or nationally, that form a signal. */
+  /** A first measurement only counts as a weak signal until it repeats. */
+  confirmRuns: 2,
+  /** Live community reports in one town that form a signal. */
   townReports: 2,
-  nationalReports: 5,
+  /** National reports: at least this many, and this many times the usual. */
+  nationalReports: 4,
+  nationalFactor: 2.5,
+  /** Different kinds of evidence this close together support each other. */
+  supportMs: 3 * HOUR,
   reportWindowMs: 12 * HOUR,
   /** RIPE Atlas probes in one province that dropped off together. */
   atlasProbes: 3,
   atlasWindowMs: 3 * HOUR,
+  /** Share of a provider's online Atlas probes that has to be missing. */
+  atlasDrop: 0.1,
   /** Share of the address space or of observers that has to disappear. */
   bgpDrop: 0.2,
   lowReviews: 4,

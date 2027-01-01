@@ -5,7 +5,7 @@
  * Levels: 3 is a large or national outage, 2 needs attention, 1 is local,
  * and 0 is planned work.
  */
-import {DAY, HOUR, LIMITS, MINUTE, THRESHOLDS} from './config.mjs';
+import {DAY, HOUR, LIMITS, MINUTE, ODIDO_ASNS, THRESHOLDS} from './config.mjs';
 import {findClusters, isLive} from './community.mjs';
 import {distanceKm, placeName} from './text.mjs';
 
@@ -18,7 +18,7 @@ const MAX_POSTCODE_LOOKUPS = 6;
 /** Operators sometimes leave an outage listed long after it ended. */
 const OVERDUE_MS = 12 * HOUR;
 
-const SERVICE_NAMES = {internet: 'internet', tv: 'TV', mobile: 'mobile',
+const SERVICE_NAMES = {internet: 'internet', fwa: '5G internet', tv: 'TV', mobile: 'mobile',
   app: 'app and website', phone: 'landline'};
 
 /** Returns the largest number in a text such as "< 50" or "100 - 250". */
@@ -57,65 +57,145 @@ function fromPower(item, geo, pops, now) {
   };
 }
 
+const PINGSCOPE_URL = 'https://smokeping.hostio.solutions/';
+
+/** The Odido services that stop if a group of lines fails. */
+const LINE_SERVICES = {'5G': 'fwa', 'VoIP': 'phone', 'core': 'internet', 'fiber': 'internet'};
+
+function describeLine(probe) {
+  return probe.state === 'loss' ?
+    `${probe.name}: ${probe.loss}% loss now, ${probe.lossHour}% in the last hour.` :
+    `${probe.name}: ${probe.ms} ms, usually ${probe.usualMs} ms.`;
+}
+
+/**
+ * Judges lines in groups, because one bad line is usually a local fault and
+ * several bad lines on one network are an outage.
+ */
 function fromProbes(probes) {
-  const bad = probes.filter((probe) => ['loss', 'slow'].includes(probe.state));
-  const odido = bad.filter((probe) => probe.isp === 'Odido');
-  const others = bad.filter((probe) => probe.isp !== 'Odido' && probe.state === 'loss');
-  const incidents = odido.map((probe) => ({
-    id: `probe:${probe.id}`, type: 'probe', source: 'pingscope',
-    service: 'internet',
-    level: probe.access === 'core' && probe.state === 'loss' ? 3 :
-      probe.state === 'loss' ? 2 : 1,
-    title: probe.state === 'loss' ?
-      `Packet loss on an Odido ${probe.access} line` : `Slow Odido ${probe.access} line`,
-    place: placeName(probe.place), started: probe.since,
-    detail: probe.state === 'loss' ?
-      `${probe.name}: ${probe.loss}% loss now, ${probe.lossHour}% in the last hour.` :
-      `${probe.name}: ${probe.ms} ms; usually ${probe.usualMs} ms.`,
-    url: 'https://smokeping.hostio.solutions/',
-  }));
-  if (others.length >= 3 && odido.length) {
-    for (const incident of incidents) {
-      incident.detail += ` ${others.length} lines of other providers have loss too, ` +
-          'so the cause can be outside Odido.';
+  const isBad = (probe) => probe.state === 'loss' || probe.state === 'slow';
+  const measured = probes.filter((probe) => !['dead', 'unknown'].includes(probe.state));
+  const incidents = [];
+  const add = (id, service, title, bad, level) => incidents.push({
+    id: `lines:${id}`, type: 'probe', source: 'pingscope', service, level, title,
+    place: bad.length === 1 ? placeName(bad[0].place) : '',
+    started: Math.min(...bad.map((probe) => probe.since ?? Infinity)),
+    detail: bad.slice(0, 4).map(describeLine).join(' '), url: PINGSCOPE_URL,
+  });
+
+  const odido = measured.filter((probe) => probe.isp === 'Odido');
+  for (const [access, group] of Map.groupBy(odido, (probe) => probe.access)) {
+    const bad = group.filter(isBad);
+    if (!bad.length) continue;
+    const confirmed = bad.filter((probe) => probe.confirmed && probe.state === 'loss');
+    const isShared = confirmed.length >= 2;
+    const name = {'5G': '5G internet', 'VoIP': 'calling server', 'core': 'core network',
+      'fiber': 'fiber'}[access] ?? access;
+    if (isShared) {
+      const isLarge = access === 'core' || confirmed.length >= group.length / 2;
+      add(access, LINE_SERVICES[access] ?? 'internet',
+          `Packet loss on ${confirmed.length} of ${group.length} Odido ${name} lines`,
+          confirmed, isLarge ? 3 : 2);
+      continue;
     }
+    for (const probe of bad) {
+      add(probe.id, LINE_SERVICES[access] ?? 'internet',
+          probe.state === 'loss' ? `Packet loss on an Odido ${name} line` : `Slow Odido ${name} line`,
+          [probe], probe.confirmed && probe.state === 'loss' ? 2 : 1);
+    }
+  }
+
+  // Faults of the line owner also show on lines of other providers.
+  const owned = measured.filter((probe) => probe.owner);
+  for (const [owner, group] of Map.groupBy(owned, (probe) => probe.owner)) {
+    const bad = group.filter((probe) => probe.state === 'loss' && probe.confirmed);
+    if (bad.length < 2) {
+      const [only] = bad.filter((probe) => probe.isp !== 'Odido');
+      if (only) add(only.id, 'internet', `Packet loss on a ${owner} line`, [only], 1);
+      continue;
+    }
+    add(`owner-${owner.toLowerCase().replace(/\W+/g, '-')}`, 'internet',
+        `Packet loss on ${bad.length} of ${group.length} ${owner} lines`, bad,
+        bad.length >= group.length / 2 ? 3 : 2);
+  }
+  return incidents.map((incident) => (
+    {...incident, started: Number.isFinite(incident.started) ? incident.started : null}));
+}
+
+function fromAtlas(networks, geo) {
+  const url = (asn) => `https://atlas.ripe.net/probes/public?search=${asn}`;
+  const incidents = networks.filter((network) => network.state === 'reduced')
+      .map((network) => {
+        const odido = ODIDO_ASNS.find(({asn}) => asn === network.asn);
+        return {
+          id: `atlas:${network.asn}`, type: 'atlas', source: 'atlas', level: odido ? 2 : 1,
+          service: odido?.service ?? 'internet',
+          title: `Fewer ${odido ? 'Odido' : network.name} home lines online than usual`,
+          started: network.offline.length ?
+            Math.min(...network.offline.map((probe) => probe.since)) : null,
+          detail: `${network.online} RIPE Atlas probes are online on AS${network.asn}; ` +
+              `usually ${Math.round(network.usual)}.`, url: url(network.asn),
+        };
+      });
+  const located = networks.filter((network) => ODIDO_ASNS.some(({asn}) => asn === network.asn))
+      .flatMap((network) => network.offline)
+      .map((probe) => ({...probe, ...geo[`atlas:${probe.id}`]})).filter((probe) => probe.province);
+  for (const [province, group] of Map.groupBy(located, (probe) => probe.province)) {
+    if (group.length < THRESHOLDS.atlasProbes) continue;
+    incidents.push({
+      id: `atlas:${province}`, type: 'atlas', service: 'internet', source: 'atlas', level: 2,
+      title: `${group.length} Odido home lines went offline`, place: '', province,
+      lat: group[0].lat, lon: group[0].lon,
+      started: Math.min(...group.map((probe) => probe.since)),
+      detail: `RIPE Atlas probes near ${[...new Set(group.map((p) => p.town))].join(', ')}.`,
+      url: url(50266),
+    });
   }
   return incidents;
 }
 
-function fromAtlas(atlas, geo) {
-  const located = atlas.offline.map((probe) => ({...probe, ...geo[`atlas:${probe.id}`]}))
-      .filter((probe) => probe.province);
-  return [...Map.groupBy(located, (probe) => probe.province)]
-      .filter(([, group]) => group.length >= THRESHOLDS.atlasProbes)
-      .map(([province, group]) => ({
-        id: `atlas:${province}`, type: 'probe', service: 'internet', source: 'atlas', level: 2,
-        title: `${group.length} Odido home lines went offline`, place: '', province,
-        lat: group[0].lat, lon: group[0].lon,
-        started: Math.min(...group.map((probe) => probe.since)),
-        detail: `RIPE Atlas probes near ${[...new Set(group.map((p) => p.town))].join(', ')}.`,
-        url: 'https://atlas.ripe.net/probes/public?search=50266',
-      }));
+/** Kinds of evidence that don't depend on each other. */
+const EVIDENCE = {official: 'Odido', probe: 'line measurements', atlas: 'home probes',
+  reports: 'customer reports', routing: 'internet routing', line: 'another provider',
+  site: 'website checks', app: 'app ratings'};
+
+/**
+ * Raises an incident by one level if a different kind of evidence points to the
+ * same service at the same time. A weak signal alone stays weak.
+ */
+export function corroborate(incidents, now) {
+  const time = (item) => item.started ?? now;
+  return incidents.map((item) => {
+    if (!EVIDENCE[item.type] || item.level === 0 || item.level === 3) return item;
+    const support = new Set(incidents.filter((other) => other.type !== item.type &&
+        EVIDENCE[other.type] && other.level > 0 && other.service === item.service &&
+        Math.abs(time(other) - time(item)) < THRESHOLDS.supportMs &&
+        (!item.place || !other.place || item.place === other.place))
+        .map((other) => EVIDENCE[other.type]));
+    return !support.size ? item : {...item, level: item.level + 1,
+      detail: `${item.detail} Supported by ${[...support].join(' and ')}.`};
+  });
 }
 
 function fromReports(topics, geo, now) {
-  return findClusters(topics, now).map(({service, town, topics: reports}) => ({
+  return findClusters(topics, now).map(({service, town, topics: reports, usual}) => ({
     id: `reports:${service}:${town || 'nl'}`, type: 'reports', service, source: 'topics',
     level: 2,
     title: `${reports.length} recent ${SERVICE_NAMES[service]} fault reports`,
     place: town, province: reports[0].town === town ? reports[0].province : '',
     lat: geo[`place:${town}`]?.lat, lon: geo[`place:${town}`]?.lon,
     started: Math.min(...reports.map((topic) => topic.created)),
-    detail: reports.slice(0, 3).map((topic) => `“${topic.title}”`).join(' '),
+    detail: (usual === undefined ? '' : `Usually ${usual.toFixed(1)} in 12 hours. `) +
+      reports.slice(0, 3).map((topic) => `“${topic.title}”`).join(' '),
     url: reports[0].url,
   }));
 }
 
 /** Builds the incidents that are going on according to this run's findings. */
-export function buildIncidents({power = [], probes = [], atlas = {offline: []}, routing = [],
+export function buildIncidents({power = [], probes = [], atlas = [], routing = [],
   ioda = [], threads = [], reach = [], apps = [], cloudflare = [], freedom = [],
-  weather = [], nlAlert = [], topics = []}, {geo = {}, pops = []}, now) {
-  return [
+  weather = [], nlalert: nlAlert = [], topics = []}, {geo = {}, pops = []}, now) {
+  return corroborate([
     ...threads.filter((thread) => thread.state === 'issue').map((thread) => ({
       id: `thread:${thread.id}`, type: 'official', service: thread.service, source: 'threads',
       level: 3, title: 'Odido reports a problem', started: thread.date,
@@ -126,7 +206,7 @@ export function buildIncidents({power = [], probes = [], atlas = {offline: []}, 
       title: `${site.name} does not answer`, detail: `${site.detail}, in two checks or more.`,
       url: site.url,
     })),
-    ...routing.filter((network) => network.state === 'reduced').map((network) => ({
+    ...routing.filter((network) => network.state === 'reduced' && network.service).map((network) => ({
       id: `bgp:${network.asn}`, type: 'routing', service: network.service, source: 'routing',
       level: 3, title: 'Part of Odido’s network is missing from the internet',
       detail: `AS${network.asn} (${network.name}) is visible to ${network.visiblePct}% of ` +
@@ -176,11 +256,11 @@ export function buildIncidents({power = [], probes = [], atlas = {offline: []}, 
     })),
     ...power.filter((item) => !item.planned || (!(item.eta < now) &&
         !(item.started > now + PLANNED_AHEAD_MS))).map((item) => fromPower(item, geo, pops, now)),
-  ];
+  ], now);
 }
 
 /** Lists the lookups that the incidents and topics need. */
-export function neededLookups({power = [], atlas = {offline: []}, nlAlert = [], topics = []},
+export function neededLookups({power = [], atlas = [], nlalert: nlAlert = [], topics = []},
     now) {
   const towns = topics.filter((topic) => isLive(topic, now) && topic.town)
       .map((topic) => topic.town);
@@ -191,7 +271,8 @@ export function neededLookups({power = [], atlas = {offline: []}, nlAlert = [], 
         [{key: `place:${item.place}`, query: item.place}]),
     ]),
     ...towns.map((town) => ({key: `place:${town}`, query: town})),
-    ...atlas.offline.map((probe) => ({key: `atlas:${probe.id}`, lat: probe.lat, lon: probe.lon})),
+    ...atlas.filter((network) => ODIDO_ASNS.some(({asn}) => asn === network.asn))
+        .flatMap((network) => network.offline).map((probe) => ({key: `atlas:${probe.id}`, lat: probe.lat, lon: probe.lon})),
     ...nlAlert.filter((alert) => alert.lat).map(
         (alert) => ({key: `nlalert:${alert.id}`, lat: alert.lat, lon: alert.lon})),
   ].map((lookup) => [lookup.key, lookup])).values()];

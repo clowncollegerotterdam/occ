@@ -5,10 +5,11 @@ import {
 } from '../scripts/lib/community.mjs';
 import {ODIDO_ASNS} from '../scripts/lib/config.mjs';
 import {assertAllowed} from '../scripts/lib/http.mjs';
-import {buildIncidents, customerCount, trackChanges} from '../scripts/lib/incidents.mjs';
-import {judgeProbes, judgeRouting, summarizeAtlas} from '../scripts/lib/network.mjs';
+import {buildIncidents, corroborate, customerCount, trackChanges} from '../scripts/lib/incidents.mjs';
+import {judgeProbes, judgeRouting, lineOwner, summarizeAtlas} from '../scripts/lib/network.mjs';
 import {
   dedupe, parseCoteq, parseEnexisPlace, parseEnexisPlaces, parseLiander, parseStedin,
+  parseWestland,
 } from '../scripts/lib/power.mjs';
 import {parseFreedom, parseNlAlert, parseWeather, summarizeReviews} from '../scripts/lib/services.mjs';
 import {dutchTime, parseDutchTime, placeName} from '../scripts/lib/text.mjs';
@@ -56,8 +57,17 @@ test('reads each grid operator', () => {
   assert.deepEqual(parseCoteq(coteq).map((item) => item.zips), [['7577 CA']]);
 });
 
+test('reads only current rows of the Westland table', () => {
+  const row = (end) => '<h1>Actueel storingsoverzicht</h1><tr><td headers="PLAATS">De Lier</td>' +
+      '<td headers="POSTCODE">2678 KH</td><td headers="DATUM_BEGIN">01-JAN-2027 15:01</td>' +
+      `<td headers="DATUM_EINDE">${end}</td></tr>`;
+  assert.equal(parseWestland(row(''), NOW)[0].started, Date.parse('2027-01-01T14:01:00Z'));
+  assert.equal(parseWestland(row('01-JAN-2027 16:00'), NOW).length, 0);
+  assert.equal(parseWestland(row('01-JAN-2027 20:00'), NOW).length, 1);
+});
+
 test('treats an unknown page as an error and not as "no outages"', () => {
-  for (const parse of [parseCoteq, parseEnexisPlaces, parseStatusThread]) {
+  for (const parse of [parseWestland, parseCoteq, parseEnexisPlaces, parseStatusThread]) {
     assert.throws(() => parse('<html>Just a moment...</html>'));
   }
 });
@@ -103,18 +113,62 @@ test('reports several topics in one town, and ignores old ones', () => {
     created: NOW - hours * HOUR, service: 'internet', town});
   assert.equal(findClusters([topic('a', 1, 'Zwolle'), topic('b', 3, 'Zwolle')], NOW).length, 1);
   assert.equal(findClusters([topic('a', 1, 'Zwolle'), topic('b', 30, 'Zwolle')], NOW).length, 0);
+  const many = (count, hours) => Array.from({length: count}, (_, i) => topic(`${hours}-${i}`, hours, ''));
+  assert.equal(findClusters(many(4, 2), NOW).length, 1);
+  assert.equal(findClusters([...many(4, 2), ...many(60, 100)], NOW).length, 0); // A busy period.
 });
 
 test('tells packet loss, slowness, and dead probes apart', () => {
   const tree = (loss, hour, median) => ({groups: [{id: 1, name: 'Odido'}], targets: [{id: 9, group_id: 1,
     name: 'Odido Leiden FttH XGS-PON ODF', series: [{loss_1h: hour, last: {ts: NOW / 1000, loss, median}}]}]});
-  const judge = (args, started, baseline = {9: 6}) => judgeProbes(tree(...args),
-      {alerts: started ? [{target_id: 9, started: started / 1000, ended: null}] : []}, baseline, NOW)[0];
-  assert.equal(judge([0, 0, 6]).state, 'ok');
-  assert.equal(judge([0, 0, 6]).place, 'Leiden');
+  const judge = (args, started, memory = {9: {ms: 6, runs: 0}}) => judgeProbes(tree(...args),
+      {alerts: started ? [{target_id: 9, started: started / 1000, ended: null}] : []}, memory,
+          NOW)[0];
+  const healthy = judge([0, 0, 6]);
+  assert.deepEqual([healthy.state, healthy.place, healthy.owner], ['ok', 'Leiden', 'Open Dutch Fiber']);
   assert.equal(judge([100, 99.5, null], NOW - HOUR).state, 'loss');
   assert.equal(judge([100, 100, null], NOW - 48 * HOUR).state, 'dead');
   assert.equal(judge([0, 0, 60]).state, 'slow');
+  assert.equal(judge([0, 15, 6]).state, 'ok'); // The loss is over.
+  const memory = {9: {ms: 6, runs: 0}};
+  assert.equal(judge([30, 2, 6], null, memory).confirmed, false);
+  assert.equal(judge([30, 4, 6], null, memory).confirmed, true);
+});
+
+test('recognizes who owns a fiber line', () => {
+  assert.equal(lineOwner('Odido Zeewolde FttH XGS-PON WBA', 'Odido', 'fiber'), 'KPN');
+  assert.equal(lineOwner('BlackGATE Gouda FttH XGS-PON DFN', 'Other', 'fiber'), 'Delta Fiber');
+  assert.equal(lineOwner('Delta Delfzijl FttH XG-SPON', 'Other', 'fiber'), 'Delta Fiber');
+  assert.equal(lineOwner('Odido Enschede FttH XGS-PON', 'Odido', 'fiber'), '');
+  assert.equal(lineOwner('KPN FWA 02', 'KPN', '5G'), '');
+});
+
+const line = (id, fields) => ({id, name: `Line ${id}`, isp: 'Odido', access: 'fiber', owner: '',
+  place: 'Leiden', state: 'ok', confirmed: false, loss: 0, lossHour: 0, ms: 5, usualMs: 5, since: null, ...fields});
+const LOSS = {state: 'loss', confirmed: true, loss: 100, since: NOW - HOUR};
+
+test('judges lines as a group', () => {
+  const build = (probes) => buildIncidents({probes}, {}, NOW).map((item) => [item.service,
+      item.level]);
+  assert.deepEqual(build([line(1, {}), line(2, {...LOSS, confirmed: false})]), [['internet', 1]]);
+  assert.deepEqual(build([line(1, {}), line(2, LOSS)]), [['internet', 2]]);
+  assert.deepEqual(build([line(1, LOSS), line(2, LOSS), line(3, {})]), [['internet', 3]]);
+  assert.deepEqual(build([line(1, {...LOSS, access: '5G'}), line(2, {...LOSS, access: '5G'})]), [['fwa', 3]]);
+  assert.deepEqual(build([line(1, {...LOSS, access: 'VoIP'})]), [['phone', 2]]);
+  const delta = {isp: 'Other', owner: 'Delta Fiber'};
+  assert.deepEqual(build([line(1, {...delta, ...LOSS}), line(2, {...delta, ...LOSS}), line(3, {})]),
+      [['internet', 3]]);
+  assert.deepEqual(build([line(1, {isp: 'VodafoneZiggo', access: 'cable', ...LOSS})]), []);
+});
+
+test('raises a signal that another kind of evidence supports', () => {
+  const signal = (type, fields) => ({id: type, type, service: 'internet', level: 1, detail: '', started: NOW, ...fields});
+  const levels = (...items) => corroborate(items, NOW).map((item) => item.level);
+  assert.deepEqual(levels(signal('probe')), [1]);
+  assert.deepEqual(levels(signal('probe'), signal('reports')), [2, 2]);
+  assert.deepEqual(levels(signal('probe'), signal('reports', {service: 'tv'})), [1, 1]);
+  assert.deepEqual(levels(signal('probe'), signal('reports', {started: NOW - 9 * HOUR})), [1, 1]);
+  assert.deepEqual(levels(signal('probe', {place: 'Ede'}), signal('reports', {place: 'Zwolle'})), [1, 1]);
 });
 
 test('notices missing routes and probes that drop off', () => {
@@ -126,8 +180,10 @@ test('notices missing routes and probes that drop off', () => {
   assert.equal(judgeRouting(network, data(1000, 100), {usual: 1000}).state, 'reduced');
   const probe = (name, hours) => ({id: hours, country_code: 'NL', geometry: {coordinates: [5, 52]},
     status: {name, since: new Date(NOW - hours * HOUR).toISOString()}});
-  const atlas = summarizeAtlas([probe('Connected', 9), probe('Disconnected', 1), probe('Disconnected', 99)], NOW);
-  assert.deepEqual([atlas.online, atlas.offline.length], [1, 1]);
+  const results = [...Array(8).fill(probe('Connected', 9)), probe('Disconnected', 1), probe('Disconnected', 99)];
+  const atlas = (usual) => summarizeAtlas(network, results, {usual}, NOW);
+  assert.deepEqual([atlas(8).online, atlas(8).offline.length, atlas(8).state], [8, 1, 'ok']);
+  assert.equal(atlas(12).state, 'reduced');
 });
 
 test('reads notices, warnings, alerts, and ratings', () => {
@@ -152,7 +208,8 @@ test('raises a power cut next to a telecom building', () => {
     zips: ['2161 AA'], streets: [], customers: '< 50', started: NOW, eta: NOW + HOUR, status: '', url: ''};
   const geo = {'2161 AA': {lat: 52.26, lon: 4.557, town: 'Lisse', province: 'Zuid-Holland'}};
   const pops = [{name: 'Lisse', operator: 'KPN', lat: 52.2601, lon: 4.558}];
-  const build = (fields, sites) => buildIncidents({power: [{...item, ...fields}]}, {geo, pops: sites}, NOW)[0];
+  const build = (fields, sites) => buildIncidents({power: [{...item, ...fields}]}, {geo,
+      pops: sites}, NOW)[0];
   assert.equal(build({}, []).level, 1);
   assert.equal(build({}, pops).level, 2);
   assert.match(build({}, pops).detail, /^Lisse \(KPN\)/);

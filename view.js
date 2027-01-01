@@ -10,10 +10,11 @@ const LATE_MS = 30 * MINUTE;
 /** The sources that have to work before a service can be called quiet. */
 export const SERVICES = [
   {id: 'internet', name: 'Internet', needs: ['threads', 'pingscope']},
+  {id: 'fwa', name: '5G internet', needs: ['pingscope']},
   {id: 'tv', name: 'TV', needs: ['threads', 'reach']},
-  {id: 'mobile', name: 'Mobile', needs: ['threads', 'routing']},
+  {id: 'mobile', name: 'Mobile', needs: ['threads', 'routing', 'atlas']},
   {id: 'app', name: 'App and website', needs: ['reach']},
-  {id: 'phone', name: 'Landline', needs: ['topics']},
+  {id: 'phone', name: 'Landline', needs: ['pingscope']},
   {id: 'power', name: 'Power', needs: ['liander', 'stedin', 'enexis']},
 ];
 
@@ -121,16 +122,6 @@ export function distanceKm(a, b) {
   return 2 * 6371.0088 * Math.asin(Math.sqrt(h));
 }
 
-/** Reads "1012hx" as a postcode, "1012" as an area, and the rest as a town. */
-export function parsePlace(raw) {
-  const text = raw.trim().replace(/\s+/g, ' ').slice(0, 60);
-  const match = /^([1-9]\d{3}) ?([a-z]{2})?$/i.exec(text);
-  if (match) {
-    return {area: match[1], zip: match[2] ? `${match[1]} ${match[2].toUpperCase()}` : ''};
-  }
-  return /^[\p{L}' .()-]{2,}$/u.test(text) ? {town: text} : null;
-}
-
 const sameText = (a, b) => Boolean(a && b) &&
     a.localeCompare(b, 'nl', {sensitivity: 'base'}) === 0;
 
@@ -173,16 +164,44 @@ export function ticketNote(item, now) {
   ].filter(Boolean).join(' ');
 }
 
-/** Counts probe states per provider and access type, Odido first. */
-export function summarizeLines(probes) {
-  const groups = Map.groupBy(probes.filter((probe) => probe.state !== 'dead'),
-      (probe) => `${probe.isp} ${probe.access}`);
-  return [...groups].map(([name, group]) => {
-    const bad = group.filter((probe) => probe.state !== 'ok');
-    const times = group.map((probe) => probe.ms).filter((ms) => ms !== null)
-        .sort((a, b) => a - b);
-    return {name, total: group.length, bad: bad.map((probe) => probe.place || probe.name),
-      ms: times[Math.floor(times.length / 2)] ?? null};
-  }).sort((a, b) =>
-    b.name.startsWith('Odido') - a.name.startsWith('Odido') || a.name.localeCompare(b.name));
+/**
+ * Summarizes the measurements per network. The groups follow the question that
+ * an agent has: is it Odido, the company behind the line, or everybody?
+ */
+export function summarizeNetworks({probes, atlas, routing}) {
+  const live = probes.filter((probe) => !['dead', 'unknown'].includes(probe.state));
+  const row = (name, test, asns = []) => {
+    const lines = live.filter(test);
+    const bad = lines.filter((probe) => probe.state !== 'ok');
+    const delays = lines.map((probe) => probe.ms).filter((ms) => ms !== null).sort((a, b) => a - b);
+    const networks = atlas.filter((item) => asns.includes(item.asn));
+    const routes = routing.filter((item) => asns.includes(item.asn));
+    return {
+      name, lines: lines.length, working: lines.length - bad.length,
+      bad: bad.map((probe) => probe.name),
+      ms: delays.length ? delays[Math.floor(delays.length / 2)] : null,
+      homes: networks.length ? networks.reduce((sum, item) => sum + item.online, 0) : null,
+      isBad: bad.length > 0 || [...networks, ...routes].some((item) => item.state === 'reduced'),
+    };
+  };
+  const odido = (access) => (probe) => probe.isp === 'Odido' && probe.access === access;
+  const owner = (name) => (probe) => probe.owner === name;
+  return [
+    {title: 'Odido', rows: [
+      row('Fiber internet', odido('fiber'), [50266, 13127]),
+      row('5G internet (FWA)', odido('5G')),
+      row('Mobile', () => false, [31615]),
+      row('Calling (VoIP)', odido('VoIP')),
+      row('Core network', odido('core')),
+    ]},
+    {title: 'Fiber lines that Odido can use', rows: [
+      row('KPN (WBA)', owner('KPN'), [1136]),
+      row('Open Dutch Fiber (ODF)', owner('Open Dutch Fiber')),
+      row('Delta Fiber (DFN)', owner('Delta Fiber'), [15435]),
+    ]},
+    {title: 'For comparison', rows: [
+      row('VodafoneZiggo', (probe) => probe.isp === 'VodafoneZiggo', [33915]),
+      row('KPN 5G internet', (probe) => probe.isp === 'KPN' && probe.access === '5G'),
+    ]},
+  ];
 }

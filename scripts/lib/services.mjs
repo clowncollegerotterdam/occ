@@ -90,9 +90,9 @@ export function parseFreedom(xml, now) {
   return items.flatMap((item) => {
     const text = htmlToText(field(item, 'description'));
     const title = clip(htmlToText(field(item, 'title')), 140);
-    const started = parseDutchTime(/begintijd\s*:?\s*(.{5,45})/i.exec(text)?.[1], now) ??
+    const started = parseDutchTime(/begintijd ?:? ?(.{5,45})/i.exec(text)?.[1], now) ??
         (Date.parse(field(item, 'pubDate')) || null);
-    const ended = parseDutchTime(/eindtijd\s*:?\s*(.{5,45})/i.exec(text)?.[1], now);
+    const ended = parseDutchTime(/eindtijd ?:? ?(.{5,45})/i.exec(text)?.[1], now);
     const planned = /onderhoud|werkzaamheden/i.test(`${title} ${field(item, 'category')}`);
     // Notices without an end time stay open on their site, sometimes for weeks.
     const expires = ended ?? started + 2 * DAY;
@@ -168,7 +168,7 @@ export async function collectNlAlert(state, now) {
 /** Reads the latest software version per TV device from Odido's changelog. */
 export function parseVersions(html) {
   const text = htmlToText(html);
-  const heading = /(\d{1,2}) (januari|februari|maart|april|mei|juni|juli|augustus|september|oktober|november|december) (\d{4})\s*[-–—]?\s*(?:nieuwe versie|(?:software-?|firmware-?)?update|nieuwe firmware)\s+(.{3,90}?)(?=\s+(?:We |Er is|Versie|Deze|Vanaf|Vandaag|In deze|Met )|\.\s)/gi;
+  const heading = /(\d{1,2}) (januari|februari|maart|april|mei|juni|juli|augustus|september|oktober|november|december) (\d{4}) ?[-–—]? ?(?:nieuwe versie|(?:software-?|firmware-?)?update|nieuwe firmware) (\S.{2,89}?)(?= (?:We |Er is|Versie|Deze|Vanaf|Vandaag|In deze|Met )|\. )/gi;
   const entries = [...text.matchAll(heading)];
   if (!entries.length) throw new Error('Changelog not recognized');
   const latest = new Map();
@@ -177,7 +177,7 @@ export function parseVersions(html) {
     const body = text.slice(entry.index + all.length,
         Math.min(entries[i + 1]?.index ?? text.length, entry.index + all.length + 900));
     const version = /\b\d+(?:\.\d+){2,3}\b/.exec(body)?.[0];
-    const name = clip(device.replace(/^(?:voor|van|op)\s+(?:de |het )?/i, ''), 60);
+    const name = clip(device.replace(/^(?:voor|van|op) (?:de |het )?/i, ''), 60);
     const time = parseDutchTime(`${day} ${month} ${year} 12:00`);
     if (version && !(latest.get(name)?.released > time)) {
       latest.set(name, {name, version, released: time});
