@@ -96,6 +96,36 @@ export function classify({title, text = '', board = ''}) {
   return {service, fault: isFault, reason: other?.reason ?? ''};
 }
 
+/** Devices that customers name, in the order in which they say the most. */
+const DEVICES = [
+  ['T-50', /\bt-?\s?50\b|vmg8825/i], ['T-54', /\bt-?\s?54\b|dx5401/i],
+  ['T-56', /\bt-?\s?56\b|ex5601/i], ['T-65', /\bt-?\s?65\b/i], ['T-75', /\bt-?\s?75\b/i],
+  ['Klik&Klaar', /nr-?5307|klic?k\s?(?:&|en|-)?\s?klaar/i], ['Mediabox', /mediabox|tv[- ]?box/i],
+  ['Samsung TV', /samsung.{0,12}tv|tv.{0,12}samsung/i], ['LG TV', /\blg\b/i],
+  ['Android TV', /android ?tv|google ?tv|\bsony\b/i], ['Apple TV', /apple ?tv/i],
+  ['Fire TV', /fire ?(?:tv|stick)/i], ['Chromecast', /chromecast/i], ['iPhone', /iphone/i],
+  ['iPad', /ipad/i], ['Media converter', /media ?converter|\bont\b/i],
+];
+const MAX_DEVICES = 2;
+const SUMMARY_LENGTH = 220;
+
+/**
+ * Shortens what a customer wrote to the problem itself. It leaves out greetings,
+ * and anything that can identify the customer.
+ */
+export function summarize(text, title) {
+  const clean = text
+      .replace(/[\w.+-]*@[\w.-]+/g, '')
+      // Paragraphs are glued together in the source: "the TV.A reset".
+      .replace(/([.!?])(?=\p{Lu})/gu, '$1 ')
+      .replace(/(?:\+31|0)[\s-]?\d(?:[\s-]?\d){8}|\b\d{7,}\b/g, '…')
+      .replace(/\b([1-9]\d{3} ?[A-Z]{2}),? \d+\w{0,3}\b/g, '$1')
+      .replace(/(?:met vriendelijke groet|vriendelijke groet|groetjes|groeten|m\.?v\.?g)\b.*$/i, '')
+      .replace(/^(?:hi|hoi|hey|hallo|beste|dag|goede\w+|l\.?s\.?)\b[^,!.]{0,30}[,!.] ?/i, '').trim();
+  const summary = clip(clean, SUMMARY_LENGTH);
+  return summary.length < 20 || summary === title ? '' : summary;
+}
+
 /** Reads the topic cards on an activity page. */
 export function parseFeed(html) {
   const starts = [...html.matchAll(/class="[^"]*\bjs-thread-id-(\d+)\b/g)];
@@ -107,10 +137,13 @@ export function parseFeed(html) {
     const title = clip(htmlToText(pick(/thread-list-block__title-link"[^>]*>([\s\S]*?)<\/span>/)), 140);
     const times = [...card.matchAll(/<time[^>]*\sdatetime="([^"]+)"/gi)]
         .map(([, time]) => Date.parse(time)).filter(Boolean);
+    const text = clip(htmlToText(pick(/qa-topic-content">([\s\S]*?)<\/p>/)), 600);
     return {
-      id: match[1], title, url,
+      id: match[1], title, url, text, summary: summarize(text, title),
+      devices: DEVICES.filter(([, pattern]) => pattern.test(`${title} ${text}`))
+          .map(([name]) => name).slice(0, MAX_DEVICES),
+      views: Number(/aantal weergaven[^>]*? is (\d+)"/.exec(card)?.[1] ?? 0),
       board: clip(pick(/item_category-link">([^<]*)</), 40),
-      text: clip(htmlToText(pick(/qa-topic-content">([\s\S]*?)<\/p>/)), 600),
       replies: Number(/aria-label="(\d+) reacties/.exec(card)?.[1] ?? 0),
       solved: card.includes('icon--thread-solved'),
       active: Math.max(0, ...times) || null,
@@ -118,7 +151,10 @@ export function parseFeed(html) {
   }).filter((topic) => topic.title && topic.url);
 }
 
-/** Reads the creation date and the accepted answer from a topic page. */
+/**
+ * Reads from a topic page when it was opened, the accepted answer, and whether
+ * somebody of Odido replied.
+ */
 export function parseTopic(html) {
   const created = Date.parse(/"dateCreated"\s*:\s*"([^"]+)"/.exec(html)?.[1]);
   if (!created) throw new Error('Page not recognized');
@@ -132,7 +168,10 @@ export function parseTopic(html) {
   // "I sent you a private message" helps nobody else.
   const isPersonal = new RegExp('priv[eé]\\s?bericht|private message|\\bpm\\b|verifi[eë]ren|' +
       'alle informatie|(needed|your) details|je gegevens', 'i').test(text);
-  return {created, answer: isPersonal ? '' : clip(text, 320)};
+  const replies = html.split(/(?=id="post\d+")/).slice(1);
+  const isStaff = /usertitle[^>]*>\s*(?:moderator|community manager|webcare)/i;
+  return {created, answer: isPersonal ? '' : clip(text, 320),
+    hasOdidoReply: replies.some((reply) => isStaff.test(reply))};
 }
 
 /**
@@ -173,16 +212,17 @@ export async function collectTopics(state, now) {
     const known = topics.get(item.id);
     const {text, ...fields} = item;
     topics.set(item.id, {
-      created: null, answer: '', readAt: 0, readReplies: -1, failures: 0, ...known, ...fields,
+      created: null, answer: '', hasOdidoReply: false, readAt: 0, readReplies: -1, failures: 0, ...known, ...fields,
       active: Math.max(item.active ?? 0, known?.active ?? 0) || now,
       ...classify(item), ...findPlace(item.title, text),
     });
   }
 
+  // New replies can mean that Odido answered, or that there is a solution.
+  const hasNews = (topic) => topic.readReplies !== topic.replies &&
+      now - topic.readAt > REREAD_MS && (topic.fault || (topic.solved && !topic.answer));
   const wantsRead = (topic) => topic.failures < MAX_TOPIC_FAILURES &&
-      (topic.created === null ||
-          (topic.solved && !topic.answer && topic.readReplies !== topic.replies)) &&
-      now - topic.readAt > (topic.created === null ? 0 : REREAD_MS);
+      (topic.created === null || hasNews(topic));
   const queue = [...topics.values()].filter(wantsRead)
       .sort((a, b) => b.fault - a.fault || b.active - a.active).slice(0, LIMITS.topicPages);
   await mapLimited(queue, 3, async (topic) => {

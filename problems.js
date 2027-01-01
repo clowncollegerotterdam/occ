@@ -71,7 +71,8 @@ export function collectProblems({products, topics}) {
       isSolved: topic.solved, answer: topic.answer, topic});
   }
   for (const entry of entries) {
-    entry.search = normalize(`${entry.product} ${entry.text} ${entry.topic?.board ?? ''}`);
+    const {board = '', summary = '', devices = []} = entry.topic ?? {};
+    entry.search = normalize([entry.product, entry.text, board, summary, ...devices].join(' '));
     entry.symptoms = SYMPTOMS
         .filter(({pattern, also}) => pattern.test(entry.text) || also?.test(entry.text))
         .map(({id}) => id);
@@ -119,10 +120,9 @@ export function describeProblems(matches, hasLists, now) {
     'Odido lists no such issue, and nobody reported it publicly in the last 30 days.'};
 }
 
-/** Counts the open problems per kind, the most common first. */
-export function countSymptoms(entries) {
-  const open = entries.filter((entry) => ['known', 'report'].includes(entry.kind));
+/** Counts the reports of customers per kind of problem, the most common first. */
+export function countSymptoms(reports) {
   return SYMPTOMS.map(({id, name}) => ({id, name,
-    count: open.filter((entry) => entry.symptoms.includes(id)).length}))
+    count: reports.filter((entry) => entry.symptoms.includes(id)).length}))
       .filter(({count}) => count).sort((a, b) => b.count - a.count);
 }

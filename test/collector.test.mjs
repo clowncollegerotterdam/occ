@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  classify, findClusters, findPlace, parseStatusThread, parseTopic,
+  classify, findClusters, findPlace, parseStatusThread, parseTopic, summarize,
 } from '../scripts/lib/community.mjs';
 import {ODIDO_ASNS} from '../scripts/lib/config.mjs';
 import {assertAllowed} from '../scripts/lib/http.mjs';
@@ -355,4 +355,11 @@ test('keeps past incidents for 30 days, but no planned work or weather', () => {
   assert.equal(state.history.find(({id}) => id === 'd').ended, NOW - 20 * HOUR);
   run([], NOW + 31 * 24 * HOUR);
   assert.equal(state.history.length, 0);
+});
+
+test('summarizes a report without greetings or personal data', () => {
+  assert.equal(summarize('Hallo allemaal, onze box verliest contact.Reset helpt niet, bel 06-12345678 of ' +
+      'jan@example.nl. Klant 123456789, 1234 AB 12. Met vriendelijke groet, Jan Jansen', 'x'),
+  'onze box verliest contact. Reset helpt niet, bel … of Klant …, 1234 AB.');
+  assert.equal(summarize('Kort.', 'x'), '');
 });

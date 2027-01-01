@@ -102,10 +102,10 @@ async function runSource(source, state, now) {
 
 /** Selects the topic fields that the page shows. There are no author names. */
 function publicTopic(topic, now) {
-  const {id, title, url, board, replies, solved, active, created, service, fault, reason,
-    zip, town, province, answer} = topic;
-  return {id, title, url, board, replies, solved, active, created, service, fault, reason,
-    zip, town, province, answer, live: isLive(topic, now)};
+  const {id, title, url, board, summary = '', devices = [], replies, views = 0, solved,
+    hasOdidoReply = false, active, created, service, fault, zip, town, province, answer} = topic;
+  return {id, title, url, board, summary, devices, replies, views, solved, hasOdidoReply, active,
+    created, service, fault, zip, town, province, answer, live: isLive(topic, now)};
 }
 
 async function main() {

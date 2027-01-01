@@ -7,8 +7,8 @@ import {
   collectProblems, countSymptoms, describeProblems, searchProblems,
 } from './problems.js';
 import {
-  CATEGORIES, MINUTE, categoryOf, describeFreshness, distanceKm, formatAge, formatClock,
-  formatDay, formatTime, isNew, isRecentRelease, matchPlace, summarizeAll,
+  CATEGORIES, MINUTE, SERVICES, categoryOf, describeFreshness, distanceKm, formatAge,
+  formatClock, formatDay, formatTime, isNew, isRecentRelease, matchPlace, summarizeAll,
   summarizeNetworks, summarizeServices, ticketNote, translateStatus,
 } from './view.js';
 
@@ -17,7 +17,7 @@ const DATA_URL = IS_LOCAL ? 'out' :
   'https://raw.githubusercontent.com/clowncollegerotterdam/occ/data';
 const POLL_MS = MINUTE;
 const TIMEOUT_MS = 15_000;
-const MAX_PROBLEMS = 60;
+const MAX_REPORTS = 60;
 /** Matches that are listed when an agent searches for a problem. */
 const MAX_MATCHES = 12;
 /** Pills per row on a network card, until the agent opens the card. */
@@ -426,35 +426,55 @@ function renderNetworks() {
   box.scrollTop = scrollTop;
 }
 
-const KIND_NAMES = {known: 'Known issue', report: 'Report', solved: 'Solved', changed: 'Update'};
+const KIND_NAMES = {known: 'Known issue', solved: 'Solved', changed: 'Update'};
 
-/** Draws a known issue, a report, a solved problem, or a change. */
-function problemItem(entry, now) {
-  const {kind, text, topic, product, time, answer, isSolved} = entry;
-  const label = kind === 'report' && isSolved ? 'solved' : kind;
-  const facts = [product || topic?.board, topic && [topic.zip, topic.town].filter(Boolean).join(' '),
-    time && (topic ? formatAge(now - time) : formatDate(time)),
-    topic && `${topic.replies} ${topic.replies === 1 ? 'reply' : 'replies'}`].filter(Boolean);
+/** Draws what Odido itself says: a known issue, a solved problem, or a change. */
+function odidoItem({kind, text, product, time}) {
   return el('li', {className: 'problem body-medium'},
-      el('p', {}, el('span', {className: `kind ${label}`, textContent: KIND_NAMES[label]}),
-          topic ? Object.assign(link(topic.url, text), {lang: 'nl'}) :
-            el('span', {lang: 'nl', textContent: text})),
-      el('p', {className: 'body-small muted', textContent: facts.join(' · ')}),
-      answer ? el('p', {}, 'Answer: ', el('span', {lang: 'nl', textContent: answer})) : null);
+      el('p', {}, el('span', {className: `kind ${kind}`, textContent: KIND_NAMES[kind]}),
+          el('span', {lang: 'nl', textContent: text})),
+      el('p', {className: 'body-small muted',
+        textContent: [product, time && formatDate(time)].filter(Boolean).join(' · ')}));
 }
 
-/** Lists the open problems, with a filter per kind of problem. */
-function renderProblems(now) {
-  const open = problems.filter((entry) => ['known', 'report'].includes(entry.kind));
-  const shown = open.filter((entry) => !filters.symptom ||
-      (filters.symptom === 'live' ? entry.topic?.live : entry.symptoms.includes(filters.symptom)));
-  const live = open.filter((entry) => entry.topic?.live).length;
+/** Draws a topic: its state, the problem in the customer's words, and the facts. */
+function topicItem({topic}, now) {
+  const [state, label] = topic.solved ? ['solved', 'Solved'] :
+    topic.hasOdidoReply ? ['answered', 'Odido replied'] : ['open', 'Open'];
+  const facts = [
+    SERVICES.find(({id}) => id === topic.service)?.name, ...topic.devices,
+    [topic.zip, topic.town].filter(Boolean).join(' '),
+    topic.created && `opened ${formatAge(now - topic.created)}`,
+    topic.replies && `${plural(topic.replies, 'reply')}, last ${formatAge(now - topic.active)}`,
+    topic.views && plural(topic.views, 'view'),
+  ].filter(Boolean);
+  const extract = topic.answer || topic.summary;
+  return el('li', {className: 'problem body-medium'},
+      el('p', {}, el('span', {className: `kind ${state}`, textContent: label}),
+          Object.assign(link(topic.url, topic.title), {lang: 'nl'})),
+      extract && el('p', {className: 'extract body-small', title: extract},
+          topic.answer ? el('b', {textContent: 'Answer: '}) : null,
+          el('span', {lang: 'nl', textContent: extract})),
+      el('p', {className: 'body-small muted', textContent: facts.join(' · ')}));
+}
+
+const problemItem = (entry, now) => entry.topic ? topicItem(entry, now) : odidoItem(entry);
+
+/**
+ * Lists what customers report, with a filter per kind of problem. Known issues
+ * aren't here, because every product already shows its own.
+ */
+function renderReports(now) {
+  const reports = problems.filter((entry) => entry.topic);
+  const shown = reports.filter((entry) => !filters.symptom ||
+      (filters.symptom === 'live' ? entry.topic.live : entry.symptoms.includes(filters.symptom)));
+  const live = reports.filter((entry) => entry.topic.live).length;
   byId('symptoms').replaceChildren(filterChip('symptom', 'live', `Last 48 hours ${live}`),
-      ...countSymptoms(problems).map(({id, name, count}) =>
+      ...countSymptoms(reports).map(({id, name, count}) =>
         filterChip('symptom', id, `${name} ${count}`)));
-  byId('problems').replaceChildren(...(shown.length ?
-    shown.slice(0, MAX_PROBLEMS).map((entry) => problemItem(entry, now)) :
-    [empty('No open problems of this kind.')]));
+  byId('reports').replaceChildren(...(shown.length ?
+    shown.slice(0, MAX_REPORTS).map((entry) => topicItem(entry, now)) :
+    [empty('No reports of this kind.')]));
 }
 
 const CHANGE_NAMES = {start: 'Started', worse: 'Got worse', end: 'Ended'};
@@ -607,7 +627,8 @@ function openDialog(iconName, title, ...content) {
   byId('product-body').scrollTop = 0;
 }
 
-const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
+const plural = (count, word) =>
+  `${count} ${count === 1 ? word : word.replace(/y$/, 'ie')}${count === 1 ? '' : 's'}`;
 
 /** Says how far behind a router is, or returns null without a version. */
 function firmwareVerdict(text) {
@@ -826,7 +847,7 @@ function drawAll() {
   renderLegend();
   renderMap();
   renderNetworks();
-  renderProblems(now);
+  renderReports(now);
   renderHistory(now);
   renderProducts(now);
   renderSources(now);

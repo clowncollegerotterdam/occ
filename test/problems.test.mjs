@@ -50,7 +50,8 @@ test('tells whether others have the problem', () => {
   assert.match(describeProblems([], false, NOW).text, /did not load/);
 });
 
-test('counts open problems only', () => {
-  const counts = Object.fromEntries(countSymptoms(problems).map(({id, count}) => [id, count]));
-  assert.deepEqual([counts.sound, counts.subtitles, counts.remote], [2, 1, undefined]);
+test('counts reports of customers', () => {
+  const reports = problems.filter((entry) => entry.kind === 'report');
+  const counts = Object.fromEntries(countSymptoms(reports).map(({id, count}) => [id, count]));
+  assert.deepEqual([counts.sound, counts.subtitles, counts.remote], [2, undefined, undefined]);
 });

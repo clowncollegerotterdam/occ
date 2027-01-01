@@ -20,23 +20,21 @@ export const MODELS = {
     model: 'Zyxel WAP6807'},
   ACDW: {name: 'Wi-Fi point WX5600', pattern: /wx-?5600/i,
     model: 'Zyxel WX5600'},
-  ABVL: {name: 'Wi-Fi point WX3100', pattern: /wx-?3100/i,
-    model: 'Zyxel WX3100'},
 };
 
 const VERSION_RE =
-  /\bV?(\d\.\d{2}) ?\(([A-Z]{4})\.(\d{1,2}(?:\.\d{1,2})?)\)(?:T\d{2}C?_?|NR\d{2}_?|_)?(?:([bC]\d{1,2})W?)?(?:[_D](?:E\d+_)?(\d{4,8}))?/gi;
+  /\bV?(\d\.\d{2}) ?\(([A-Z]{4})\.(\d{1,2}(?:\.\d{1,2})?)\)(?:T\d{2}C?_?|NR\d{2}_?|_)?(?:(b\d{1,2})W?)?(?:[_D](?:E\d+_)?(\d{4,8}))?/gi;
 
 /**
- * Finds the complete versions in a text. A version without a build number, such
- * as "V5.70(ACEA.0)", fits every build and says nothing.
+ * Finds the complete versions in a text. Odido has its own software, which has a
+ * build number with a "b". Zyxel's releases for shops end in "C0", never run on a
+ * router of Odido, and are left out.
  */
 export function findVersions(text) {
   return [...text.matchAll(VERSION_RE)].flatMap(([, release, code, branch, build = '', date = '']) => {
     const id = code.toUpperCase();
     if (!(id in MODELS) || !build) return [];
-    return [{code: id, release, branch, build: build[0].toLowerCase() === 'b' ?
-      build.toLowerCase() : build.toUpperCase(), date}];
+    return [{code: id, release, branch, build: build.toLowerCase(), date}];
   });
 }
 
@@ -67,7 +65,7 @@ function readVersion(text) {
   const [full] = findVersions(text);
   if (full) return full;
   const code = Object.keys(MODELS).find((id) => MODELS[id].pattern.test(text));
-  const build = /\b([bc]\d{1,2})(?:[_d](\d{4,8}))?\b/i.exec(text);
+  const build = /\b(b\d{1,2})(?:[_d](\d{4,8}))?\b/i.exec(text);
   return code && build ? {code, build: build[1].toLowerCase(), date: build[2] ?? ''} : null;
 }
 

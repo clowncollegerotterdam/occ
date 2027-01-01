@@ -286,7 +286,7 @@ span.marker .icon { width: 1rem; height: 1rem; }
 .dot.home { width: .625rem; height: .625rem; margin: .4375rem; background: var(--success); }
 
 #map-box { display: flex; gap: 1rem; align-items: center; justify-content: center; min-height: 0; }
-#map { flex: 0 1 auto; width: 100%; height: min(34dvh, 22rem); }
+#map { flex: 0 1 auto; width: 100%; height: min(29dvh, 20rem); }
 #map path { fill: var(--surface-container-highest); stroke: var(--surface-container-low); stroke-width: 1.5; cursor: pointer; }
 #map path:hover, #map path.picked { fill: var(--secondary-container); }
 #map .marker { cursor: pointer; }
@@ -453,8 +453,10 @@ dialog::backdrop { background: rgb(0 0 0 / .5); }
 
 /* What is known about a problem, as a label in front of it. */
 .problem .kind { display: inline-block; margin-right: .5rem; padding: 0 .5rem; border-radius: var(--shape-full); background: var(--surface-container-highest); font-size: .75rem; font-weight: 700; }
+.problem .kind.answered { background: var(--secondary-container); color: var(--on-secondary-container); }
 .problem .kind.known { background: var(--warning-container); color: var(--on-warning-container); }
 .problem .kind.solved { background: var(--success-container); color: var(--on-success-container); }
+.extract { display: -webkit-box; margin: .125rem 0; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .known-verdict { padding: .5rem .75rem; border-radius: var(--shape-small); background: var(--warning-container); color: var(--on-warning-container); }
 
 .past { display: grid; grid-template-columns: 1.5rem minmax(0, 1fr) auto; gap: .75rem; align-items: center; padding: .375rem .25rem; border-top: 1px solid var(--outline-variant); }
@@ -527,8 +529,16 @@ footer p + p { margin-top: .5rem; }
 }
 
 /* Donation: a cup in the header, and a question before PayPal opens. */
-.donate-button { color: var(--primary); }
-.donate-button svg { width: 1.5rem; height: 1.5rem; fill: currentColor; }
+.donate-button {
+  width: 3rem;
+  height: 3rem;
+  padding: .625rem;
+  background: var(--primary);
+  color: var(--on-primary);
+  box-shadow: 0 1px 3px rgb(0 0 0 / .3);
+}
+
+.donate-button svg { width: 1.75rem; height: 1.75rem; fill: currentColor; }
 
 #donate {
   position: fixed;

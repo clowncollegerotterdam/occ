@@ -12,8 +12,7 @@ test('reads every notation of a version', () => {
   assert.deepEqual(read('V5.70(ACEA.0)T56C_b10_0818.'), ['V5.70(ACEA.0)b10_0818']);
   assert.deepEqual(read('V5.50(ABPY.1)b15_20201207'), ['V5.50(ABPY.1)b15_20201207']);
   assert.deepEqual(read('V1.00(ACJG.1)NR53_b17D0430'), ['V1.00(ACJG.1)b17_0430']);
-  assert.deepEqual(read('V5.50(ABVL.5.2)C0'), ['V5.50(ABVL.5.2)C0']);
-  assert.deepEqual(read('V5.70(ACEA.0) and 10.0.0.1 and V1.0(ZZZZ.1)b1'), []);
+  assert.deepEqual(read('V5.70(ACEA.9)C0 of Zyxel, V5.70(ACEA.0) and 10.0.0.1 and V1.0(ZZZZ.1)b1'), []);
 });
 
 test('keeps the first mention, and separates dates of one build', () => {
