@@ -229,7 +229,8 @@ function fromReports(topics, geo, now) {
 
 /** Builds the incidents that are going on according to this run's findings. */
 export function buildIncidents({power = [], probes = [], atlas = {networks: [], homes: []},
-  routing = [], ioda = {alerts: [], blocks: []}, threads = [], reach = [], apps = [], cloudflare = [], freedom = [],
+  routing = [], ioda = {alerts: [], blocks: []}, threads = [], reach = [], apps = [],
+      cloudflare = [], freedom = [],
   weather = [], nlalert: nlAlert = [], topics = []}, {geo = {}, pops = []}, now) {
   return corroborate([
     ...threads.filter((thread) => thread.state === 'issue').map((thread) => ({

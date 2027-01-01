@@ -2,8 +2,8 @@
 import {Places, findPostcode} from './places.js';
 import {
   MINUTE, SERVICES, describeArea, describeFreshness, distanceKm, formatAge, formatClock,
-  formatDay, formatTime, isNew, isRecentRelease, matchPlace, summarizeAll, summarizeNetworks, summarizeServices,
-  ticketNote, translateStatus,
+  formatDay, formatTime, isNew, isRecentRelease, matchPlace, summarizeAll,
+  summarizeNetworks, summarizeServices, ticketNote, translateStatus,
 } from './view.js';
 
 const IS_LOCAL = ['localhost', '127.0.0.1'].includes(location.hostname);
@@ -78,11 +78,6 @@ function link(href, text, className = '') {
     el('span', {textContent: text});
 }
 
-function row(cells, tag = 'td') {
-  return el('tr', {}, ...cells.map((cell) =>
-    cell instanceof Node && cell.matches?.('td, th') ? cell : el(tag, {}, cell ?? '')));
-}
-
 async function copy(button, text) {
   try {
     await navigator.clipboard.writeText(text);
@@ -121,7 +116,8 @@ function incidentCard(item, now, label) {
     item.eta && item.eta < now && 'The expected end has passed',
     item.stale && 'The source stopped answering; this was its last report',
   ].filter(Boolean);
-  const copyButton = el('button', {type: 'button', className: 'text-button', textContent: 'Copy note'});
+  const copyButton = el('button',
+      {type: 'button', className: 'text-button', textContent: 'Copy note'});
   copyButton.addEventListener('click', () => copy(copyButton, ticketNote(item, Date.now())));
   const details = el('div', {className: 'details body-medium'},
       el('p', {className: 'muted', textContent: facts.join(' · ')}),

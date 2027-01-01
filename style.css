@@ -345,6 +345,7 @@ footer p + p { margin-top: .5rem; }
   #versions { grid-template-columns: repeat(8, minmax(0, 1fr)); }
   #provinces, #topic-filter { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
   #provinces .chip, #topic-filter .chip { flex: none; min-height: 1.75rem; padding: 0 .75rem; }
+  #provinces, .toolbar { flex: none; }
   .toolbar { flex-wrap: nowrap; }
   .grow { flex: 1 1 0; }
   .shrink { flex: 0 1 auto; max-height: 9rem; }
