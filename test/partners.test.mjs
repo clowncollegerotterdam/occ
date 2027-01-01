@@ -2,9 +2,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 import {HOUR, MINUTE} from '../scripts/lib/config.mjs';
-import {buildIncidents, corroborate, pastOnNetworks, trackChanges} from '../scripts/lib/incidents.mjs';
+import {
+  addPastSites, buildIncidents, corroborate, pastLookups, pastOnNetworks, trackChanges,
+} from '../scripts/lib/incidents.mjs';
 import * as partners from '../scripts/lib/partners.mjs';
-import {findPastAt} from '../history.js';
+import {findAtSite, findPastAt} from '../history.js';
 import {
   affects, areasAtRisk, countMasts, matchPlace, networkNote, summarizeAll, summarizeNetworks,
   summarizeServices,
@@ -193,4 +195,27 @@ test('finds the network of a line, and not a provider that somebody left', () =>
   assert.deepEqual(names, ['Open Dutch Fiber', 'KPN', 'KPN', 'KPN', 'Delta Fiber']);
   assert.equal(partners.carrierIn('I recently switched my home internet from KPN to Odido'), '');
   assert.equal(partners.carrierIn('Overgestapt van Delta'), '');
+});
+
+test('remembers which towers and POPs a power cut was close to', () => {
+  const masts = [[51.9191, 4.389, 7, '3118 XY'], [51.95, 4.389, 1, '3119 AA']];
+  const pops = [{name: 'Schiedam', operator: 'KPN', lat: 51.9192, lon: 4.389}];
+  const geo = {'3118 AB': SCHIEDAM};
+  const old = {id: 'o', type: 'power', title: 'Power outage', zips: ['3118 AB'], started: NOW - 50 * HOUR};
+  const waiting = {...old, id: 'w', zips: ['9999 ZZ']};
+  assert.deepEqual(pastLookups([old, waiting]).map(({key}) => key), ['3118 AB', '9999 ZZ']);
+  addPastSites([old, waiting], {geo, masts, pops});
+  assert.deepEqual([old.near, waiting.near], [['51.9191,4.389', '51.9192,4.389'], undefined]);
+  assert.equal(pastLookups([old]).length, 0);
+  const state = {};
+  const power = [{id: 'x', operator: 'Stedin', energy: 'power', planned: false, place: '', zips: ['3118 AB'],
+    streets: [], customers: '', started: NOW - HOUR, eta: null}];
+  trackChanges(build({power}, {geo, masts, pops}), state, {}, NOW);
+  trackChanges([], state, {}, NOW + MINUTE);
+  const line = {network: 'KPN', place: 'Schiedam', zips: [], title: 'KPN fiber line dropped', started: NOW - 9 * HOUR};
+  const history = [old, ...state.history, line];
+  assert.equal(findAtSite({key: '51.9191,4.389'}, history).length, 2);
+  assert.deepEqual(findAtSite({key: '51.9192,4.389', operator: 'KPN', town: 'Schiedam'}, history)
+      .map(({started}) => (NOW - started) / HOUR), [1, 9, 50]);
+  assert.equal(findAtSite({key: '51.95,4.389'}, history).length, 0);
 });

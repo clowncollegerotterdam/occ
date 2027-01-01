@@ -80,6 +80,19 @@ export function findEarlier(incident, history) {
   where: 'the same place'};
 }
 
+/**
+ * Finds what hit a cell tower or a POP: power cuts close to it, and for a POP
+ * also faults on its network in the same town. The newest goes first.
+ * @param {{key: string, operator: (string|undefined), town: (string|undefined)}} site
+ */
+export function findAtSite({key, operator, town}, items) {
+  const own = town && normalizeTown(town);
+  return items.filter((item) => item.near?.includes(key) || (operator && own &&
+      (item.network === operator || item.owner === operator) &&
+      [item.place, ...(item.towns ?? [])].some((name) => name && normalizeTown(name) === own)))
+      .sort((a, b) => (b.started ?? b.seen) - (a.started ?? a.seen));
+}
+
 /** How well a past incident matches a caller, the closest first. */
 const PAST_LABELS = ['This postcode', 'Same postcode area', 'Same town', 'Nearby town', 'Whole network'];
 

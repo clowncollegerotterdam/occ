@@ -18,7 +18,10 @@ import {
 import {DAY, HOUR, MAINTENANCE_THREAD, MINUTE, THRESHOLDS, VERSION, WORK_HOURS} from './lib/config.mjs';
 import {collectDownchecker} from './lib/downchecker.mjs';
 import {resolveLocations} from './lib/geo.mjs';
-import {buildIncidents, neededLookups, pastDrops, pastOnNetworks, trackChanges} from './lib/incidents.mjs';
+import {
+  addPastSites, buildIncidents, neededLookups, pastDrops, pastLookups, pastOnNetworks,
+  trackChanges,
+} from './lib/incidents.mjs';
 import {
   collectAtlas, collectGlobalping, collectIoda, collectProbes, collectRouting,
 } from './lib/network.mjs';
@@ -176,7 +179,10 @@ async function main() {
     power: dedupe(GRID_OPERATORS.flatMap(({id}) => results[id] ?? [])),
     topics: results.topics ?? state.topics,
   };
-  const geo = await resolveLocations(neededLookups(findings, now), state);
+  // What goes on now is looked up first. The past can wait for a later run.
+  const geo = await resolveLocations(
+      [...neededLookups(findings, now), ...pastLookups(state.history ?? [])], state);
+  addPastSites(state.history ?? [], {geo, masts, pops});
   trackChanges(buildIncidents(findings, {geo, pops, masts}, now), state, state.sources, now,
       [...pastOnNetworks(results, state.history ?? [], now),
         ...pastDrops(results.pingscope ?? [], state.history ?? [], now)]);

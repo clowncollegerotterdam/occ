@@ -29,7 +29,7 @@ that there is no outage.
   marker to select it and zoom in, and click it again to go back. A click next to the provinces
   zooms in too. Scroll on the map to zoom in and out, and drag it while it is zoomed in. The line above
   it names the province, and closer by the town and its postcodes. Zoomed in, hover over a dot to see
-  what it is. **Fiber POPs** are the buildings where the fiber of a whole area comes together.
+  what it is, and click a cell tower or POP for the power cuts within 500 m in the past 30 days. **Fiber POPs** are the buildings where the fiber of a whole area comes together.
 - **Mobile and Klik&Klaar at risk** means that Odido has cell towers within 500 m of a power cut. It
   is a warning, not a measured outage. It counts for both services, because Klik&Klaar is internet
   over the mobile network (FWA).

@@ -35,6 +35,36 @@ export function customerCount(value) {
   return numbers ? Math.max(...numbers.map(Number)) : 0;
 }
 
+/** Names a cell tower or POP by its position, as the page does. */
+const siteKey = (lat, lon) => `${lat},${lon}`;
+
+/** Lists the cell towers and POPs close to the postcodes of a power cut. */
+function sitesNear(points, masts, pops) {
+  const isNear = (lat, lon, km) => points.some((point) => distanceKm(point, {lat, lon}) <= km);
+  return [...masts.filter(([lat, lon]) => isNear(lat, lon, THRESHOLDS.mastKm))
+      .map(([lat, lon]) => siteKey(lat, lon)),
+  ...pops.filter(({lat, lon}) => isNear(lat, lon, THRESHOLDS.popKm))
+      .map(({lat, lon}) => siteKey(lat, lon))];
+}
+
+/** Past power cuts of which nobody looked up yet what they were close to. */
+const withoutSites = (history) => history.filter((item) => item.type === 'power' &&
+    item.zips.length && !item.near);
+
+/** Lists the postcodes of past power cuts that still need a position. */
+export const pastLookups = (history) => withoutSites(history).flatMap((item) =>
+  item.zips.slice(0, MAX_POSTCODE_LOOKUPS).map((zip) => ({key: zip, query: zip})));
+
+/** Adds the towers and POPs to past power cuts of which all positions are known. */
+export function addPastSites(history, {geo, masts, pops}) {
+  for (const item of withoutSites(history)) {
+    const zips = item.zips.slice(0, MAX_POSTCODE_LOOKUPS);
+    if (zips.every((zip) => zip in geo)) {
+      item.near = sitesNear(zips.map((zip) => geo[zip]).filter(Boolean), masts, pops);
+    }
+  }
+}
+
 function fromPower(item, geo, pops, masts, now) {
   const points = item.zips.map((zip) => geo[zip]).filter(Boolean);
   const nearby = pops
@@ -67,6 +97,7 @@ function fromPower(item, geo, pops, masts, now) {
     place: item.place || point?.town || '', province: point?.province ?? '',
     lat: point?.lat, lon: point?.lon,
     towers: towers.slice(0, MAX_TOWERS).map(([lat, lon, , zip = '']) => ({lat, lon, zip})),
+    ...(isPower && !item.planned && {near: sitesNear(points, masts, pops)}),
     zips: item.zips, streets: item.streets, customers: item.customers,
     started: item.started, eta: item.eta, status: item.status, url: item.url,
     detail: overdue ? `${item.operator} still lists this, but its end time has passed.` :
@@ -557,7 +588,7 @@ function toHistory(item, now) {
   return {
     id, type, service: item.service ?? 'internet', network, title, towns, towers, place: place ?? '', province: province ?? '', zips: zips ?? [],
     customers: customers ?? null, level, url, started: item.started ?? item.seen ?? now,
-    ...findEnd(item, now),
+    ...(item.near && {near: item.near}), ...findEnd(item, now),
   };
 }
 

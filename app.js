@@ -1,7 +1,7 @@
 /** Outage monitor page: loads the status every minute and draws it. */
 import {DEVICES, addMentions, formatVersion, judgeVersion} from './firmware.js';
 import {
-  affectedPast, countDrops, findEarlier, findPastAt, findRecurring, ordinal,
+  affectedPast, countDrops, findAtSite, findEarlier, findPastAt, findRecurring, ordinal,
 } from './history.js';
 import {ICONS} from './icons.js';
 import {ONLINE_SERVICES, findServices} from './online.js';
@@ -32,6 +32,8 @@ const MAX_PROVINCE_PILLS = 3;
 const MAX_HISTORY = 100;
 /** Dates that are listed for a place where a problem came back. */
 const MAX_DATES = 6;
+/** How far the history goes back. */
+const HISTORY_MS = 30 * 24 * 60 * MINUTE;
 /** Past incidents that are listed for a caller. */
 const MAX_PAST = 6;
 const PAST_NEAR_KM = 5;
@@ -344,6 +346,71 @@ function renderLegend() {
         el('span', {className: `marker ${id}`}, icon(glyph)), name)));
 }
 
+/** Finds the cell tower under the pointer, if the map is close enough. */
+function mastAt(event) {
+  if (zoom.level < DOT_ZOOM) return null;
+  const at = toMapPoint(event);
+  const scale = byId('map').getScreenCTM().a;
+  const pixels = ([lat, lon]) => Math.hypot((lon - map.west) * map.xScale - at.x * map.width,
+      (map.north - lat) * map.yScale - at.y * map.height) * scale;
+  return masts.reduce((found, mast) => {
+    const away = pixels(mast);
+    return away < found[1] ? [mast, away] : found;
+  }, [null, DOT_PX])[0];
+}
+
+const siteKey = (lat, lon) => `${lat},${lon}`;
+
+/** Describes the selected cell tower or POP, or returns null if there is none. */
+function selectedSite() {
+  const [kind, key] = [picked.slice(0, 4), picked.slice(4)];
+  if (kind === 'mast') {
+    const mast = masts.find(([lat, lon]) => siteKey(lat, lon) === key);
+    if (!mast) return null;
+    const [lat, lon, flags, zip] = mast;
+    const town = places?.describe({lat, lon})?.town ?? '';
+    return {key, lat, lon, title: 'Odido cell tower',
+      facts: [[zip, town].filter(Boolean).join(' '), flags & 6 ? '4G and 5G' : '4G']};
+  }
+  const pop = kind === 'pop:' && pops.find(({lat, lon}) => siteKey(lat, lon) === key);
+  if (!pop) return null;
+  const {lat, lon, name, operator} = pop;
+  const town = places?.describe({lat, lon})?.town ?? '';
+  return {key, lat, lon, operator, town, title: `Fiber POP ${name}`, facts: [operator, town]};
+}
+
+/** Shows which outages hit the selected cell tower or POP, in place of the legend. */
+function renderSite(now) {
+  const site = selectedSite();
+  const box = byId('site');
+  box.hidden = !site;
+  if (!site) return;
+  const active = findAtSite(site, status.incidents.filter((item) => item.level > 0));
+  const past = findAtSite(site, pastIncidents);
+  const describe = (item) => item.near?.includes(site.key) ? item.title : `${item.title}, in this town`;
+  const close = el('button', {type: 'button', className: 'icon-button'}, icon('close'));
+  close.setAttribute('aria-label', 'Close');
+  close.addEventListener('click', () => pickSite(picked));
+  const row = (item) => el('li', {}, el('b', {textContent: formatDay(item.started)}),
+      ` ${formatClock(item.started)}`, item.ended - item.started > MINUTE ?
+        `, ${item.isEndGuess ? 'about ' : ''}${formatDuration(item.ended - item.started)}` : '',
+      el('br'), el('span', {className: 'body-small muted', textContent: describe(item)}));
+  // A power cut doesn't prove that the tower or POP went down.
+  const kind = site.operator ? 'power cut or fault nearby' : 'power cut nearby';
+  const first = Math.min(now, ...pastIncidents.map((item) => item.started));
+  box.replaceChildren(
+      el('header', {}, el('h3', {className: 'title-small', textContent: site.title}), close),
+      el('p', {className: 'body-small muted', textContent: site.facts.filter(Boolean).join(' · ')}),
+      ...active.map((item) => el('p', {className: 'known-verdict', textContent:
+        `Now: ${describe(item)}, ${formatPeriod(item.started, item.eta, now)}`})),
+      el('p', {}, el('b', {textContent: past.length ? `Last ${kind}: ${formatDay(past[0].started)}` :
+        `No ${kind} is known`})),
+      past.length ? el('ul', {}, ...past.map(row)) : null,
+      el('p', {className: 'body-small muted', textContent: `${site.operator ?
+        'Power cuts within 500 m, and faults on its network in this town' :
+        'Power cuts within 500 m'}, since ${formatDay(Math.max(first, now - HISTORY_MS))}.`}));
+}
+
 /** Names the dot under the pointer: a marker, a cell tower, or a POP. */
 function describeDot(event) {
   const shape = event.target.closest?.('[data-tip]');
@@ -351,15 +418,8 @@ function describeDot(event) {
   if (shape && !isProvince) return shape.dataset.tip;
   // Zoomed out, the dots are too close together, and the province is what matters.
   if (zoom.level < DOT_ZOOM) return zoom.level < PROVINCE_ZOOM ? shape?.dataset.tip ?? '' : '';
-  const at = toMapPoint(event);
-  const scale = byId('map').getScreenCTM().a;
-  const pixels = ([lat, lon]) => Math.hypot((lon - map.west) * map.xScale - at.x * map.width,
-      (map.north - lat) * map.yScale - at.y * map.height) * scale;
-  const [best, distance] = masts.reduce((found, mast) => {
-    const away = pixels(mast);
-    return away < found[1] ? [mast, away] : found;
-  }, [null, DOT_PX]);
-  if (!best || distance >= DOT_PX) return '';
+  const best = mastAt(event);
+  if (!best) return '';
   const [lat, lon, flags, zip] = best;
   const isRisky = status?.incidents.some((item) => hasTowerRisk(item) &&
       item.towers.some((tower) => tower.lat === lat && tower.lon === lon));
@@ -478,7 +538,17 @@ function bindMapDrag(root) {
   root.addEventListener('pointerup', stop);
   root.addEventListener('pointercancel', stop);
   root.addEventListener('click', (event) => {
-    if (root.classList.contains('dragging')) event.stopPropagation();
+    if (root.classList.contains('dragging')) {
+      event.stopPropagation();
+      return;
+    }
+    // A tower lies on a province, which would take the click. Markers go first.
+    const isOnShape = event.target === root || event.target.matches('path[data-tip]');
+    const mast = isOnShape && map && mastAt(event);
+    if (!mast) return;
+    event.stopPropagation();
+    const [lat, lon] = mast;
+    pickSite(`mast${siteKey(lat, lon)}`);
   }, {capture: true});
 }
 
@@ -487,6 +557,10 @@ function renderMap() {
   const root = byId('map');
   setView();
   root.classList.toggle('can-drag', zoom.level > 1);
+  // Zoomed out, the towers and POPs are too close together to choose one.
+  const isClose = zoom.level >= DOT_ZOOM;
+  root.classList.toggle('is-close', isClose);
+  if (!isClose && /^(?:mast|pop:)/.test(picked)) picked = '';
   root.classList.toggle('zoomed', zoom.level > 2);
   byId('zoom-in').disabled = zoom.level >= MAX_ZOOM;
   byId('zoom-out').disabled = zoom.level === 1;
@@ -503,10 +577,10 @@ function renderMap() {
     return shape;
   });
   const buildings = pops.map((pop) => {
-    const key = `pop:${pop.lat},${pop.lon}`;
-    const dot = svg('circle', {...position(pop), r: size(picked === key ? 6 : 3), class: 'pop'},
+    const key = `pop:${siteKey(pop.lat, pop.lon)}`;
+    const dot = svg('circle', {...position(pop), r: size(3), class: 'pop'},
         `Fiber POP ${pop.name} (${pop.operator})`);
-    dot.addEventListener('click', () => pick(key, position(pop)));
+    dot.addEventListener('click', () => pickSite(key));
     return dot;
   });
   // One path for all towers, because thousands of circles are slow to draw.
@@ -561,9 +635,12 @@ function renderMap() {
   byId('map-towers').textContent = risky.length ?
     `${plural(risky.length, 'cell tower')} in a power outage` : 'No cell tower in a power outage';
   byId('map-towers').parentElement.classList.toggle('present', risky.length > 0);
+  const site = selectedSite();
+  const selected = site ? [svg('circle', {...position(site), r: size(8), class: 'selected'})] : [];
+  renderSite(Date.now());
   const here = caller?.lat ? [svg('circle', {...position(caller), r: size(9), class: 'here'})] : [];
   root.replaceChildren(...shapes, towers, ...buildings, ...towersAtRisk, ...incidents, ...trouble,
-      ...here);
+      ...selected, ...here);
 }
 
 /** Selects a point on the map and zooms in on it. A second click undoes that. */
@@ -575,6 +652,12 @@ function pick(id, {cx, cy}) {
     {level: Math.max(zoom.level, PICK_ZOOM), x: cx / map.width, y: cy / map.height};
   render();
   document.querySelector('#incidents .picked')?.scrollIntoView({block: 'nearest'});
+}
+
+/** Selects a cell tower or POP, without moving the map. A second click undoes that. */
+function pickSite(key) {
+  picked = picked === key ? '' : key;
+  render();
 }
 
 /** Zooms the map by a factor, around a point if there is one. */
