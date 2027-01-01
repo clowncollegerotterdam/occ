@@ -69,19 +69,21 @@
   <div class="column">
     <section class="panel" aria-label="Map">
       <div id="map-box">
-        <svg id="map" aria-hidden="true"></svg>
+        <div id="map-frame">
+          <svg id="map" aria-hidden="true"></svg>
+          <div class="map-tools">
+            <button type="button" id="zoom-in" class="icon-button" aria-label="Zoom in on the map" title="Zoom in, or scroll on the map"></button>
+            <button type="button" id="zoom-out" class="icon-button" aria-label="Zoom out on the map" title="Zoom out, or scroll on the map" disabled></button>
+          </div>
+        </div>
         <div class="legend body-small">
           <ul id="legend"></ul>
           <ul>
             <li class="trouble"><span class="marker trouble"><svg class="icon" viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20m1 15h-2v-2h2zm0-4h-2V7h2z"/></svg></span><span id="map-trouble"></span></li>
             <li class="towers"><span class="marker towers"></span><span id="map-towers"></span></li>
             <li><i class="dot tower"></i>Odido cell tower</li>
-            <li title="A fault or power cut at a POP can stop the internet for that area. Only some are known."><i class="dot pop"></i>Fiber POP: where the fiber of an area comes together</li>
+            <li title="A fault or power cut at a POP can stop the internet for that area. Only some are known."><i class="dot pop"></i>Fiber POP, the fiber hub of an area</li>
           </ul>
-          <div class="map-tools">
-            <button type="button" id="zoom-in" class="icon-button" aria-label="Zoom in on the map" title="Zoom in"></button>
-            <button type="button" id="zoom-out" class="icon-button" aria-label="Zoom out on the map" title="Zoom out" disabled></button>
-          </div>
         </div>
       </div>
     </section>

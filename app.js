@@ -41,6 +41,11 @@ const MAX_ZOOM = 16;
 const PICK_ZOOM = 5;
 /** A shorter movement is a click. */
 const DRAG_START_PX = 4;
+const WHEEL_SPEED = 0.0025;
+/** Some browsers count a scroll in lines. */
+const LINE_PX = 33;
+/** Kinds of problems that show before an agent asks for more. */
+const MAX_SYMPTOMS = 2;
 /** Odido's own network numbers. */
 const OWN_NETWORKS = [50266, 31615, 13127];
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -76,6 +81,7 @@ const PRODUCT_WORDS = {
 
 const byId = (id) => document.getElementById(id);
 const filters = {province: '', symptom: '', history: 'recurring'};
+let showsAllSymptoms = false;
 /** The service whose dialog is open. */
 let openService = '';
 /** The point on the map that is selected, and the part of the map that shows. */
@@ -335,9 +341,39 @@ function setView() {
     map.width / zoom.level, map.height / zoom.level].map((value) => value.toFixed(1)).join(' '));
 }
 
-/** Lets an agent drag the map while it is zoomed in. */
+/** Finds the place on the map under the pointer, as a share of its size. */
+function toMapPoint(event) {
+  const {x, y} = new DOMPoint(event.clientX, event.clientY)
+      .matrixTransform(byId('map').getScreenCTM().inverse());
+  return {x: x / map.width, y: y / map.height};
+}
+
+/** Lets an agent scroll to zoom the map, and drag it while it is zoomed in. */
 function bindMapDrag(root) {
   let from = null;
+  let isDrawing = false;
+  root.addEventListener('wheel', (event) => {
+    const isOut = event.deltaY > 0;
+    // At the end of the zoom, the page itself scrolls.
+    if (!map || (isOut ? zoom.level === 1 : zoom.level === MAX_ZOOM)) return;
+    event.preventDefault();
+    const isPixels = event.deltaMode === WheelEvent.DOM_DELTA_PIXEL;
+    const pixels = event.deltaY * (isPixels ? 1 : LINE_PX);
+    const level = Math.min(Math.max(zoom.level * Math.exp(-pixels * WHEEL_SPEED), 1), MAX_ZOOM);
+    // What is under the pointer stays there.
+    const point = toMapPoint(event);
+    const shift = zoom.level / level;
+    zoom = {level, x: point.x - (point.x - zoom.x) * shift,
+      y: point.y - (point.y - zoom.y) * shift};
+    setView();
+    if (from) from = {x: event.clientX, y: event.clientY, zoom};
+    if (isDrawing) return;
+    isDrawing = true;
+    requestAnimationFrame(() => {
+      isDrawing = false;
+      renderMap();
+    });
+  }, {passive: false});
   root.addEventListener('pointerdown', (event) => {
     if (event.button === 0 && zoom.level > 1) from = {x: event.clientX, y: event.clientY, zoom};
   });
@@ -468,9 +504,7 @@ function zoomMap(factor, {x, y} = zoom) {
 function zoomAtClick(event) {
   const root = byId('map');
   if (event.target !== root || !map) return;
-  const point = new DOMPoint(event.clientX, event.clientY)
-      .matrixTransform(root.getScreenCTM().inverse());
-  zoomMap(2, {x: point.x / map.width, y: point.y / map.height});
+  zoomMap(2, toMapPoint(event));
 }
 
 /** Creates a pill with an optional number. */
@@ -624,12 +658,23 @@ function renderReports(now) {
   const lists = {'': reports, live, 'other': others};
   const shown = lists[filters.symptom] ??
       reports.filter((entry) => entry.symptoms.includes(filters.symptom));
-  byId('symptoms').replaceChildren(
-      filterChip('symptom', 'live', `Last 48 hours ${live.length}`),
-      ...countSymptoms(reports).map(({id, name, count}) =>
-        filterChip('symptom', id, `${name} ${count}`)),
-      filterChip('symptom', 'partners', `KPN and Delta ${status.partners.length}`),
-      filterChip('symptom', 'other', `Other topics ${others.length}`));
+  const chips = [
+    filterChip('symptom', 'live', `Last 48 hours ${live.length}`),
+    filterChip('symptom', 'partners', `KPN and Delta ${status.partners.length}`),
+    ...countSymptoms(reports).map(({id, name, count}) =>
+      filterChip('symptom', id, `${name} ${count}`)),
+    filterChip('symptom', 'other', `Other topics ${others.length}`)];
+  const more = el('button', {type: 'button', className: 'chip',
+    textContent: showsAllSymptoms ? 'Fewer' : `More (${chips.length - MAX_SYMPTOMS - 1})`});
+  more.dataset.key = 'symptoms:more';
+  more.setAttribute('aria-expanded', String(showsAllSymptoms));
+  more.addEventListener('click', () => {
+    showsAllSymptoms = !showsAllSymptoms;
+    keepFocus(() => renderReports(Date.now()));
+  });
+  // The active filter always shows.
+  byId('symptoms').replaceChildren(...chips.filter((chip, i) => showsAllSymptoms ||
+      i <= MAX_SYMPTOMS || chip.getAttribute('aria-pressed') === 'true'), more);
   if (filters.symptom === 'partners') {
     byId('reports').replaceChildren(...(status.partners.length ?
       status.partners.toSorted((a, b) => b.created - a.created)

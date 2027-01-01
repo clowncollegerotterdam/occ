@@ -27,7 +27,7 @@ that there is no outage.
   and all past outages. An incident that came back has a label such as **3rd in 30 days**.
 - **The map** always shows Odido's cell towers, and networks only where they have trouble. Click a
   marker to select it and zoom in, and click it again to go back. A click next to the provinces
-  zooms in too, and you can drag the map while it is zoomed in. **Fiber POPs** are the buildings where the fiber of a whole area comes together.
+  zooms in too. Scroll on the map to zoom in and out, and drag it while it is zoomed in. **Fiber POPs** are the buildings where the fiber of a whole area comes together.
 - **Mobile and Klik&Klaar at risk** means that Odido has cell towers within 500 m of a power cut. It
   is a warning, not a measured outage. It counts for both services, because Klik&Klaar is internet
   over the mobile network (FWA).
@@ -91,7 +91,7 @@ telecom buildings is incomplete, because OpenStreetMap volunteers maintain it.
 
 ## Layout
 
-On a desktop, the page fits on one screen. It follows Ben Shneiderman's order for visual
+On a wide screen, the page fits on one screen. On a laptop, it scrolls. It follows Ben Shneiderman's order for visual
 information seeking: overview first, then zoom and filter, then details on demand. The service tiles
 and the status are the overview, the chips and the map filter, and a click on an incident or a
 network shows the details. Each kind of incident has its own color
