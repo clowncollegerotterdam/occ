@@ -106,6 +106,10 @@ const DEVICES = [
   ['Fire TV', /fire ?(?:tv|stick)/i], ['Chromecast', /chromecast/i], ['iPhone', /iphone/i],
   ['iPad', /ipad/i], ['Media converter', /media ?converter|\bont\b/i],
 ];
+/** "Ik ben Jan de Vries" and the like, but not "Ik ben Odido-klant". */
+const INTRODUCTION_RE = new RegExp('(?<!\\p{L})(?:[Ii]k ben|[Mm]ijn naam is|[Mm]y name is|[Ii] am|[Ii]k heet|' +
+    '[Nn]aam:) (?!Odido|Nederland)\\p{Lu}[\\p{L}.-]*(?: (?:(?:van|der|den|de|ter|ten|el)(?= )|\\p{Lu}[\\p{L}.-]*)){0,4}' +
+    '(?: en)?[,.]? ?', 'gu');
 const MAX_DEVICES = 2;
 const SUMMARY_LENGTH = 220;
 
@@ -116,6 +120,7 @@ const SUMMARY_LENGTH = 220;
 export function summarize(text, title) {
   const clean = text
       .replace(/[\w.+-]*@[\w.-]+/g, '')
+      .replace(INTRODUCTION_RE, '')
       // Paragraphs are glued together in the source: "the TV.A reset".
       .replace(/([.!?])(?=\p{Lu})/gu, '$1 ')
       .replace(/(?:\+31|0)[\s-]?\d(?:[\s-]?\d){8}|\b\d{7,}\b/g, '…')

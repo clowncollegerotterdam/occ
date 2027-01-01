@@ -361,5 +361,11 @@ test('summarizes a report without greetings or personal data', () => {
   assert.equal(summarize('Hallo allemaal, onze box verliest contact.Reset helpt niet, bel 06-12345678 of ' +
       'jan@example.nl. Klant 123456789, 1234 AB 12. Met vriendelijke groet, Jan Jansen', 'x'),
   'onze box verliest contact. Reset helpt niet, bel … of Klant …, 1234 AB.');
+  assert.equal(summarize('ik ben Henk van der Berg, mijn afstandsbediening is kapot', 'x'),
+      'mijn afstandsbediening is kapot');
+  assert.equal(summarize('Mijn naam is Jan Jansen en het beeld van de tv bevriest', 'x'),
+      'het beeld van de tv bevriest');
+  assert.equal(summarize('Ik ben al jaren klant en het beeld bevriest', 'x'),
+      'Ik ben al jaren klant en het beeld bevriest');
   assert.equal(summarize('Kort.', 'x'), '');
 });
