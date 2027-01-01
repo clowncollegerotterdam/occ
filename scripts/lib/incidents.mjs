@@ -9,7 +9,11 @@ import {DAY, HOUR, LIMITS, MINUTE, ODIDO_ASNS, OTHER_NETWORKS, THRESHOLDS} from 
 import {findClusters, isLive} from './community.mjs';
 import {distanceKm, placeName} from './text.mjs';
 
-const CLEARED_KEPT_MS = DAY;
+/** How long past outages are kept, to recognize problems that come back. */
+const HISTORY_MS = 30 * DAY;
+const MAX_HISTORY = 2500;
+/** Weather and NL-Alerts aren't faults that can recur at an address. */
+const NO_HISTORY = new Set(['warning']);
 /** An incident that returns this soon is the same one. */
 const REOPEN_MS = 30 * MINUTE;
 /** Planned work is listed once it is this close. */
@@ -318,6 +322,17 @@ export function neededLookups({power = [], nlalert: nlAlert = [], topics = []},
   ].map((lookup) => [lookup.key, lookup])).values()];
 }
 
+/** Keeps the facts of a past incident that help to recognize it. */
+function toHistory(item, now) {
+  const {id, type, title, place, province, zips, customers, level, url} = item;
+  return {
+    id, type, title, place: place ?? '', province: province ?? '', zips: (zips ?? []).slice(0, 20),
+    customers: customers ?? null, level, url, started: item.started ?? item.seen ?? now,
+    // An operator can list an outage long after its end.
+    ended: item.overdue ? item.eta : now,
+  };
+}
+
 /**
  * Compares the current incidents with the previous run and records changes.
  * If a source failed, its incidents stay open until `staleMs` has passed, so a
@@ -325,27 +340,26 @@ export function neededLookups({power = [], nlalert: nlAlert = [], topics = []},
  */
 export function trackChanges(current, state, sources, now) {
   const previous = new Map((state.incidents ?? []).map((item) => [item.id, item]));
-  const cleared = new Map((state.cleared ?? []).map((item) => [item.id, item]));
   const events = state.events ?? [];
+  const history = state.history ?? [];
   const isFirstRun = !state.incidents;
   const log = (kind, item) => {
     // Planned work and the first run would bury the changes that matter.
     if (isFirstRun || item.level === 0) return;
     events.unshift({
-      at: now, kind, level: item.level, service: item.service, title: item.title,
-      place: item.place ?? '', url: item.url,
+      at: now, kind, title: item.title, place: item.place ?? '', url: item.url,
     });
   };
 
   const open = current.map((item) => {
     const known = previous.get(item.id);
-    const past = cleared.get(item.id);
-    const reopened = !known && past && now - past.clearedAt < REOPEN_MS;
-    cleared.delete(item.id);
-    if (!known && !reopened) log('start', item);
+    const pastIndex = known ? -1 : history.findIndex((past) =>
+      past.id === item.id && now - past.ended < REOPEN_MS);
+    const [past] = pastIndex < 0 ? [] : history.splice(pastIndex, 1);
+    if (!known && !past) log('start', item);
     else if (known && item.level > known.level) log('worse', item);
     // On the first run nothing is new: it was only not seen before.
-    const firstSeen = reopened ? past.seen : isFirstRun ? Math.min(item.started ?? 0, now) : now;
+    const firstSeen = past?.started ?? (isFirstRun ? item.started : now);
     return {...item, seen: known?.seen ?? firstSeen, lastSeen: now};
   });
   const openIds = new Set(open.map((item) => item.id));
@@ -357,11 +371,12 @@ export function trackChanges(current, state, sources, now) {
       continue;
     }
     log('end', item);
-    cleared.set(item.id, {...item, clearedAt: now});
+    if (!item.planned && !NO_HISTORY.has(item.type)) history.unshift(toHistory(item, now));
   }
 
   state.incidents = open.sort((a, b) =>
     b.level - a.level || (b.started ?? b.seen) - (a.started ?? a.seen));
-  state.cleared = [...cleared.values()].filter((item) => now - item.clearedAt < CLEARED_KEPT_MS);
+  state.history = history.filter((item) => now - (item.ended ?? item.started) < HISTORY_MS)
+      .slice(0, MAX_HISTORY);
   state.events = events.slice(0, LIMITS.eventsKept);
 }

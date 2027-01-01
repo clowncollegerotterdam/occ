@@ -444,6 +444,11 @@ dialog::backdrop { background: rgb(0 0 0 / .5); }
 .problem .kind.solved { background: var(--success-container); color: var(--on-success-container); }
 .known-verdict { padding: .5rem .75rem; border-radius: var(--shape-small); background: var(--warning-container); color: var(--on-warning-container); }
 
+.past { display: grid; grid-template-columns: 1.5rem minmax(0, 1fr) auto; gap: .75rem; align-items: center; padding: .375rem .25rem; border-top: 1px solid var(--outline-variant); }
+.past:first-child { border-top: 0; }
+.day { padding: .5rem .25rem .125rem; }
+.badge.again { background: var(--warning-container); color: var(--on-warning-container); }
+
 .problem, .change { padding: .375rem .25rem; border-top: 1px solid var(--outline-variant); }
 .problem:first-child { border-top: 0; }
 .change { display: grid; grid-template-columns: 2.75rem 4.5rem minmax(0, 1fr); gap: .25rem; }
@@ -468,11 +473,11 @@ footer p + p { margin-top: .5rem; }
   }
   #services, #software { grid-column: 1 / -1; }
   #products { grid-template-columns: repeat(7, minmax(0, 1fr)); }
-  #provinces, #symptoms { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
-  #provinces .chip, #symptoms .chip { flex: none; min-height: 1.75rem; padding: 0 .75rem; }
-  #provinces, #symptoms { flex: none; }
+  #provinces, #symptoms, #history-filter { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  #provinces .chip, #symptoms .chip, #history-filter .chip { flex: none; min-height: 1.75rem; padding: 0 .75rem; }
+  #provinces, #symptoms, #history-filter { flex: none; }
   .grow { flex: 1 1 0; }
-  .shrink { flex: 0 1 auto; max-height: 9rem; }
+  .shrink { flex: 0 1 15rem; }
   .scroll { min-height: 0; overflow-y: auto; scrollbar-width: thin; }
   /* While an agent helps a caller, that result matters more than the changes. */
   #check { flex: 0 1 auto; }
@@ -507,3 +512,23 @@ footer p + p { margin-top: .5rem; }
   /* Three fiber networks side by side, so that the whole list fits. */
   .network-cards.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
+
+/* Donation: a cup in the header, and a question before PayPal opens. */
+.donate-button { color: var(--primary); }
+.donate-button svg { width: 1.5rem; height: 1.5rem; fill: currentColor; }
+
+#donate {
+  position: fixed;
+  inset: 4rem 1.5rem auto auto;
+  width: min(22rem, 100vw - 2rem);
+  padding: 1.5rem;
+  border: 0;
+  border-radius: 1.75rem;
+  background: var(--surface-container-high);
+  box-shadow: 0 .25rem 1rem rgb(0 0 0 / .3);
+  color: var(--on-surface);
+}
+
+#donate .chips { margin-top: 1rem; }
+#donate a { text-decoration: none; }
+.confirm { border-color: transparent; background: var(--primary); color: var(--on-primary); }

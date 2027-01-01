@@ -233,9 +233,10 @@ test('tracks start and end, and keeps incidents while a source fails', () => {
   assert.equal(state.incidents[0].stale, true);
   trackChanges([], state, {s: {ok: true}}, NOW + 20 * MINUTE);
   assert.equal(state.incidents.length, 0);
-  assert.equal(state.cleared[0].clearedAt, NOW + 20 * MINUTE);
+  assert.equal(state.history[0].ended, NOW + 20 * MINUTE);
   trackChanges([incident], state, {s: {ok: true}}, NOW + 30 * MINUTE);
   assert.equal(state.incidents[0].seen, NOW);
+  assert.equal(state.history.length, 0); // The same incident goes on.
   assert.deepEqual(state.events.map((event) => event.kind), ['end', 'start']);
 });
 
@@ -336,4 +337,17 @@ test('reads releases and known issues', () => {
   assert.deepEqual([open.solved[0].text, open.android], ['Oud', '2.6.5']);
   assert.equal(new Date(open.updated).getUTCMonth(), 2);
   assert.equal(thread('<p>Op dit moment zijn er geen known-issues bij ons bekend.</p>').issues.length, 0);
+});
+
+test('keeps past incidents for 30 days, but no planned work or weather', () => {
+  const incident = (id, fields) => ({id, type: 'power', level: 1, title: 'x', source: 's', ...fields});
+  const state = {};
+  const run = (items, now) => trackChanges(items, state, {s: {ok: true}}, now);
+  run([incident('a'), incident('b', {planned: true, level: 0}), incident('c', {type: 'warning'}),
+    incident('d', {overdue: true, level: 0, eta: NOW - 20 * HOUR})], NOW);
+  run([], NOW + HOUR);
+  assert.deepEqual(state.history.map(({id}) => id).sort(), ['a', 'd']);
+  assert.equal(state.history.find(({id}) => id === 'd').ended, NOW - 20 * HOUR);
+  run([], NOW + 31 * 24 * HOUR);
+  assert.equal(state.history.length, 0);
 });

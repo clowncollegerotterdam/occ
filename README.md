@@ -19,6 +19,8 @@ that there is no outage.
   everything.
 - **See where a network is measured**: click a network to list every line and home with its delay,
   and to show them on the map.
+- **History** shows problems that came back at the same place in the past 30 days, recent changes,
+  and all past outages. An incident that came back has a label such as **3rd in 30 days**.
 - **Copy note** puts the facts, the source, and the time on your clipboard for the ticket.
 - **Alert me** shows a notification when a new incident needs attention. Keep the tab open.
 

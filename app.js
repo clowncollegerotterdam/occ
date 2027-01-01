@@ -1,4 +1,5 @@
 /** Outage monitor page: loads the status every minute and draws it. */
+import {findEarlier, findPastAt, findRecurring, ordinal} from './history.js';
 import {ICONS} from './icons.js';
 import {Places, findPostcode} from './places.js';
 import {
@@ -11,8 +12,8 @@ import {
 } from './view.js';
 
 const IS_LOCAL = ['localhost', '127.0.0.1'].includes(location.hostname);
-const STATUS_URL = IS_LOCAL ? 'out/status.json' :
-  'https://raw.githubusercontent.com/clowncollegerotterdam/occ/data/status.json';
+const DATA_URL = IS_LOCAL ? 'out' :
+  'https://raw.githubusercontent.com/clowncollegerotterdam/occ/data';
 const POLL_MS = MINUTE;
 const TIMEOUT_MS = 15_000;
 const MAX_PROBLEMS = 60;
@@ -21,7 +22,12 @@ const MAX_MATCHES = 12;
 /** Pills per row on a network card, until the agent opens the card. */
 const MAX_TOWN_PILLS = 4;
 const MAX_PROVINCE_PILLS = 3;
-const MAX_TIMELINE = 30;
+/** Lines in the history panel. */
+const MAX_HISTORY = 100;
+/** Dates that are listed for a place where a problem came back. */
+const MAX_DATES = 6;
+/** Past incidents that are listed for a caller. */
+const MAX_PAST = 5;
 const POP_NEAR_KM = 10;
 const HOMES_NEAR_KM = 15;
 /** Odido's own network numbers. */
@@ -52,7 +58,7 @@ const PRODUCT_WORDS = {
 };
 
 const byId = (id) => document.getElementById(id);
-const filters = {service: '', province: '', symptom: '', pops: false, network: 'fiber'};
+const filters = {service: '', province: '', symptom: '', history: 'recurring', pops: false, network: 'fiber'};
 /** The network whose separate lines and homes are listed. */
 let openNetwork = '';
 let status = null;
@@ -60,6 +66,8 @@ let status = null;
 let networkGroups = [];
 /** Known issues, reports, and solved problems in one list. */
 let problems = [];
+/** Incidents that ended in the past 30 days. */
+let pastIncidents = [];
 let map = null;
 let pops = [];
 let places = null;
@@ -79,13 +87,13 @@ function el(tag, props = {}, ...children) {
 }
 
 /** Creates a chip that filters the page, and marks the active one. */
-function filterChip(key, value, text) {
+function filterChip(key, value, text, fallback = '') {
   const chip = el('button', {type: 'button', className: 'chip', textContent: text});
   chip.dataset.key = `${key}:${value}`;
   chip.setAttribute('aria-pressed', String(filters[key] === value));
   chip.addEventListener('click', () => {
     // A second click on the active chip turns the filter off.
-    filters[key] = filters[key] === value ? '' : value;
+    filters[key] = filters[key] === value ? fallback : value;
     render();
   });
   return chip;
@@ -124,6 +132,13 @@ async function copy(button, text) {
   }, 2000);
 }
 
+/** Lists the days on which incidents started. */
+function listDates(items) {
+  const days = [...new Set(items.map((item) => formatDay(item.started)))];
+  const more = days.length - MAX_DATES;
+  return days.slice(0, MAX_DATES).join(', ') + (more > 0 ? `, and ${more} more days` : '');
+}
+
 /** Creates one line per incident. Its details open below it. */
 function incidentCard(item, now, label) {
   const where = item.place || item.province;
@@ -136,6 +151,11 @@ function incidentCard(item, now, label) {
   }
   what.append(item.title);
   if (item.customers) what.append(`, ${item.customers} customers`);
+  const earlier = findEarlier(item, pastIncidents);
+  if (earlier.items.length) {
+    what.append(' ', el('span', {className: 'badge again',
+      textContent: `${ordinal(earlier.items.length + 1)} in 30 days`}));
+  }
   if (isNew(item, now)) what.append(el('span', {className: 'badge', textContent: 'New'}));
   const start = item.started ? formatTime(item.started, now) : '';
   const end = item.eta ? `until ${formatTime(item.eta, now)}` : '';
@@ -162,6 +182,8 @@ function incidentCard(item, now, label) {
   const details = el('div', {className: 'details body-medium'},
       el('p', {className: 'muted', textContent: facts.join(' · ')}),
       item.detail && el('p', {textContent: item.detail}),
+      earlier.items.length ? el('p', {}, el('b', {textContent: `Earlier at ${earlier.where}: `}),
+          listDates(earlier.items)) : null,
       el('p', {className: 'actions'}, link(item.url, 'Source', 'text-button'), copyButton));
 
   // What an agent has to act on is open from the start.
@@ -427,21 +449,54 @@ function renderProblems(now) {
     [empty('No open problems of this kind.')]));
 }
 
-function renderTimeline(now) {
-  const names = {start: 'Started', worse: 'Got worse', end: 'Ended'};
-  const nodes = [];
+const CHANGE_NAMES = {start: 'Started', worse: 'Got worse', end: 'Ended'};
+
+/** Draws rows with a heading for each day. */
+function rowsByDay(items, timeOf, drawRow, now) {
   let day = '';
-  for (const event of status.events.slice(0, MAX_TIMELINE)) {
-    if (formatDay(event.at) !== day) {
-      day = formatDay(event.at);
-      nodes.push(el('li', {className: 'day label-large', textContent: day === formatDay(now) ? 'Today' : day}));
-    }
-    nodes.push(el('li', {className: 'change body-medium'}, el('time', {textContent: formatClock(event.at)}),
-        el('span', {className: event.kind, textContent: names[event.kind]}),
-        link(event.url, event.place ? `${event.title} in ${event.place}` : event.title)));
-  }
-  byId('timeline').replaceChildren(...(nodes.length ? nodes :
-    [empty('No changes yet. They appear here when an incident starts or ends.')]));
+  return items.slice(0, MAX_HISTORY).flatMap((item) => {
+    const row = drawRow(item);
+    if (formatDay(timeOf(item)) === day) return [row];
+    day = formatDay(timeOf(item));
+    return [el('li', {className: 'day label-large',
+      textContent: day === formatDay(now) ? 'Today' : day}), row];
+  });
+}
+
+/** Creates the round icon that stands for a kind of incident. */
+const categoryIcon = (item) => el('span', {className: `marker ${categoryOf(item)}`,
+  title: CATEGORIES[categoryOf(item)].name}, icon(CATEGORIES[categoryOf(item)].icon));
+
+const pastRow = (item) => el('li', {className: 'past body-medium'}, categoryIcon(item),
+    el('span', {}, el('b', {textContent: item.place || item.province}),
+        ` ${item.title}${item.customers ? `, ${item.customers} customers` : ''}`,
+        item.zips.length ? el('span', {className: 'muted',
+          textContent: ` ${item.zips.slice(0, 3).join(', ')}`}) : null),
+    el('span', {className: 'body-small muted when', textContent: formatClock(item.started)}));
+
+/** Shows problems that came back, all changes, or all past incidents. */
+function renderHistory(now) {
+  const recurring = findRecurring(pastIncidents, status.incidents);
+  byId('history-filter').replaceChildren(
+      filterChip('history', 'recurring', `Came back ${recurring.length}`, 'recurring'),
+      filterChip('history', 'changes', 'Changes', 'recurring'),
+      filterChip('history', 'past', `Past 30 days ${pastIncidents.length}`, 'recurring'));
+  const draw = {
+    recurring: () => recurring.slice(0, MAX_HISTORY).map((group) =>
+      el('li', {className: 'past body-medium'}, categoryIcon(group),
+          el('span', {}, el('b', {textContent: `${group.place} ${group.area}`.trim()}),
+              ` ${group.title}`, el('br'),
+              el('span', {className: 'body-small muted', textContent:
+                `${group.isOpen ? 'Going on now. ' : ''}${listDates(group.items)}`})),
+          el('b', {className: 'when', textContent: `${group.items.length}×`}))),
+    changes: () => rowsByDay(status.events, (event) => event.at, (event) =>
+      el('li', {className: 'change body-medium'}, el('time', {textContent: formatClock(event.at)}),
+          el('span', {className: event.kind, textContent: CHANGE_NAMES[event.kind]}),
+          link(event.url, event.place ? `${event.title} in ${event.place}` : event.title)), now),
+    past: () => rowsByDay(pastIncidents, (item) => item.started, pastRow, now),
+  };
+  const rows = draw[filters.history]();
+  byId('history').replaceChildren(...(rows.length ? rows : [empty('Nothing in the past 30 days.')]));
 }
 
 const formatDate = (time) => new Date(time).toLocaleDateString('en-GB',
@@ -630,6 +685,12 @@ function renderCaller(now) {
       `Nearest mapped telecom building: ${nearest.pop.name} (${nearest.pop.operator}), about ` +
       `${Math.max(1, Math.round(nearest.km))} km. The caller’s line may use a different one.`}));
   }
+  const past = findPastAt(caller, pastIncidents);
+  if (past.items.length) {
+    nodes.push(el('h3', {className: 'title-medium',
+      textContent: `Past 30 days at ${past.where}: ${past.items.length}`}),
+    el('ul', {}, ...rowsByDay(past.items.slice(0, MAX_PAST), (item) => item.started, pastRow, now)));
+  }
   nodes.push(el('p', {className: 'actions'},
       el('span', {className: 'body-medium muted', textContent: 'Check by hand:'}),
       ...MANUAL_CHECKS.map(([label, url]) => link(url, label, 'text-button'))));
@@ -661,7 +722,7 @@ function drawAll() {
   renderMap();
   renderNetworks();
   renderProblems(now);
-  renderTimeline(now);
+  renderHistory(now);
   renderProducts(now);
   renderSources(now);
 }
@@ -708,9 +769,19 @@ async function toggleAlerts() {
   button.textContent = alertsOn ? 'Alerts on' : isAllowed ? 'Alert me' : 'Blocked by browser';
 }
 
+/** Loads the past incidents. The page works without them. */
+async function loadHistory() {
+  try {
+    const items = await getJson(`${DATA_URL}/history.json`);
+    pastIncidents = items.sort((a, b) => b.started - a.started);
+  } catch (error) {
+    console.error(error);
+  }
+}
+
 async function load() {
   try {
-    const response = await fetch(STATUS_URL,
+    const response = await fetch(`${DATA_URL}/status.json`,
         {cache: 'no-cache', credentials: 'omit', signal: AbortSignal.timeout(TIMEOUT_MS)});
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const next = await response.json();
@@ -720,6 +791,7 @@ async function load() {
       status = {products: [], ...next};
       networkGroups = summarizeNetworks(status);
       problems = collectProblems(status);
+      await loadHistory();
       notify();
       render();
     }

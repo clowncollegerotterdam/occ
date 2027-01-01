@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 /**
- * Collects all sources once and writes two files:
+ * Collects all sources once and writes three files:
  *
- *   status.json  What the page shows.
- *   state.json   What the next run needs, such as caches and running averages.
+ *   status.json   What the page shows now.
+ *   history.json  Incidents that ended in the past 30 days.
+ *   state.json    What the next run needs, such as caches and running averages.
  *
  *   node scripts/fetch.mjs [OUTPUT_DIR]
  */
@@ -114,7 +115,8 @@ async function main() {
   const now = Date.now();
   let state = await readJson(stateFile, {});
   // An old state would report everything that changed since as new.
-  if (state.version !== VERSION || now - state.at > 3 * DAY) state = {};
+  // The history of past outages is valid in every version.
+  if (state.version !== VERSION || now - state.at > 3 * DAY) state = {history: state.history};
   state.sources ??= {};
   const pops = (await readJson(path.join(ROOT, 'data', 'pops.json'), {pops: []})).pops;
 
@@ -141,7 +143,6 @@ async function main() {
       return {id, name, site, ok, lastOk, error, ms};
     }),
     incidents: state.incidents,
-    cleared: state.cleared,
     events: state.events.slice(0, MAX_EVENTS_SHOWN),
     threads: latest('threads') ?? [],
     probes: latest('pingscope') ?? [],
@@ -159,6 +160,7 @@ async function main() {
   };
   Object.assign(state, {version: VERSION, at: now});
   await fs.writeFile(path.join(outDir, 'status.json'), JSON.stringify(status));
+  await fs.writeFile(path.join(outDir, 'history.json'), JSON.stringify(state.history));
   await fs.writeFile(stateFile, JSON.stringify(state));
 
   const failed = status.sources.filter((source) => !source.ok);
