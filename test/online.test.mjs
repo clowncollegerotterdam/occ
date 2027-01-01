@@ -124,3 +124,19 @@ test('keeps a power cut near a tower in the history when it is over', () => {
   trackChanges([], state, {}, NOW + HOUR);
   assert.deepEqual(state.history.map(({towers, place, zips}) => [towers, place, zips[0]]), [[1, 'Delft', '2611 AA']]);
 });
+
+test('reads Livestoringen: who confirmed an outage, and where it belongs', () => {
+  const service = (id, naam, niveau, bron) => ({id, naam, niveau,
+    nu: niveau ? {titel: `Storing bij ${naam}`, van: NOW / 1000 - 600, bron} : null});
+  const file = (...diensten) => ({generated: new Date(NOW).toISOString(), diensten});
+  const live = online.parseLive(file(service('digid', 'DigiD', 2, 'status'),
+      service('pinnen', 'Pinnen en iDEAL', 2, 'meting'), service('netflix', 'Netflix', 1, 'meting'),
+      service('kpn', 'KPN', 2, 'nieuws'), service('odido', 'Odido', 0)), NOW);
+  assert.deepEqual(online.liveServices(live).map(({id, state}) => [id, state]),
+      [['digid', 'confirmed'], ['ideal', 'measured']]);
+  const incidents = buildIncidents({live}, {}, NOW);
+  assert.deepEqual(incidents.map(({network, level, started}) => [network, level, NOW - started]),
+      [['KPN', 2, 600_000]]);
+  assert.throws(() => online.parseLive(file(service('kpn', 'KPN', 0)), NOW + HOUR), /old/);
+  assert.throws(() => online.parseLive({}, NOW), /recognized/);
+});

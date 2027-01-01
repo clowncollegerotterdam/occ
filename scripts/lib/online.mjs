@@ -1,11 +1,12 @@
 /** Finds outages at banks, streaming services, DigiD, and other online services. */
 import {serviceByName} from '../../online.js';
-import {THRESHOLDS} from './config.mjs';
-import {getText} from './http.mjs';
+import {MINUTE, THRESHOLDS} from './config.mjs';
+import {getJson, getText} from './http.mjs';
 import {clip, decodeEntities, htmlToText} from './text.mjs';
 
 const LOGIUS_URL = 'https://www.logius.nl/storingen-en-onderhoud';
 const IDEAL_URL = 'https://availability.ideal.nl/';
+const LIVE_URL = 'https://livestoringen.nl';
 const TRACKER_URL = 'https://storingen.nl/';
 
 /**
@@ -87,9 +88,37 @@ export function parseStoringNu(html) {
 
 export const collectStoringNu = async () => parseStoringNu(await getText('https://storingnu.nl/'));
 
+/** An older file means that the site itself stopped updating. */
+const LIVE_MAX_AGE_MS = 45 * MINUTE;
+/** What the site bases an outage on. */
+const LIVE_STATES = {status: 'confirmed', meting: 'measured'};
+
+/**
+ * Reads the outages that are going on according to Livestoringen. Its API is
+ * closed, but this is the open file that its own pages use. Small hiccups, such
+ * as a slow website, have a lower level and are left out.
+ */
+export function parseLive(data, now) {
+  if (!Array.isArray(data.diensten) || !data.diensten.length) throw new Error('File not recognized');
+  if (now - Date.parse(data.generated) > LIVE_MAX_AGE_MS) throw new Error('The file is old');
+  return data.diensten.filter(({niveau, nu}) => niveau >= 2 && nu).map(({id, naam, nu}) => ({
+    id, name: naam, title: clip(nu.titel, 120), started: nu.van * 1000,
+    state: LIVE_STATES[nu.bron] ?? 'reports', url: `${LIVE_URL}/storing/${encodeURIComponent(id)}/`,
+  }));
+}
+
+export const collectLive = async (state, now) =>
+  parseLive(await getJson(`${LIVE_URL}/data/diensten.json`), now);
+
+/** Selects the services for the banner. Providers go to the incidents instead. */
+export const liveServices = (live) => live.flatMap(({name, title, state, url}) => {
+  const service = serviceByName(name);
+  return service ? [{id: service.id, name: service.name, state, detail: title, url}] : [];
+});
+
 /** Combines the lists. What a service itself says goes first. */
 export function mergeOnline(lists) {
-  const order = ['confirmed', 'reports', 'planned'];
+  const order = ['confirmed', 'measured', 'reports', 'planned'];
   const all = lists.flat().sort((a, b) => order.indexOf(a.state) - order.indexOf(b.state));
   return [...Map.groupBy(all, (item) => item.id).values()].map(([first, ...rest]) => (
     {...first, detail: [...new Set([first, ...rest].map(({detail}) => detail))].join(', ')}));

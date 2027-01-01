@@ -19,6 +19,7 @@ const ALLOWED_HOSTS = new Set([
   'freedom.nl',
   'hestia.westlandinfra.nl',
   'itunes.apple.com',
+  'livestoringen.nl',
   'smokeping.hostio.solutions',
   'snllr.nl',
   'stat.ripe.net',

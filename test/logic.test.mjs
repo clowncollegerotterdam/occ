@@ -76,6 +76,6 @@ test('does not present old data as current', () => {
   assert.equal(view.isOld(status, NOW + HOUR), true);
   const {text} = view.describeOnline({id: 'ing', name: 'ING'}, status, NOW + HOUR);
   assert.equal(text, 'ING: not checked since 17:45');
-  assert.deepEqual([view.formatDuration(20 * 60_000), view.formatDuration(3 * HOUR), view.formatDuration(70 * HOUR)],
+  assert.deepEqual([HOUR / 3, 3 * HOUR, 70 * HOUR].map(view.formatDuration),
       ['20 min', '3 h', '3 days']);
 });

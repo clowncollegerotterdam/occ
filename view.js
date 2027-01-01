@@ -125,7 +125,7 @@ export function describeOnline(service, status, now) {
 }
 
 const ONLINE_STATES = {confirmed: 'confirmed by the service', planned: 'planned maintenance',
-  reports: 'not confirmed yet'};
+  measured: 'measured, not confirmed yet', reports: 'not confirmed yet'};
 
 export const onlineText = ({name, detail, state}) => `${name}: ${detail}, ${ONLINE_STATES[state]}`;
 

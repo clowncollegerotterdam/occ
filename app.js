@@ -53,7 +53,6 @@ const MANUAL_CHECKS = [
   ['Power and gas', 'https://gasenstroomstoringen.nl/'],
   ['Allestoringen', 'https://allestoringen.nl/storing/odido/'],
   ['Storingvandaag', 'https://storingvandaag.nl/odido-storing/'],
-  ['Livestoringen', 'https://livestoringen.nl/storing/odido/'],
   ['Cell towers', 'https://antennekaart.nl/kaart/4g'],
   ['Delay graphs', 'https://smokeping.trans-ix.nl/cgi-bin/smokeping.cgi?target=Netherlands.Odido'],
 ];

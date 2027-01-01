@@ -71,6 +71,7 @@ along with packet loss. Most thresholds compare with what is usual, and are in
 | KPN Community, forum for Delta customers | Internet fault reports of customers on those networks |
 | Storingen.nl | How many customers of Odido, KPN, Open Dutch Fiber, and Delta reported a problem in the last hour, and where |
 | Logius, iDEAL | What DigiD and the banks themselves say about outages |
+| Livestoringen.nl | Outages at Odido, KPN, Delta, and 49 other services, and whether the service confirmed them. It reads the open file behind the site, not the closed API |
 | Storingen.nl, StoringNu | Many reports about a bank, a streaming service, or another online service |
 | Liander, Stedin, Enexis, Coteq, Westland Infra | Power and gas interruptions by postcode |
 | MeteoAlarm, NL-Alert, Cloudflare | Possible causes |
@@ -82,7 +83,7 @@ another provider. Odido rents lines on the first three, so its customers there c
 fault. Such an incident never turns the Odido status red by itself.
 
 Allestoringen, Storingvandaag.nl, RENDO, and delta.nl block automated access. Antennekaart.nl and
-Downchecker.net forbid it, and the API of Livestoringen.nl is closed. That's why they aren't read. The page links to
+Downchecker.net forbid it. That's why they aren't read. The page links to
 Allestoringen and to gasenstroomstoringen.nl, which refers to every grid operator. Allestoringen
 only offers its data through the paid Downdetector API. Open Dutch Fiber and Delta have no community
 or outage list of their own that can be read, so other providers on their fiber stand in. The map of

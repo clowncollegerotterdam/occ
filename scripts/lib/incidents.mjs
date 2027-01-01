@@ -405,6 +405,21 @@ export function pastOnNetworks({freedom = [], providers = [], tracker = []}, his
   return [...notices, ...counts].filter((item) => now - item.ended < HISTORY_MS);
 }
 
+/** The providers that Livestoringen follows and that matter for Odido's lines. */
+const LIVE_NETWORKS = {odido: '', kpn: 'KPN', delta: 'Delta Fiber'};
+const LIVE_SOURCES = {confirmed: 'The provider confirmed it', measured: 'Livestoringen measured it',
+  reports: 'It is not confirmed yet'};
+
+/** Turns outages at providers, according to Livestoringen, into incidents. */
+function fromLive(live) {
+  const providers = live.filter(({id}) => id in LIVE_NETWORKS);
+  return providers.map(({id, name, title, state, started, url}) => ({
+    id: `live:${id}`, type: 'tracker', service: 'internet', source: 'live', level: 2,
+    network: LIVE_NETWORKS[id], title: `Outage at ${name}, reported by Livestoringen`, started, url,
+    detail: `${title}. ${LIVE_SOURCES[state]}.`,
+  }));
+}
+
 /** How long customers can still call about a night with maintenance. */
 const MAINTENANCE_AFTER_MS = 12 * HOUR;
 
@@ -424,7 +439,7 @@ export function buildIncidents({power = [], probes = [], atlas = {networks: [], 
   routing = [], ioda = {alerts: [], blocks: []}, threads = [], reach = [], apps = [],
       cloudflare = [], freedom = [],
   weather = [], nlalert: nlAlert = [], topics = [], providers = [], partners = [], tracker = [],
-  maintenance = []}, {geo = {}, pops = [], masts = []}, now) {
+  maintenance = [], live = []}, {geo = {}, pops = [], masts = []}, now) {
   return corroborate([
     ...threads.filter((thread) => thread.state === 'issue').map((thread) => ({
       id: `thread:${thread.id}`, type: 'official', service: thread.service, source: 'threads',
@@ -476,6 +491,7 @@ export function buildIncidents({power = [], probes = [], atlas = {networks: [], 
         .filter((item) => !item.ended), now),
     ...fromPartnerTopics(partners, now),
     ...fromTracker(tracker),
+    ...fromLive(live),
     ...fromMaintenance(maintenance, now),
     ...weather.map((warning) => ({
       id: `weather:${warning.id}`, type: 'warning', service: 'power', source: 'weather',

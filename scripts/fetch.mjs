@@ -25,7 +25,8 @@ import {
   collectMaintenance, collectPartnerTopics, collectProviderNotices, collectReportCounts,
 } from './lib/partners.mjs';
 import {
-  collectIdeal, collectLogius, collectOverview, collectStoringNu, mergeOnline,
+  collectIdeal, collectLive, collectLogius, collectOverview, collectStoringNu, liveServices,
+  mergeOnline,
 } from './lib/online.mjs';
 import {GRID_OPERATORS, dedupe} from './lib/power.mjs';
 import {collectProducts} from './lib/products.mjs';
@@ -78,6 +79,7 @@ const SOURCES = [
   {id: 'ideal', name: 'iDEAL per bank', collect: collectIdeal, site: 'https://availability.ideal.nl/'},
   {id: 'overview', name: 'Storingen.nl online services', collect: collectOverview,
     site: 'https://storingen.nl/'},
+  {id: 'live', name: 'Livestoringen', collect: collectLive, site: 'https://livestoringen.nl/storing/'},
   {id: 'storingnu', name: 'StoringNu online services', collect: collectStoringNu,
     every: 20 * MINUTE, site: 'https://storingnu.nl/'},
   {id: 'cloudflare', name: 'Cloudflare status', collect: collectCloudflare,
@@ -186,7 +188,8 @@ async function main() {
     incidents: state.incidents,
     events: state.events.slice(0, MAX_EVENTS_SHOWN),
     threads: latest('threads') ?? [],
-    online: mergeOnline(['logius', 'ideal', 'overview', 'storingnu'].map((id) => fresh(id) ?? [])),
+    online: mergeOnline([...['logius', 'ideal', 'overview', 'storingnu'].map((id) => fresh(id) ?? []),
+      liveServices(fresh('live') ?? [])]),
     probes: fresh('pingscope') ?? [],
     atlas: (fresh('atlas')?.networks ?? []).map(
         ({asn, name, online, offline, state: atlasState}) => (
