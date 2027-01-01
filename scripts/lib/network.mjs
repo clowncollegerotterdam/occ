@@ -1,7 +1,18 @@
 /** Measurements of Odido's network by independent parties. */
+import fs from 'node:fs/promises';
+import {Places} from '../../places.js';
 import {HOUR, MINUTE, ODIDO_ASNS, OTHER_NETWORKS, THRESHOLDS} from './config.mjs';
 import {getJson, mapLimited} from './http.mjs';
 import {clip} from './text.mjs';
+
+let placesPromise;
+
+/** Reads the bundled table of towns once. */
+function loadPlaces() {
+  placesPromise ??= fs.readFile(new URL('../../data/places.json', import.meta.url), 'utf8')
+      .then((text) => new Places(JSON.parse(text)));
+  return placesPromise;
+}
 
 const PINGSCOPE = 'https://smokeping.hostio.solutions/api';
 const PINGSCOPE_HEADERS = {'x-pingscope': '1'};
@@ -125,14 +136,88 @@ export function summarizeAtlas(network, results, previous, now) {
   };
 }
 
+/**
+ * Pings that every Atlas probe does every four minutes, to three root name
+ * servers. If one server has a problem, the other two still show the line.
+ */
+const HOME_PINGS = [1001, 1004, 1009];
+const HOME_RESULT_MS = 20 * MINUTE;
+
+/**
+ * Judges the ping replies of each home. Homes are shown by town, and never by
+ * their own position.
+ * @param {!Array} probes Connected probes, with their network number.
+ * @param {!Array} results The latest ping results of those probes.
+ * @param {!Object<string, {ms: (number|undefined), runs: number}>} memory The
+ *     usual delay per probe, and for how many runs it was bad.
+ * @param {function({lat: number, lon: number}): !Object} findTown
+ */
+export function judgeHomes(probes, results, memory, findTown, now) {
+  const byProbe = Map.groupBy(results.filter((result) =>
+    now - result.timestamp * 1000 < HOME_RESULT_MS), (result) => result.prb_id);
+  return probes.filter((probe) => probe.geometry).map((probe) => {
+    const pings = byProbe.get(probe.id) ?? [];
+    const sent = pings.reduce((sum, ping) => sum + ping.sent, 0);
+    const received = pings.reduce((sum, ping) => sum + ping.rcvd, 0);
+    const delays = pings.map((ping) => ping.avg).filter((ms) => ms > 0);
+    const ms = delays.length ? Math.min(...delays) : null;
+    const known = memory[probe.id] ??= {runs: 0};
+    let state = 'ok';
+    if (!sent) state = 'unknown';
+    else if (1 - received / sent >= THRESHOLDS.homeLoss) state = 'loss';
+    else if (known.ms && ms > known.ms * SLOW_FACTOR + SLOW_MARGIN_MS) state = 'slow';
+    const isBad = state === 'loss' || state === 'slow';
+    known.runs = isBad ? known.runs + 1 : 0;
+    if (state === 'ok' && ms !== null) {
+      known.ms = Number((known.ms ? known.ms + (ms - known.ms) * BASELINE_WEIGHT : ms).toFixed(2));
+    }
+    const [lon, lat] = probe.geometry.coordinates;
+    const town = findTown({lat, lon});
+    return {
+      asn: probe.asn, town: town.town, province: town.province, lat: town.lat, lon: town.lon,
+      state, confirmed: known.runs >= THRESHOLDS.confirmRuns,
+      ms: ms === null ? null : Number(ms.toFixed(1)),
+      loss: sent ? Math.round((1 - received / sent) * 100) : null,
+    };
+  });
+}
+
 export async function collectAtlas(state, now) {
   const previous = new Map((state.atlas ?? []).map((item) => [item.asn, item]));
+  const connected = [];
   state.atlas = await mapLimited([...ODIDO_ASNS, ...OTHER_NETWORKS], 3, async (network) => {
     const {results} = await getJson('https://atlas.ripe.net/api/v2/probes/' +
         `?asn_v4=${network.asn}&status__in=1,2&page_size=400`);
+    connected.push(...results.filter((probe) => probe.country_code === 'NL' &&
+        probe.status.name === 'Connected').map((probe) => ({...probe, asn: network.asn})));
     return summarizeAtlas(network, results, previous.get(network.asn), now);
   });
-  return state.atlas;
+  const ids = connected.map((probe) => probe.id).join(',');
+  const pings = await mapLimited(HOME_PINGS, 3, (id) => getJson(
+      `https://atlas.ripe.net/api/v2/measurements/${id}/latest/?probe_ids=${ids}`));
+  state.homeMemory ??= {};
+  const places = await loadPlaces();
+  const homes = judgeHomes(connected, pings.flat(), state.homeMemory,
+      (point) => places.nearest(point), now);
+  const current = new Set(connected.map((probe) => String(probe.id)));
+  for (const id of Object.keys(state.homeMemory)) {
+    if (!current.has(id)) delete state.homeMemory[id];
+  }
+  return {networks: state.atlas, homes};
+}
+
+/** Counts the homes that run a Globalping probe and are online, per town. */
+export function countGlobalping(probes) {
+  const asns = new Set([...ODIDO_ASNS, ...OTHER_NETWORKS].map(({asn}) => asn));
+  const homes = probes.filter(({location, tags}) => location.country === 'NL' &&
+      asns.has(location.asn) && tags.includes('eyeball-network'));
+  return [...Map.groupBy(homes, ({location}) => `${location.asn}|${location.city}`)]
+      .map(([key, group]) => ({asn: Number(key.split('|')[0]), town: key.split('|')[1],
+        count: group.length}));
+}
+
+export async function collectGlobalping() {
+  return countGlobalping(await getJson('https://api.globalping.io/v1/probes'));
 }
 
 /** Compares how much of the internet sees each Odido network with before. */
@@ -165,20 +250,45 @@ export async function collectRouting(state) {
   return state.routing;
 }
 
-/** Gets outages that IODA (Georgia Tech) detected in Odido's networks. */
+/**
+ * Compares the number of address blocks that answer IODA's pings with the
+ * median of the past day.
+ */
+export function judgeBlocks(values) {
+  const counts = values.filter((value) => typeof value === 'number');
+  if (counts.length < 12) return null;
+  const usual = counts.toSorted((a, b) => a - b)[Math.floor(counts.length / 2)];
+  // Two measurements in a row, because a single dip is common.
+  const latest = Math.max(...counts.slice(-2));
+  return {answering: latest, usual, state: usual >= THRESHOLDS.blocksMinimum &&
+      latest < usual * (1 - THRESHOLDS.blocksDrop) ? 'reduced' : 'ok'};
+}
+
+/**
+ * Gets outages that IODA (Georgia Tech) detected in these networks, and how many
+ * address blocks answer its pings.
+ */
 export async function collectIoda(state, now) {
+  const base = 'https://api.ioda.inetintel.cc.gatech.edu/v2';
   const until = Math.floor(now / 1000);
   const from = until - 6 * HOUR / 1000;
-  const pages = await mapLimited(ODIDO_ASNS, 3, async ({asn, name}) => {
-    const {data} = await getJson('https://api.ioda.inetintel.cc.gatech.edu/v2/outages/alerts' +
-        `?entityType=asn&entityCode=${asn}&from=${from}&until=${until}`);
-    return data.map((alert) => ({
-      asn, name, time: alert.time * 1000, level: alert.level, source: alert.datasource,
-    }));
+  const networks = [...ODIDO_ASNS, ...OTHER_NETWORKS];
+  const pages = await mapLimited(networks, 3, async ({asn, name}) => {
+    const {data} = await getJson(
+        `${base}/outages/alerts?entityType=asn&entityCode=${asn}&from=${from}&until=${until}`);
+    return (data ?? []).map((alert) => (
+      {asn, name, time: alert.time * 1000, level: alert.level, source: alert.datasource}));
   });
   const latest = new Map();
   for (const alert of pages.flat().sort((a, b) => a.time - b.time)) {
     latest.set(`${alert.asn}/${alert.source}`, alert);
   }
-  return [...latest.values()].filter((alert) => alert.level === 'critical');
+  const blocks = await mapLimited(networks, 3, async ({asn, name}) => {
+    const {data} = await getJson(`${base}/signals/raw/asn/${asn}?from=${until - 86_400}` +
+        `&until=${until}&datasource=ping-slash24`);
+    const signal = data?.[0]?.find((item) => item.datasource === 'ping-slash24');
+    return {asn, name, ...judgeBlocks(signal?.values ?? [])};
+  });
+  return {alerts: [...latest.values()].filter((alert) => alert.level === 'critical'),
+    blocks: blocks.filter((item) => item.usual)};
 }

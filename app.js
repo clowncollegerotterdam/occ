@@ -1,8 +1,8 @@
 /** Outage monitor page: loads the status every minute and draws it. */
 import {Places, findPostcode} from './places.js';
 import {
-  MINUTE, SERVICES, describeFreshness, distanceKm, formatAge, formatClock, formatDay,
-  formatTime, isNew, matchPlace, summarizeAll, summarizeNetworks, summarizeServices,
+  MINUTE, SERVICES, describeArea, describeFreshness, distanceKm, formatAge, formatClock,
+  formatDay, formatTime, isNew, isRecentRelease, matchPlace, summarizeAll, summarizeNetworks, summarizeServices,
   ticketNote, translateStatus,
 } from './view.js';
 
@@ -11,9 +11,12 @@ const STATUS_URL = IS_LOCAL ? 'out/status.json' :
   'https://raw.githubusercontent.com/clowncollegerotterdam/occ/data/status.json';
 const POLL_MS = MINUTE;
 const TIMEOUT_MS = 15_000;
-const TOPICS_PER_PAGE = 12;
+const MAX_TOPICS = 60;
 const MAX_TIMELINE = 30;
 const POP_NEAR_KM = 10;
+const HOMES_NEAR_KM = 15;
+/** Odido's own network numbers. */
+const OWN_NETWORKS = [50266, 31615, 13127];
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 /** Checks that an agent can do by hand, for what no public feed offers. */
@@ -23,17 +26,21 @@ const MANUAL_CHECKS = [
   ['Delta', 'https://www.delta.nl/klantenservice/storingen/'],
   ['Power and gas', 'https://gasenstroomstoringen.nl/'],
   ['Allestoringen', 'https://allestoringen.nl/storing/odido/'],
+  ['Delay graphs', 'https://smokeping.trans-ix.nl/cgi-bin/smokeping.cgi?target=Netherlands.Odido'],
 ];
 
 const byId = (id) => document.getElementById(id);
-const filters = {service: '', province: '', topics: 'live', pops: false};
+const filters = {service: '', province: '', topics: 'faults', pops: false, network: 'fiber'};
+/** The network whose separate lines and homes are listed. */
+let openNetwork = '';
 let status = null;
 let map = null;
 let pops = [];
 let places = null;
 /** The caller's area, if the agent entered one. */
 let caller = null;
-let topicsShown = TOPICS_PER_PAGE;
+/** Incidents that the agent opened. They stay open when the data refreshes. */
+const opened = new Set();
 let alertsOn = false;
 let knownIds = null;
 let loadError = false;
@@ -88,50 +95,70 @@ async function copy(button, text) {
   }, 2000);
 }
 
+/** Creates one line per incident. Its details open below it. */
 function incidentCard(item, now, label) {
-  const where = [item.place, item.place === item.province ? '' : item.province]
-      .filter(Boolean).join(', ');
-  const title = el('h3', {className: 'title-medium'}, where ? `${item.title} in ${where}` : item.title);
-  if (isNew(item, now)) title.append(el('span', {className: 'badge', textContent: 'New'}));
+  const where = item.place || item.province;
+  const what = el('span', {className: 'what body-medium'});
+  if (where) what.append(el('b', {textContent: where}), ' ');
+  what.append(item.title);
+  if (item.customers) what.append(`, ${item.customers} customers`);
+  if (isNew(item, now)) what.append(el('span', {className: 'badge', textContent: 'New'}));
+  const start = item.started ? formatTime(item.started, now) : '';
+  const end = item.eta ? `until ${formatTime(item.eta, now)}` : '';
+  const arrow = svg('svg', {viewBox: '0 0 24 24', class: 'arrow'});
+  arrow.append(svg('path', {d: 'M7 10l5 5 5-5z'}));
+  const summary = el('button', {type: 'button', className: 'summary'},
+      el('i', {className: `dot level-${item.level}`}), what,
+      el('span', {className: 'when body-small muted', textContent: [start, end].join(' ').trim()}),
+      arrow);
+
   const facts = [
-    label,
-    item.zips?.length ? item.zips.slice(0, 6).join(', ') +
-        (item.zips.length > 6 ? ` and ${item.zips.length - 6} more` : '') : '',
-    item.customers ? `${item.customers} customers` : '',
+    label, item.province !== where && item.province,
+    item.zips?.length && item.zips.slice(0, 8).join(', ') +
+        (item.zips.length > 8 ? ` and ${item.zips.length - 8} more` : ''),
+    item.streets?.slice(0, 3).join(', '),
     translateStatus(item.status),
-    item.eta ? `${item.eta < now ? 'Expected end was' : 'Expected end'} ${formatTime(item.eta, now)}` : '',
-    item.stale ? 'The source stopped answering; this was its last report' : '',
+    item.eta && item.eta < now && 'The expected end has passed',
+    item.stale && 'The source stopped answering; this was its last report',
   ].filter(Boolean);
   const copyButton = el('button', {type: 'button', className: 'text-button', textContent: 'Copy note'});
   copyButton.addEventListener('click', () => copy(copyButton, ticketNote(item, Date.now())));
-  const card = el('li', {className: 'incident list-item'},
-      el('i', {className: `dot level-${item.level}`}), title,
-      el('p', {className: 'when body-medium muted', textContent: item.started ?
-        `Since ${formatTime(item.started, now)}` : item.seen ? `Seen ${formatTime(item.seen, now)}` : ''}),
-      el('div', {className: 'body'},
-          facts.length ? el('p', {className: 'body-medium muted', textContent: facts.join(' · ')}) : null,
-          item.detail ? el('p', {className: 'body-medium', textContent: item.detail}) : null,
-          el('p', {className: 'actions'}, link(item.url, 'Source', 'text-button'), copyButton)));
+  const details = el('div', {className: 'details body-medium'},
+      el('p', {className: 'muted', textContent: facts.join(' · ')}),
+      item.detail && el('p', {textContent: item.detail}),
+      el('p', {className: 'actions'}, link(item.url, 'Source', 'text-button'), copyButton));
+
+  // What an agent has to act on is open from the start.
+  const isOpen = opened.has(item.id) !== (item.level >= 2 || Boolean(label));
+  details.hidden = !isOpen;
+  summary.setAttribute('aria-expanded', String(isOpen));
+  summary.addEventListener('click', () => {
+    details.hidden = !details.hidden;
+    summary.setAttribute('aria-expanded', String(!details.hidden));
+    if (opened.has(item.id)) opened.delete(item.id);
+    else opened.add(item.id);
+  });
+  const card = el('li', {className: 'incident'}, summary, details);
   card.dataset.id = item.id;
   return card;
 }
 
-const empty = (text) => el('li', {className: 'list-item body-medium muted', textContent: text});
+const empty = (text) => el('li', {className: 'body-medium muted', textContent: text});
 
 function renderSummary() {
   const summary = summarizeAll(status);
   const headline = byId('headline');
   headline.textContent = summary.text;
-  headline.className = `headline level-${summary.level}`;
+  headline.className = `label-large level-${summary.level}`;
   byId('services').replaceChildren(...summarizeServices(status).map(({id, name, text, level}) => {
     const tile = filterChip('service', id, '');
     tile.className = `tile level-${level}`;
-    tile.append(el('strong', {className: 'title-medium', textContent: name}),
-        el('span', {className: 'body-medium', textContent: text}));
+    tile.append(el('b', {className: 'body-medium', textContent: name}),
+        el('span', {className: 'body-small', textContent: text}));
     return tile;
   }));
   const attention = status.incidents.filter((item) => item.level >= 2).length;
-  document.title = `${attention ? `(${attention}) ` : ''}Odido outage monitor`;
+  document.title = `${attention ? `(${attention}) ` : ''}Odido Community Checker \u00b7 for L1 agents`;
 }
 
 function renderAge() {
@@ -181,44 +208,106 @@ function renderMap() {
     svg('circle', {...position(pop), r: 1.8, class: 'pop'}, `${pop.name} (${pop.operator})`)) : [];
   const incidents = visibleIncidents().filter((item) => item.lat && item.level > 0)
       .reverse().map((item) => {
-        const dot = svg('circle', {...position(item), r: 3 + item.level * 1.5,
+        const dot = svg('circle', {...position(item), r: 3.5 + item.level * 1.5,
           class: `level-${item.level}`}, `${item.title}, ${item.place}`);
         dot.addEventListener('click', () => pick(item.id));
         return dot;
       });
+  const network = selectedNetwork();
+  // Lines and homes are drawn at the center of their town.
+  const points = [
+    ...network.lines.map((line) => ({...places?.townInside(line.place), ...line,
+      text: `${line.label}: ${line.ms ?? 'no reply'} ms`})),
+    ...network.homes.map((home) => ({...home,
+      text: `Home in ${home.town}: ${home.ms === null ? 'no reply' : `${home.ms} ms`}`})),
+  ].filter((point) => point.lat);
+  const isBad = (point) => point.state === 'loss' || point.state === 'slow';
+  const homes = points.sort((a, b) => isBad(a) - isBad(b)).map((point) => svg('circle',
+      {...position(point), r: isBad(point) ? 4 : 2.5, class: `home ${isBad(point) ? 'bad' : ''}`},
+      point.text));
+  byId('map-network').textContent = `${network.name}, works`;
   const here = caller?.lat ? [svg('circle', {...position(caller), r: 9, class: 'here'})] : [];
-  root.replaceChildren(...shapes, ...buildings, ...incidents, ...here);
+  root.replaceChildren(...shapes, ...buildings, ...homes, ...incidents, ...here);
 }
 
 function pick(id) {
+  filters.service = '';
+  filters.province = '';
+  const item = status.incidents.find((incident) => incident.id === id);
+  if (item.level < 2) opened.add(id);
+  render();
   for (const card of document.querySelectorAll('#incidents .incident')) {
     const isPicked = card.dataset.id === id;
     card.classList.toggle('picked', isPicked);
-    if (isPicked) card.scrollIntoView({block: 'center'});
+    if (isPicked) card.scrollIntoView({block: 'nearest'});
   }
 }
 
+const selectedNetwork = () => summarizeNetworks(status).flatMap((group) => group.networks)
+    .find((network) => network.id === filters.network);
+
+/** Draws a network: its numbers, where it is measured, and each line. */
+function networkItem(network) {
+  const isSelected = network.id === filters.network;
+  const {trouble, lines, homes} = describeArea(network);
+  const count = (good, total, word) => el('span', {
+    className: `number body-medium ${good < total ? 'bad' : ''}`,
+  }, ...(total ? [el('b', {textContent: `${good}/${total}`}), ` ${word}`] : []));
+  const area = (title, text, className = 'muted') => text &&
+      el('span', {className: `area body-small ${className}`}, el('b', {textContent: `${title}: `}), text);
+  const button = el('button', {type: 'button', title: 'Show every line and home, here and on the map'},
+      el('b', {className: `body-medium ${network.isBad ? 'bad' : ''}`, textContent: network.name}),
+      count(network.working, network.lines.length, 'lines'),
+      count(network.replying, network.homes.length, 'homes'),
+      el('span', {className: 'number body-medium',
+        textContent: network.ms === null ? '' : `${Math.round(network.ms)} ms`}),
+      area('Trouble', trouble, 'trouble'), area('Lines', lines), area('Homes', homes));
+  button.setAttribute('aria-pressed', String(isSelected));
+  button.setAttribute('aria-expanded', String(openNetwork === network.id));
+  button.addEventListener('click', () => {
+    openNetwork = openNetwork === network.id ? '' : network.id;
+    filters.network = network.id;
+    renderNetworks();
+    renderMap();
+  });
+  const item = el('li', {className: 'network'}, button);
+  if (openNetwork !== network.id) return item;
+  const towns = [...Map.groupBy(network.homes, (home) => home.town)]
+      .map(([town, group]) => ({label: group.length > 1 ? `${town} (${group.length})` : town,
+        ms: Math.max(...group.map((home) => home.ms ?? 0)) || null,
+        state: group.find((home) => home.state !== 'ok')?.state ?? 'ok'}));
+  const measured = [
+    ...network.lines.map((line) => ({...line, label: line.label.replace(/^Odido /, '')})),
+    ...towns.sort((a, b) => a.label.localeCompare(b.label)),
+  ];
+  item.append(el('ul', {className: 'lines body-small'}, ...measured.map((line) =>
+    el('li', {className: line.state === 'ok' ? '' : 'bad'}, `${line.label} `,
+        el('b', {textContent: line.ms === null ? 'no reply' : `${Math.round(line.ms)} ms`})))));
+  if (network.extraHomes) {
+    item.append(el('p', {className: 'body-small muted lines', textContent:
+      `${network.extraHomes} more homes are online through Globalping: ${
+        network.extraTowns.join(', ')}.`}));
+  }
+  return item;
+}
+
 function renderNetworks() {
-  const body = summarizeNetworks(status).flatMap(({title, rows}) => [
-    el('tr', {}, el('th', {colSpan: 4, className: 'label-large group', textContent: title})),
-    ...rows.map((network) => {
-      const lines = el('td', {className: network.isBad ? 'bad' : '', title: network.bad.join(', '),
-        textContent: network.lines ? `${network.working}/${network.lines}` : '–'});
-      return row([network.name, lines, network.homes ?? '–',
-        network.ms === null ? '–' : `${Math.round(network.ms)} ms`]);
-    }),
-  ]);
-  byId('networks').replaceChildren(
-      el('thead', {}, row(['', 'Lines OK', 'Homes online', 'Delay'], 'th')),
-      el('tbody', {}, ...body));
-  const dead = status.probes.filter((probe) => probe.state === 'dead').map((probe) => probe.name);
+  const box = byId('networks');
+  const {scrollTop} = box;
   const reduced = status.routing.filter((network) => network.state === 'reduced')
       .map((network) => network.name);
-  byId('networks-note').textContent = [
-    reduced.length ? `Partly unreachable from the internet: ${reduced.join(', ')}.` :
-      'All networks are fully visible on the internet.',
-    dead.length ? `Broken probes that don’t count: ${dead.join(', ')}.` : '',
-  ].join(' ');
+  const dead = status.probes.filter((probe) => probe.state === 'dead').map((probe) => probe.name);
+  box.replaceChildren(
+      el('ul', {}, ...summarizeNetworks(status).flatMap(({title, networks}) => [
+        el('li', {className: 'group label-large', textContent: title}),
+        ...networks.map(networkItem),
+      ])),
+      el('p', {className: `body-small ${reduced.length ? 'bad' : 'muted'}`, textContent:
+        reduced.length ? `Partly unreachable from the internet: ${reduced.join(', ')}.` :
+          'All these networks are fully visible on the internet.'}),
+      el('p', {className: 'body-small muted', textContent: dead.length ?
+        `Broken probes that don’t count: ${dead.join(', ')}.` : ''}));
+  box.scrollTop = scrollTop;
 }
 
 function topicItem(topic, now) {
@@ -230,8 +319,8 @@ function topicItem(topic, now) {
     `${topic.replies} ${topic.replies === 1 ? 'reply' : 'replies'}`,
     topic.solved ? 'solved' : '',
   ].filter(Boolean);
-  return el('li', {className: 'list-item'}, link(topic.url, topic.title, 'title-medium'),
-      el('p', {className: 'body-medium muted', textContent: facts.join(' · ')}),
+  return el('li', {className: 'body-medium'}, link(topic.url, topic.title),
+      el('p', {className: 'body-small muted', textContent: facts.join(' · ')}),
       topic.answer ? el('p', {className: 'body-medium', textContent: `Answer: ${topic.answer}`}) : null);
 }
 
@@ -250,10 +339,9 @@ function renderTopics(now) {
     lists[filters.topics](topic))
       .sort((a, b) => (b.created ?? b.active) - (a.created ?? a.active));
   byId('topics').replaceChildren(...(matches.length ?
-    matches.slice(0, topicsShown).map((topic) => topicItem(topic, now)) :
+    matches.slice(0, MAX_TOPICS).map((topic) => topicItem(topic, now)) :
     [empty(words.length ? 'No topics match your search.' :
       'No topics here. Choose another list to see older topics.')]));
-  byId('topics-more').hidden = matches.length <= topicsShown;
 }
 
 function renderTimeline(now) {
@@ -265,7 +353,7 @@ function renderTimeline(now) {
       day = formatDay(event.at);
       nodes.push(el('li', {className: 'day label-large', textContent: day === formatDay(now) ? 'Today' : day}));
     }
-    nodes.push(el('li', {className: 'change list-item body-medium'}, el('time', {textContent: formatClock(event.at)}),
+    nodes.push(el('li', {className: 'change body-medium'}, el('time', {textContent: formatClock(event.at)}),
         el('span', {className: event.kind, textContent: names[event.kind]}),
         link(event.url, event.place ? `${event.title} in ${event.place}` : event.title)));
   }
@@ -275,13 +363,17 @@ function renderTimeline(now) {
 
 function renderTables(now) {
   const day = (time) => time ? new Date(time).toLocaleDateString('en-GB',
-      {day: 'numeric', month: 'short', year: 'numeric'}) : '–';
-  byId('versions').replaceChildren(
-      el('thead', {}, row(['Product', 'Version', 'Released'], 'th')),
-      el('tbody', {},
-          ...status.apps.map((app) => row([link(app.url, `${app.name} (iOS)`), app.version,
-            day(app.released)])),
-          ...status.versions.map((item) => row([item.name, item.version, day(item.released)]))));
+      {day: 'numeric', month: 'short', year: 'numeric'}) : 'unknown date';
+  const products = [
+    ...status.apps.map((app) => ({...app, name: `${app.name} (iOS)`})), ...status.versions,
+  ].sort((a, b) => (b.released ?? 0) - (a.released ?? 0));
+  byId('versions').replaceChildren(...products.map(({name, version, released, url}) => {
+    const isRecent = released && isRecentRelease(released, now);
+    return el('li', {className: 'body-small'},
+        el('span', {className: 'name muted', title: name}, url ? link(url, name) : name),
+        el('b', {textContent: version}), ' · ', el('b', {textContent: day(released)}),
+        isRecent ? el('span', {className: 'badge', textContent: 'New'}) : null);
+  }));
   const failed = status.sources.filter((source) => !source.ok).length;
   byId('sources-title').textContent = failed ?
     `Sources: ${failed} of ${status.sources.length} failed` :
@@ -299,7 +391,7 @@ function renderCaller(now) {
   const box = byId('check-result');
   const text = byId('place').value.trim();
   byId('check-clear').hidden = !text;
-  box.hidden = !text;
+  byId('check').hidden = !text;
   if (!text) return;
   if (!caller) {
     const towns = places?.suggest(text) ?? [];
@@ -319,17 +411,26 @@ function renderCaller(now) {
   const {incidents, topics} = matchPlace(caller, status);
   const name = [caller.zip || caller.area, caller.town].filter(Boolean).join(' ');
   const isLocal = incidents.some((match) => match.rank < 4);
-  const nodes = [el('p', {className: 'title-large', textContent: incidents.length ?
+  const near = status.homes.filter((home) => home.state !== 'unknown' &&
+      OWN_NETWORKS.includes(home.asn) && distanceKm(home, caller) <= HOMES_NEAR_KM);
+  const replying = near.filter((home) => home.state === 'ok').length;
+  const nodes = [el('p', {className: 'title-medium', textContent: incidents.length ?
     `${incidents.length} ${incidents.length === 1 ? 'incident' : 'incidents'} for ${name}` +
         (isLocal ? '' : ', none of them local') :
     `No known outage near ${name}`})];
   if (incidents.length) {
-    nodes.push(el('ol', {className: 'list'}, ...incidents.slice(0, 8)
+    nodes.push(el('ol', {}, ...incidents.slice(0, 8)
         .map(({item, label}) => incidentCard(item, now, label))));
+  }
+  if (near.length) {
+    nodes.push(el('p', {className: `body-medium ${replying < near.length ? 'bad' : ''}`},
+        el('b', {textContent: `${replying} of ${near.length}`}),
+        ` measured Odido homes within ${HOMES_NEAR_KM} km reply normally: ${
+          [...new Set(near.map((home) => home.town))].join(', ')}.`));
   }
   if (topics.length) {
     nodes.push(el('h3', {className: 'title-medium', textContent: 'Open community reports'}),
-        el('ul', {className: 'list'}, ...topics.slice(0, 5).map((topic) => topicItem(topic, now))));
+        el('ul', {}, ...topics.slice(0, 5).map((topic) => topicItem(topic, now))));
   }
   const nearest = pops.filter((pop) => pop.kind === 'exchange')
       .map((pop) => ({pop, km: distanceKm(pop, caller)})).sort((a, b) => a.km - b.km)[0];
@@ -445,16 +546,10 @@ function bindEvents() {
       chip.setAttribute('aria-pressed', String(chip === target));
     }
     filters.topics = target.dataset.value;
-    topicsShown = TOPICS_PER_PAGE;
     renderTopics(Date.now());
   });
   byId('topic-search').addEventListener('input', () => {
-    topicsShown = TOPICS_PER_PAGE;
     if (status) renderTopics(Date.now());
-  });
-  byId('topics-more').addEventListener('click', () => {
-    topicsShown += TOPICS_PER_PAGE;
-    renderTopics(Date.now());
   });
   document.addEventListener('keydown', (event) => {
     if (event.key !== '/' || event.target.matches('input')) return;

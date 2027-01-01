@@ -43,12 +43,22 @@ test('finds the caller without a house number and without a request', () => {
   assert.equal(places.town('Qwertystad'), null);
 });
 
-test('summarizes measurements per network', () => {
-  const probe = (fields) => ({name: 'x', isp: 'Odido', access: 'fiber', owner: 'KPN', state: 'ok', ms: 5, ...fields});
-  const [odido, owners] = view.summarizeNetworks({routing: [], atlas: [{asn: 1136, online: 9, state: 'ok'}],
-    probes: [probe({}), probe({state: 'loss'}), probe({state: 'dead'}), probe({isp: 'Freedom'})]});
-  assert.deepEqual([odido.rows[0].working, odido.rows[0].lines, odido.rows[0].isBad], [1, 2, true]);
-  assert.deepEqual([owners.rows[0].working, owners.rows[0].lines, owners.rows[0].homes], [2, 3, 9]);
+test('summarizes measurements per network, with their area', () => {
+  const probe = (fields) => ({name: 'x', place: 'Leiden', isp: 'Odido', access: 'fiber', owner: 'KPN',
+    state: 'ok', ms: 5, ...fields});
+  const home = (asn, province, state = 'ok') => ({asn, town: 'x', province, state, confirmed: true, ms: 9});
+  const [odido, owners] = view.summarizeNetworks({routing: [], atlas: [],
+    globalping: [{asn: 50266, town: 'Venlo', count: 2}],
+    homes: [home(50266, 'Utrecht'), home(50266, 'Utrecht'), home(50266, 'Zeeland', 'loss'),
+      home(50266, 'Zeeland', 'unknown'), home(1136, 'Drenthe')],
+    probes: [probe({}), probe({place: 'Hattem', state: 'loss'}), probe({state: 'dead'}),
+      probe({isp: 'Freedom', place: 'Almere'})]});
+  const fiber = odido.networks[0];
+  assert.deepEqual([fiber.working, fiber.lines.length, fiber.isBad], [1, 2, true]);
+  assert.deepEqual([fiber.replying, fiber.homes.length, fiber.extraHomes], [2, 3, 2]);
+  assert.deepEqual(view.describeArea(fiber), {trouble: 'Hattem, 1 of 1 homes in Zeeland',
+    lines: 'Leiden', homes: 'Zeeland 1, Utrecht 2'});
+  assert.equal(owners.networks[0].lines.length, 3);
 });
 
 test('warns about late data during work hours only', () => {

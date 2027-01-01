@@ -1,4 +1,4 @@
-# Odido outage monitor
+# Odido Community Checker
 
 A page for L1 tech support that shows starting and ongoing problems with Odido internet, TV,
 mobile, and apps, and power outages in the Netherlands. Open it at
@@ -12,6 +12,8 @@ that there is no outage.
 - **Check a caller's area**: press <kbd>/</kbd> and type a postcode or town. The answer appears
   while you type, and nothing that you type leaves your browser.
 - **Filter**: click a service, or click a province on the map. Click it again to show everything.
+- **See where a network is measured**: click a network to list every line and home with its delay,
+  and to show them on the map. Towns with trouble are listed first, in red.
 - **Copy note** puts the facts, the source, and the time on your clipboard for the ticket.
 - **Alert me** shows a notification when a new incident needs attention. Keep the tab open.
 
@@ -33,8 +35,9 @@ along with packet loss. Most thresholds compare with what is usual, and are in
 | Odido Community | Fault reports; questions, billing, moving, and travel topics are filtered out |
 | Website checks, App Store | Whether odido.nl and Odido TV answer; sudden low app ratings |
 | PingScope | Packet loss and delay every minute on Odido fiber, 5G internet (FWA), and calling (VoIP), and on lines over KPN (WBA), Open Dutch Fiber (ODF), and Delta Fiber (DFN) |
-| RIPE Atlas | Volunteer devices on home and mobile lines of Odido, KPN, Delta Fiber, and VodafoneZiggo that drop off |
-| RIPEstat, IODA | Whether the networks of these companies are visible on the internet |
+| RIPE Atlas | Ping replies every four minutes from about 300 homes of Odido, KPN, Delta Fiber, and VodafoneZiggo customers, by town, and devices that drop off |
+| Globalping | More homes that are online, by town |
+| RIPEstat, IODA | Whether these networks are visible on the internet, and how many address blocks answer pings |
 | Freedom Internet | Faults on the KPN, Delta, and Open Dutch Fiber lines that Odido also uses |
 | Liander, Stedin, Enexis, Coteq, Westland Infra | Power and gas interruptions by postcode |
 | MeteoAlarm, NL-Alert, Cloudflare | Possible causes |
@@ -45,6 +48,13 @@ Allestoringen and to gasenstroomstoringen.nl, which refers to every grid operato
 only offers its data through the paid Downdetector API. Delta Fiber, Open Dutch Fiber, and KPN
 have no public list of faults that can be read reliably, so their lines are measured instead. The map of
 telecom buildings is incomplete, because OpenStreetMap volunteers maintain it.
+
+## Layout
+
+On a desktop, the page fits on one screen. It follows Ben Shneiderman's order for visual
+information seeking: overview first, then zoom and filter, then details on demand. The service tiles
+and the status are the overview, the chips and the map filter, and a click on an incident or a
+network shows the details. Color only marks trouble, so that it stands out.
 
 ## How updates work
 

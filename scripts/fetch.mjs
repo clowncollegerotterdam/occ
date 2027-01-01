@@ -16,7 +16,9 @@ import {
 import {DAY, HOUR, MINUTE, VERSION, WORK_HOURS} from './lib/config.mjs';
 import {resolveLocations} from './lib/geo.mjs';
 import {buildIncidents, neededLookups, trackChanges} from './lib/incidents.mjs';
-import {collectAtlas, collectIoda, collectProbes, collectRouting} from './lib/network.mjs';
+import {
+  collectAtlas, collectGlobalping, collectIoda, collectProbes, collectRouting,
+} from './lib/network.mjs';
 import {GRID_OPERATORS, dedupe} from './lib/power.mjs';
 import {
   collectApps, collectCloudflare, collectFreedom, collectNlAlert, collectReachability,
@@ -44,8 +46,10 @@ const SOURCES = [
     site: 'https://www.odido.nl/service/tv/software-update'},
   {id: 'pingscope', name: 'PingScope line probes', collect: collectProbes,
     site: 'https://smokeping.hostio.solutions/'},
-  {id: 'atlas', name: 'RIPE Atlas probes', collect: collectAtlas,
+  {id: 'atlas', name: 'RIPE Atlas home pings', collect: collectAtlas,
     site: 'https://atlas.ripe.net/probes/public?search=50266'},
+  {id: 'globalping', name: 'Globalping homes', collect: collectGlobalping,
+    site: 'https://globalping.io/network-tools/ping-from-as50266'},
   {id: 'routing', name: 'RIPEstat routing', collect: collectRouting,
     site: 'https://stat.ripe.net/AS50266'},
   {id: 'ioda', name: 'IODA outage detection', collect: collectIoda,
@@ -140,8 +144,12 @@ async function main() {
     events: state.events.slice(0, MAX_EVENTS_SHOWN),
     threads: latest('threads') ?? [],
     probes: latest('pingscope') ?? [],
-    atlas: (latest('atlas') ?? []).map(({asn, name, online, offline, state: atlasState}) => (
-      {asn, name, online, offline: offline.length, state: atlasState})),
+    atlas: (latest('atlas')?.networks ?? []).map(
+        ({asn, name, online, offline, state: atlasState}) => (
+          {asn, name, online, offline: offline.length, state: atlasState})),
+    homes: latest('atlas')?.homes ?? [],
+    globalping: latest('globalping') ?? [],
+    blocks: latest('ioda')?.blocks ?? [],
     routing: latest('routing') ?? [],
     reach: latest('reach') ?? [],
     apps: latest('apps') ?? [],

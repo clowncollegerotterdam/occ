@@ -5,6 +5,7 @@
 import {LIMITS, VERSION} from './config.mjs';
 
 const ALLOWED_HOSTS = new Set([
+  'api.globalping.io',
   'api.ioda.inetintel.cc.gatech.edu',
   'api.pdok.nl',
   'api.public-warning.app',

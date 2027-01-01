@@ -6,7 +6,9 @@ import {
 import {ODIDO_ASNS} from '../scripts/lib/config.mjs';
 import {assertAllowed} from '../scripts/lib/http.mjs';
 import {buildIncidents, corroborate, customerCount, trackChanges} from '../scripts/lib/incidents.mjs';
-import {judgeProbes, judgeRouting, lineOwner, summarizeAtlas} from '../scripts/lib/network.mjs';
+import {
+  countGlobalping, judgeBlocks, judgeHomes, judgeProbes, judgeRouting, lineOwner, summarizeAtlas,
+} from '../scripts/lib/network.mjs';
 import {
   dedupe, parseCoteq, parseEnexisPlace, parseEnexisPlaces, parseLiander, parseStedin,
   parseWestland,
@@ -266,4 +268,48 @@ test('reports only sources that stay broken', () => {
   assert.equal(report(source(true, 0), source(false, 5)), '');
   assert.match(report(source(false, 100)), /Stedin.*HTTP 403/);
   assert.match(reportSources({at: NOW - 100 * HOUR, sources: []}, NOW), /last updated/);
+});
+
+test('judges the ping replies of homes', () => {
+  const probe = {id: 1, asn: 50266, geometry: {coordinates: [4.9, 52.37]}};
+  const town = () => ({town: 'Amsterdam', province: 'Noord-Holland', lat: 52.4, lon: 4.9});
+  const ping = (received, avg, age = 0) =>
+    ({prb_id: 1, timestamp: (NOW - age) / 1000, sent: 3, rcvd: received, avg});
+  const judge = (pings, memory = {}) => judgeHomes([probe], pings, memory, town, NOW)[0];
+  assert.deepEqual([judge([ping(3, 5)]).state, judge([ping(3, 5)]).town], ['ok', 'Amsterdam']);
+  // One root server that fails does not make the line bad.
+  assert.equal(judge([ping(3, 5), ping(3, 6), ping(0, -1)]).state, 'ok');
+  assert.equal(judge([ping(0, -1), ping(1, 9), ping(0, -1)]).state, 'loss');
+  assert.equal(judge([ping(3, 80)], {1: {ms: 5, runs: 0}}).state, 'slow');
+  assert.equal(judge([ping(0, -1, HOUR)]).state, 'unknown');
+  const memory = {};
+  assert.equal(judge([ping(0, -1)], memory).confirmed, false);
+  assert.equal(judge([ping(0, -1)], memory).confirmed, true);
+});
+
+test('reports homes with trouble by town, by province, and nationally', () => {
+  const home = (town, province, state = 'loss') =>
+    ({asn: 50266, town, province, state, confirmed: true, lat: 52, lon: 5});
+  const fine = (count) => Array(count).fill(home('Ede', 'Gelderland', 'ok'));
+  const build = (...homes) => buildIncidents({atlas: {networks: [], homes}}, {}, NOW)
+      .map((item) => [item.place || item.province || 'NL', item.level]);
+  assert.deepEqual(build(home('Goes', 'Zeeland'), ...fine(60)), []);
+  assert.deepEqual(build(home('Goes', 'Zeeland'), home('Goes', 'Zeeland'), ...fine(60)), [['Goes', 2]]);
+  assert.deepEqual(build(home('Goes', 'Zeeland'), home('Tholen', 'Zeeland'),
+      home('Veere', 'Zeeland'), ...fine(60)), [['Zeeland', 2]]);
+  assert.deepEqual(build(...Array(8).fill(home('Goes', 'Zeeland')), ...fine(60)), [['NL', 3]]);
+});
+
+test('compares address blocks with the usual number', () => {
+  assert.equal(judgeBlocks([...Array(20).fill(380), 300, 300]).state, 'reduced');
+  assert.equal(judgeBlocks([...Array(20).fill(380), 300, 381]).state, 'ok');
+  assert.equal(judgeBlocks([...Array(20).fill(19), 12, 12]).state, 'ok'); // Too few to judge.
+  assert.equal(judgeBlocks([null]), null);
+});
+
+test('counts Globalping homes per town', () => {
+  const probe = (asn, city, tag) => ({location: {country: 'NL', asn, city}, tags: [tag]});
+  assert.deepEqual(countGlobalping([probe(50266, 'Venlo', 'eyeball-network'),
+    probe(50266, 'Venlo', 'eyeball-network'), probe(50266, 'Ede', 'datacenter-network'),
+    probe(9, 'Ede', 'eyeball-network')]), [{asn: 50266, town: 'Venlo', count: 2}]);
 });

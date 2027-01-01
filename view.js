@@ -52,6 +52,9 @@ const STATUS_WORDS = new Map([
 
 export const translateStatus = (text = '') => STATUS_WORDS.get(text.toLowerCase()) ?? text;
 
+/** True for a version that came out in the last two weeks. */
+export const isRecentRelease = (time, now) => now - time < 14 * 24 * HOUR && now >= time;
+
 const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
 export const isNew = (incident, now) => now - incident.seen < NEW_MS;
@@ -164,44 +167,74 @@ export function ticketNote(item, now) {
   ].filter(Boolean).join(' ');
 }
 
+const isBadState = (state) => state === 'loss' || state === 'slow';
+
+/** Counts homes per province, the largest group first. */
+function countProvinces(homes) {
+  return [...Map.groupBy(homes, (home) => home.province)]
+      .map(([name, group]) => ({name, total: group.length,
+        bad: group.filter((home) => isBadState(home.state)).length}))
+      .sort((a, b) => b.bad - a.bad || b.total - a.total || a.name.localeCompare(b.name));
+}
+
 /**
- * Summarizes the measurements per network. The groups follow the question that
- * an agent has: is it Odido, the company behind the line, or everybody?
+ * Summarizes the measurements per network, and where they are done. The groups
+ * follow the question that an agent has: is it Odido, the company behind the
+ * line, or everybody?
  */
-export function summarizeNetworks({probes, atlas, routing}) {
+export function summarizeNetworks({probes, homes, atlas, routing, globalping}) {
   const live = probes.filter((probe) => !['dead', 'unknown'].includes(probe.state));
-  const row = (name, test, asns = []) => {
-    const lines = live.filter(test);
-    const bad = lines.filter((probe) => probe.state !== 'ok');
-    const delays = lines.map((probe) => probe.ms).filter((ms) => ms !== null).sort((a, b) => a - b);
-    const networks = atlas.filter((item) => asns.includes(item.asn));
-    const routes = routing.filter((item) => asns.includes(item.asn));
+  const median = (values) => values.length ?
+    values.toSorted((a, b) => a - b)[Math.floor(values.length / 2)] : null;
+  const network = (id, name, test, asns = []) => {
+    const lines = live.filter(test).map(({name: label, place, state, ms, loss, owner}) => (
+      {label, place, state, ms, loss, owner}));
+    const own = homes.filter((home) => asns.includes(home.asn));
+    const judged = own.filter((home) => home.state !== 'unknown');
+    const replying = judged.filter((home) => home.state !== 'loss');
+    const delays = [...lines, ...judged].map((item) => item.ms).filter((ms) => ms !== null);
+    const extra = globalping.filter((item) => asns.includes(item.asn));
     return {
-      name, lines: lines.length, working: lines.length - bad.length,
-      bad: bad.map((probe) => probe.name),
-      ms: delays.length ? delays[Math.floor(delays.length / 2)] : null,
-      homes: networks.length ? networks.reduce((sum, item) => sum + item.online, 0) : null,
-      isBad: bad.length > 0 || [...networks, ...routes].some((item) => item.state === 'reduced'),
+      id, name, lines, homes: judged, working: lines.filter((line) => line.state === 'ok').length,
+      replying: replying.length, provinces: countProvinces(judged), ms: median(delays),
+      extraTowns: [...new Set(extra.map((item) => item.town))].sort((a, b) => a.localeCompare(b)),
+      extraHomes: extra.reduce((sum, item) => sum + item.count, 0),
+      isBad: lines.some((line) => line.state !== 'ok') ||
+        judged.some((home) => home.confirmed && isBadState(home.state)) ||
+        [...atlas, ...routing].some((item) => asns.includes(item.asn) && item.state === 'reduced'),
     };
   };
   const odido = (access) => (probe) => probe.isp === 'Odido' && probe.access === access;
   const owner = (name) => (probe) => probe.owner === name;
+  const none = () => false;
   return [
-    {title: 'Odido', rows: [
-      row('Fiber internet', odido('fiber'), [50266, 13127]),
-      row('5G internet (FWA)', odido('5G')),
-      row('Mobile', () => false, [31615]),
-      row('Calling (VoIP)', odido('VoIP')),
-      row('Core network', odido('core')),
+    {title: 'Odido', networks: [
+      network('fiber', 'Fiber internet', odido('fiber'), [50266, 13127]),
+      network('fwa', '5G internet (FWA)', odido('5G')),
+      network('mobile', 'Mobile', none, [31615]),
+      network('core', 'Core and calling', (probe) => odido('core')(probe) || odido('VoIP')(probe)),
     ]},
-    {title: 'Fiber lines that Odido can use', rows: [
-      row('KPN (WBA)', owner('KPN'), [1136]),
-      row('Open Dutch Fiber (ODF)', owner('Open Dutch Fiber')),
-      row('Delta Fiber (DFN)', owner('Delta Fiber'), [15435]),
+    {title: 'Fiber networks that Odido can use', networks: [
+      network('kpn', 'KPN (WBA)', owner('KPN'), [1136]),
+      network('odf', 'Open Dutch Fiber (ODF)', owner('Open Dutch Fiber')),
+      network('dfn', 'Delta Fiber (DFN)', owner('Delta Fiber'), [15435]),
     ]},
-    {title: 'For comparison', rows: [
-      row('VodafoneZiggo', (probe) => probe.isp === 'VodafoneZiggo', [33915]),
-      row('KPN 5G internet', (probe) => probe.isp === 'KPN' && probe.access === '5G'),
+    {title: 'For comparison', networks: [
+      network('ziggo', 'VodafoneZiggo', (probe) => probe.isp === 'VodafoneZiggo', [33915]),
+      network('kpn5g', 'KPN 5G internet', (probe) => probe.isp === 'KPN' && probe.access === '5G'),
     ]},
   ];
+}
+
+/** Describes where a network is measured, with the trouble spots apart. */
+export function describeArea({lines, provinces}) {
+  const names = (list) => [...new Set(list.map((line) => line.place).filter(Boolean))];
+  const trouble = names(lines.filter((line) => line.state !== 'ok'));
+  const bad = provinces.filter((province) => province.bad);
+  return {
+    trouble: [...trouble, ...bad.map(({name, total, bad: count}) =>
+      `${count} of ${total} homes in ${name}`)].join(', '),
+    lines: names(lines).filter((name) => !trouble.includes(name)).join(', '),
+    homes: provinces.map(({name, total}) => `${name} ${total}`).join(', '),
+  };
 }

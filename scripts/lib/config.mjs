@@ -1,6 +1,6 @@
 /** Sources, limits, and thresholds. Change behavior here, not in the collectors. */
 
-export const VERSION = '13.1';
+export const VERSION = '14.0';
 
 export const MINUTE = 60_000;
 export const HOUR = 60 * MINUTE;
@@ -22,9 +22,9 @@ export const ODIDO_ASNS = [
  * only rents out the fiber itself.
  */
 export const OTHER_NETWORKS = [
-  {asn: 1136, name: 'KPN', network: 'KPN'},
-  {asn: 15435, name: 'Delta Fiber', network: 'Delta Fiber'},
-  {asn: 33915, name: 'VodafoneZiggo', network: ''},
+  {asn: 1136, name: 'KPN'},
+  {asn: 15435, name: 'Delta Fiber'},
+  {asn: 33915, name: 'VodafoneZiggo'},
 ];
 
 export const COMMUNITY = 'https://community.odido.nl';
@@ -85,6 +85,17 @@ export const THRESHOLDS = {
   reportWindowMs: 12 * HOUR,
   /** RIPE Atlas probes in one province that dropped off together. */
   atlasProbes: 3,
+  /** Share of lost pings at which a home counts as unreachable. */
+  homeLoss: 0.34,
+  /** Homes with trouble in one town, in one province, and as a share of all. */
+  homesInTown: 2,
+  homesInProvince: 3,
+  homesShare: 0.1,
+  homesMinimum: 4,
+  /** Drop in the address blocks that answer pings from IODA. */
+  blocksDrop: 0.1,
+  /** With fewer blocks than this, the count is mostly noise. */
+  blocksMinimum: 100,
   atlasWindowMs: 3 * HOUR,
   /** Share of a provider's online Atlas probes that has to be missing. */
   atlasDrop: 0.1,
