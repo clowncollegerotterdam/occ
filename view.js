@@ -98,6 +98,23 @@ const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
 export const isNew = (incident, now) => now - incident.seen < NEW_MS;
 
+/** Lists the sources that are needed to say that an online service works. */
+const ONLINE_SOURCES = ['overview', 'logius', 'ideal'];
+
+/** Says what is known about an online service, such as a bank. */
+export function describeOnline(service, status) {
+  const trouble = status.online.find((item) => item.id === service.id);
+  if (trouble) return {isBad: true, text: onlineText(trouble)};
+  const isChecked = ONLINE_SOURCES.every((id) => status.sources.find((item) => item.id === id)?.ok);
+  return {isBad: false, text: isChecked ? `${service.name}: no outage reported` :
+    `${service.name}: not fully checked`};
+}
+
+const ONLINE_STATES = {confirmed: 'confirmed by the service', planned: 'planned maintenance',
+  reports: 'not confirmed yet'};
+
+export const onlineText = ({name, detail, state}) => `${name}: ${detail}, ${ONLINE_STATES[state]}`;
+
 /** Summarizes each service in a few words. */
 export function summarizeServices(status) {
   const sourceOk = new Map(status.sources.map((source) => [source.id, source.ok]));
@@ -257,8 +274,10 @@ export function summarizeNetworks({probes, homes, atlas, routing, globalping, tr
   const median = (values) => values.length ?
     values.toSorted((a, b) => a - b)[Math.floor(values.length / 2)] : null;
   const network = (id, name, test, asns = []) => {
-    const lines = live.filter(test).map(({name: label, place, state, ms, loss, owner}) => (
-      {label, place, state, ms, loss, owner}));
+    const lines = live.filter(test).map((
+        {name: label, place, state, ms, loss, owner, drops = []}) => (
+      {label, place, state, ms, loss, owner,
+        drops: drops.reduce((total, {count}) => total + count, 0)}));
     const own = homes.filter((home) => asns.includes(home.asn));
     const judged = own.filter((home) => home.state !== 'unknown');
     const replying = judged.filter((home) => home.state !== 'loss');

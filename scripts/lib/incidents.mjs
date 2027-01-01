@@ -83,15 +83,60 @@ function describeLine(probe) {
     `${probe.name}: ${probe.ms} ms, usually ${probe.usualMs} ms.`;
 }
 
+const LINE_NAMES = {'5G': 'Klik&Klaar (5G internet) line', 'VoIP': 'calling server',
+  'core': 'core network', 'fiber': 'fiber line', 'DSL': 'DSL line', 'cable': 'cable line'};
+
+/** Names a line, such as "Odido fiber line". */
+const lineTitle = ({isp, owner, access}) =>
+  `${isp === 'Odido' ? 'Odido' : owner} ${LINE_NAMES[access] ?? 'line'}`.replace(/fiber fiber/i, 'Fiber');
+
+/** Describes the drops of a line, such as "5 drops in 2 h, up to 75% loss". */
+function describeDrops({started, ended, count, peak}) {
+  const minutes = Math.max(1, Math.round((ended - started) / MINUTE));
+  const time = minutes < 90 ? `${minutes} min` : `${Math.round(minutes / 60)} h`;
+  return `${count} ${count === 1 ? 'drop' : 'drops'} in ${time}, up to ${Math.round(peak)}% loss`;
+}
+
+/** True if a line dropped several times and can drop again any moment. */
+const isFlapping = ({drops: [last] = []}, now) => last?.count >= THRESHOLDS.flapDrops &&
+    now - last.ended < THRESHOLDS.flapGapMs;
+
+/** Lists the lines that are flapping now, even if they work at this moment. */
+function fromFlapping(probes, now) {
+  return probes.filter((probe) => isFlapping(probe, now)).map((probe) => ({
+    id: `flap:${probe.id}`, type: 'probe', source: 'pingscope', level: 1, isWeak: true,
+    inDrops: true, service: LINE_SERVICES[probe.access] ?? 'internet',
+    network: probe.isp === 'Odido' ? '' : probe.owner, title: `Unstable ${lineTitle(probe)}`,
+    place: placeName(probe.place), started: probe.drops[0].started,
+    detail: `${probe.name}: ${describeDrops(probe.drops[0])}. It comes back in between.`,
+    url: PINGSCOPE_URL,
+  }));
+}
+
+/** Turns the drops of measured lines that are over into history. */
+export function pastDrops(probes, history, now) {
+  return probes.flatMap((probe) => (probe.drops ?? [])
+      .filter(({ended}) => now - ended >= THRESHOLDS.flapGapMs)
+      // The feed starts a few days back, which can cut off the start of an episode.
+      .filter(({started, ended}) => !history.some((past) =>
+        past.id.startsWith(`drops:${probe.id}:`) && past.started <= ended && past.ended >= started))
+      .map((episode) => ({...toHistory({
+        id: `drops:${probe.id}:${episode.started}`, type: 'probe', level: 1, url: PINGSCOPE_URL,
+        network: probe.isp === 'Odido' ? '' : probe.owner, place: placeName(probe.place),
+        title: `${lineTitle(probe)} dropped`, started: episode.started}, now),
+      ended: episode.ended, note: describeDrops(episode)})));
+}
+
 /**
  * Judges lines in groups, because one bad line is usually a local fault and
  * several bad lines on one network are an outage.
  */
-function fromProbes(probes) {
+function fromProbes(probes, now) {
   const isBad = (probe) => probe.state === 'loss' || probe.state === 'slow';
   const measured = probes.filter((probe) => !['dead', 'unknown'].includes(probe.state));
   const incidents = [];
-  const add = (id, service, title, bad, level) => incidents.push({
+  const add = (id, service, title, bad, level, inDrops = false) => incidents.push({
+    inDrops, // The history already has every drop of a single line.
     id: `lines:${id}`, type: 'probe', source: 'pingscope', service, level, title,
     // Trouble on lines of other providers only is not trouble at Odido yet.
     network: bad.some((probe) => probe.isp === 'Odido') ? '' : bad[0].owner,
@@ -115,10 +160,10 @@ function fromProbes(probes) {
           confirmed, isLarge ? 3 : 2);
       continue;
     }
-    for (const probe of bad) {
+    for (const probe of bad.filter((item) => !isFlapping(item, now))) {
       add(probe.id, LINE_SERVICES[access] ?? 'internet',
           probe.state === 'loss' ? `Packet loss on an Odido ${name} line` : `Slow Odido ${name} line`,
-          [probe], probe.confirmed && probe.state === 'loss' ? 2 : 1);
+          [probe], probe.confirmed && probe.state === 'loss' ? 2 : 1, true);
     }
   }
 
@@ -128,7 +173,7 @@ function fromProbes(probes) {
     const bad = group.filter((probe) => probe.state === 'loss' && probe.confirmed);
     if (bad.length < 2) {
       const [only] = bad.filter((probe) => probe.isp !== 'Odido');
-      if (only) add(only.id, 'internet', `Packet loss on a ${owner} line`, [only], 1);
+      if (only) add(only.id, 'internet', `Packet loss on a ${owner} line`, [only], 1, true);
       continue;
     }
     add(`owner-${owner.toLowerCase().replace(/\W+/g, '-')}`, 'internet',
@@ -402,7 +447,8 @@ export function buildIncidents({power = [], probes = [], atlas = {networks: [], 
       detail: `${item.answering} address blocks answer IODA; usually ${item.usual}.`,
       url: `https://ioda.inetintel.cc.gatech.edu/asn/${item.asn}`,
     })),
-    ...fromProbes(probes),
+    ...fromProbes(probes, now),
+    ...fromFlapping(probes, now),
     ...fromHomes(atlas),
     ...fromReports(topics, geo, now),
     ...apps.filter((app) => app.low24h >= THRESHOLDS.lowReviews &&
@@ -508,7 +554,9 @@ export function trackChanges(current, state, sources, now, past = []) {
       continue;
     }
     log('end', item);
-    if (!item.planned && !NO_HISTORY.has(item.type)) history.unshift(toHistory(item, now));
+    if (!item.planned && !item.inDrops && !NO_HISTORY.has(item.type)) {
+      history.unshift(toHistory(item, now));
+    }
   }
 
   const logged = new Set([...openIds, ...history.map(({id}) => id)]);

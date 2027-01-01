@@ -1,6 +1,6 @@
 /** Sources, limits, and thresholds. Change behavior here, not in the collectors. */
 
-export const VERSION = '15.0';
+export const VERSION = '15.1';
 
 export const MINUTE = 60_000;
 export const HOUR = 60 * MINUTE;
@@ -92,6 +92,13 @@ export const THRESHOLDS = {
   trackerReports: 15,
   trackerFactor: 3,
   trackerLarge: 60,
+  /** Reports in an hour about an online service, such as a bank. */
+  onlineReports: 20,
+  /** A line is unstable after this many drops, with less than this time between them. */
+  flapDrops: 3,
+  flapGapMs: 3 * HOUR,
+  /** Drops on lines of this many providers at once are a fault of the probe itself. */
+  probeFaultIsps: 3,
   /** RIPE Atlas probes in one province that dropped off together. */
   atlasProbes: 3,
   /** Share of lost pings at which a home counts as unreachable. */

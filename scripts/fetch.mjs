@@ -17,13 +17,16 @@ import {
 } from './lib/community.mjs';
 import {DAY, HOUR, MAINTENANCE_THREAD, MINUTE, VERSION, WORK_HOURS} from './lib/config.mjs';
 import {resolveLocations} from './lib/geo.mjs';
-import {buildIncidents, neededLookups, pastOnNetworks, trackChanges} from './lib/incidents.mjs';
+import {buildIncidents, neededLookups, pastDrops, pastOnNetworks, trackChanges} from './lib/incidents.mjs';
 import {
   collectAtlas, collectGlobalping, collectIoda, collectProbes, collectRouting,
 } from './lib/network.mjs';
 import {
   collectMaintenance, collectPartnerTopics, collectProviderNotices, collectReportCounts,
 } from './lib/partners.mjs';
+import {
+  collectIdeal, collectLogius, collectOverview, collectStoringNu, mergeOnline,
+} from './lib/online.mjs';
 import {GRID_OPERATORS, dedupe} from './lib/power.mjs';
 import {collectProducts} from './lib/products.mjs';
 import {
@@ -70,6 +73,13 @@ const SOURCES = [
     every: 20 * MINUTE, site: 'https://community.kpn.com/internet-9'},
   {id: 'tracker', name: 'Storingen.nl reports', collect: collectReportCounts, every: 20 * MINUTE,
     site: 'https://storingen.nl/storing/odido/'},
+  {id: 'logius', name: 'Logius (DigiD)', collect: collectLogius,
+    site: 'https://www.logius.nl/storingen-en-onderhoud'},
+  {id: 'ideal', name: 'iDEAL per bank', collect: collectIdeal, site: 'https://availability.ideal.nl/'},
+  {id: 'overview', name: 'Storingen.nl online services', collect: collectOverview,
+    site: 'https://storingen.nl/'},
+  {id: 'storingnu', name: 'StoringNu online services', collect: collectStoringNu,
+    every: 20 * MINUTE, site: 'https://storingnu.nl/'},
   {id: 'cloudflare', name: 'Cloudflare status', collect: collectCloudflare,
     site: 'https://www.cloudflarestatus.com/'},
   {id: 'weather', name: 'Weather warnings', collect: collectWeather, every: 20 * MINUTE,
@@ -155,7 +165,8 @@ async function main() {
   };
   const geo = await resolveLocations(neededLookups(findings, now), state);
   trackChanges(buildIncidents(findings, {geo, pops, masts}, now), state, state.sources, now,
-      pastOnNetworks(results, state.history ?? [], now));
+      [...pastOnNetworks(results, state.history ?? [], now),
+        ...pastDrops(results.pingscope ?? [], state.history ?? [], now)]);
 
   const latest = (id) => state.sources[id]?.data;
   const status = {
@@ -169,6 +180,7 @@ async function main() {
     incidents: state.incidents,
     events: state.events.slice(0, MAX_EVENTS_SHOWN),
     threads: latest('threads') ?? [],
+    online: mergeOnline(['logius', 'ideal', 'overview', 'storingnu'].map((id) => latest(id) ?? [])),
     probes: latest('pingscope') ?? [],
     atlas: (latest('atlas')?.networks ?? []).map(
         ({asn, name, online, offline, state: atlasState}) => (

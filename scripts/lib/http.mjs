@@ -10,6 +10,7 @@ const ALLOWED_HOSTS = new Set([
   'api.pdok.nl',
   'api.public-warning.app',
   'atlas.ripe.net',
+  'availability.ideal.nl',
   'community.kpn.com',
   'community.odido.nl',
   'coteqnetbeheer.nl',
@@ -23,6 +24,7 @@ const ALLOWED_HOSTS = new Set([
   'stat.ripe.net',
   'status.fiber.nl',
   'storingen.nl',
+  'storingnu.nl',
   'trined.nl',
   'tv.odido.nl',
   'web.stedin.net',
@@ -30,6 +32,7 @@ const ALLOWED_HOSTS = new Set([
   'www.coteqnetbeheer.nl',
   'www.enexis.nl',
   'www.liander.nl',
+  'www.logius.nl',
   'www.odido.nl',
 ]);
 const USER_AGENT = `OdidoOutageMonitor/${VERSION}`;

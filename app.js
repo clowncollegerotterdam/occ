@@ -2,15 +2,16 @@
 import {DEVICES, addMentions, formatVersion, judgeVersion} from './firmware.js';
 import {findEarlier, findPastAt, findRecurring, ordinal} from './history.js';
 import {ICONS} from './icons.js';
+import {ONLINE_SERVICES, findServices} from './online.js';
 import {Places, findPostcode} from './places.js';
 import {
   collectProblems, countSymptoms, describeProblems, searchProblems,
 } from './problems.js';
 import {
-  CATEGORIES, MINUTE, SERVICES, affects, areasAtRisk, categoryOf, describeFreshness, distanceKm,
-  formatAge, countMasts, formatClock, formatDay, formatTime, hasTowerRisk, isNew, isRecentRelease,
-  matchPlace, networkNote, spotsOf, summarizeAll, summarizeNetworks, summarizeServices,
-  ticketNote, translateStatus,
+  CATEGORIES, MINUTE, SERVICES, affects, areasAtRisk, categoryOf, describeFreshness,
+  describeOnline, distanceKm, formatAge, countMasts, formatClock, formatDay, formatTime,
+  hasTowerRisk, isNew, isRecentRelease, matchPlace, networkNote, onlineText, spotsOf,
+  summarizeAll, summarizeNetworks, summarizeServices, ticketNote, translateStatus,
 } from './view.js';
 
 const IS_LOCAL = ['localhost', '127.0.0.1'].includes(location.hostname);
@@ -47,6 +48,8 @@ const MANUAL_CHECKS = [
   ['Delta', 'https://www.delta.nl/klantenservice/storingen/'],
   ['Power and gas', 'https://gasenstroomstoringen.nl/'],
   ['Allestoringen', 'https://allestoringen.nl/storing/odido/'],
+  ['Storingvandaag', 'https://storingvandaag.nl/odido-storing/'],
+  ['Livestoringen', 'https://livestoringen.nl/storing/odido/'],
   ['Cell towers', 'https://antennekaart.nl/kaart/4g'],
   ['Delay graphs', 'https://smokeping.trans-ix.nl/cgi-bin/smokeping.cgi?target=Netherlands.Odido'],
 ];
@@ -246,6 +249,19 @@ function renderSummary() {
   }));
   const attention = status.incidents.filter((item) => item.level >= 2).length;
   document.title = `${attention ? `(${attention}) ` : ''}Odido Community Checker \u00b7 for L1 agents`;
+}
+
+/** Warns about banks, streaming services, and others that have trouble themselves. */
+function renderOnline() {
+  const {online} = status;
+  byId('online').hidden = !online.length;
+  const kinds = {bank: 'bank', tv: 'tv', gov: 'gov'};
+  byId('online-list').replaceChildren(...online.map((item) => {
+    const chip = link(item.url, '', 'chip');
+    const {kind} = ONLINE_SERVICES.find(({id}) => id === item.id);
+    chip.append(icon(kinds[kind] ?? 'app'), onlineText(item));
+    return el('li', {}, chip);
+  }));
 }
 
 function renderAge() {
@@ -464,7 +480,8 @@ function networkItem(network) {
       label: group.length > 1 ? `${town} (${group.length})` : town,
       ms: Math.max(...group.map((home) => home.ms ?? 0)) || null,
       state: group.find(isBad)?.state ?? 'ok'})).sort((a, b) => a.label.localeCompare(b.label));
-    const toPill = (line) => pill(line.label.replace(/^Odido /, ''), formatMs(line.ms), line.state);
+    const toPill = (line) => pill(line.label.replace(/^Odido /, ''), formatMs(line.ms) +
+        (line.drops ? `, ${plural(line.drops, 'recent drop')}` : ''), line.state);
     rows.push(pillRow('line', 'Lines', badFirst(lines).map(toPill), Infinity),
         pillRow('home', 'Homes by town', badFirst(towns).map(toPill), Infinity),
         network.extraHomes ? pillRow('place', 'Online through Globalping',
@@ -598,6 +615,7 @@ const categoryIcon = (item) => el('span', {className: `marker ${categoryOf(item)
 const pastRow = (item) => el('li', {className: 'past body-medium'}, categoryIcon(item),
     el('span', {}, el('b', {textContent: item.place || item.towns?.join(', ') || item.province}),
         ` ${item.title}${item.customers ? `, ${item.customers} customers` : ''}`,
+        item.note ? el('span', {className: 'muted', textContent: `: ${item.note}`}) : null,
         item.zips.length ? el('span', {className: 'muted',
           textContent: ` ${item.zips.slice(0, 3).join(', ')}`}) : null),
     el('span', {className: 'body-small muted when', textContent: formatClock(item.started)}));
@@ -605,11 +623,13 @@ const pastRow = (item) => el('li', {className: 'past body-medium'}, categoryIcon
 /** Shows problems that came back, all changes, or all past incidents. */
 function renderHistory(now) {
   const recurring = findRecurring(pastIncidents, status.incidents);
-  const onNetworks = pastIncidents.filter((item) => item.network);
+  const onNetworks = pastIncidents.filter((item) => item.network && !item.note);
+  const drops = pastIncidents.filter((item) => item.note);
   byId('history-filter').replaceChildren(
       filterChip('history', 'recurring', `Came back ${recurring.length}`, 'recurring'),
       filterChip('history', 'changes', 'Changes', 'recurring'),
       filterChip('history', 'networks', `KPN, ODF, and Delta ${onNetworks.length}`, 'recurring'),
+      filterChip('history', 'drops', `Line drops ${drops.length}`, 'recurring'),
       filterChip('history', 'past', `Past 30 days ${pastIncidents.length}`, 'recurring'));
   const draw = {
     recurring: () => recurring.slice(0, MAX_HISTORY).map((group) =>
@@ -623,6 +643,7 @@ function renderHistory(now) {
       el('li', {className: 'change body-medium'}, el('time', {textContent: formatClock(event.at)}),
           el('span', {className: event.kind, textContent: CHANGE_NAMES[event.kind]}),
           link(event.url, event.place ? `${event.title} in ${event.place}` : event.title)), now),
+    drops: () => rowsByDay(drops, (item) => item.started, pastRow, now),
     networks: () => rowsByDay(onNetworks, (item) => item.started, pastRow, now),
     past: () => rowsByDay(pastIncidents, (item) => item.started, pastRow, now),
   };
@@ -859,7 +880,11 @@ function renderUnknownPlace(box, text, now) {
   const towns = places?.suggest(text) ?? [];
   const matches = searchProblems(problems, text);
   const verdict = firmwareVerdict(text);
-  const nodes = verdict ? [verdict] : [];
+  const services = findServices(text);
+  const nodes = [verdict, ...services.map((service) => {
+    const {isBad, text: answer} = describeOnline(service, status);
+    return el('p', {className: `title-medium ${isBad ? 'known-verdict' : ''}`, textContent: answer});
+  })].filter(Boolean);
   if (towns.length) {
     nodes.push(el('div', {className: 'chips'}, ...towns.map(({town, province}) => {
       const chip = el('button', {type: 'button', className: 'chip', textContent: town,
@@ -871,7 +896,7 @@ function renderUnknownPlace(box, text, now) {
       return chip;
     })));
   }
-  if (matches?.length || (matches && !towns.length && !verdict)) {
+  if (matches?.length || (matches && !towns.length && !nodes.length)) {
     const {text: summary, isKnown} = describeProblems(matches, status.products.length > 0, now);
     nodes.push(el('p', {className: `title-medium ${isKnown ? 'known-verdict' : ''}`,
       textContent: summary}),
@@ -924,7 +949,7 @@ function renderCaller(now) {
       .map((pop) => ({pop, km: distanceKm(pop, caller)})).sort((a, b) => a.km - b.km)[0];
   if (nearest?.km <= POP_NEAR_KM) {
     nodes.push(el('p', {className: 'body-medium muted', textContent:
-      `Nearest mapped telecom building: ${nearest.pop.name} (${nearest.pop.operator}), about ` +
+      `Nearest known fiber POP: ${nearest.pop.name} (${nearest.pop.operator}), about ` +
       `${Math.max(1, Math.round(nearest.km))} km. The caller’s line may use a different one.`}));
   }
   if (masts.length && caller.lat) {
@@ -964,6 +989,7 @@ function drawAll() {
   if (!status) return;
   const now = Date.now();
   renderSummary();
+  renderOnline();
   renderCaller(now);
   renderIncidents(now);
   renderLegend();
@@ -1036,7 +1062,7 @@ async function load() {
     loadError = false;
     if (next.at !== status?.at) {
       // GitHub can serve an older file for a few minutes after an update.
-      status = {products: [], partners: [], ...next};
+      status = {products: [], partners: [], online: [], ...next};
       networkGroups = summarizeNetworks(status);
       problems = collectProblems(status);
       addMentions(firmware, status.firmware ?? []);

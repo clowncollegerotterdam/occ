@@ -29,6 +29,11 @@ that there is no outage.
 - **Mobile and Klik&Klaar at risk** means that Odido has cell towers within 500 m of a power cut. It
   is a warning, not a measured outage. It counts for both services, because Klik&Klaar is internet
   over the mobile network (FWA).
+- **Trouble at the service itself** is a banner that only shows if a bank, DigiD, a streaming service
+  such as Viaplay, or another service in `online.js` has an outage. To check one, type its name in
+  the search bar.
+- **Line drops** in the history lists every time that a measured line lost its connection, with the
+  number of drops, so that a flapping line stands out.
 - **Copy note** puts the facts, the source, and the time on your clipboard for the ticket.
 - **Alert me** shows a notification when a new incident needs attention. Keep the tab open.
 
@@ -60,6 +65,8 @@ along with packet loss. Most thresholds compare with what is usual, and are in
 | Fiber NL, SNLLR, TriNed | Faults on Open Dutch Fiber and other fiber that these providers share with Odido, often with the postcode areas |
 | KPN Community, forum for Delta customers | Internet fault reports of customers on those networks |
 | Storingen.nl | How many customers of Odido, KPN, Open Dutch Fiber, and Delta reported a problem in the last hour, and where |
+| Logius, iDEAL | What DigiD and the banks themselves say about outages |
+| Storingen.nl, StoringNu | Many reports about a bank, a streaming service, or another online service |
 | Liander, Stedin, Enexis, Coteq, Westland Infra | Power and gas interruptions by postcode |
 | MeteoAlarm, NL-Alert, Cloudflare | Possible causes |
 | OpenStreetMap, PeeringDB | Locations of telecom buildings |
@@ -69,8 +76,8 @@ An incident with the label **Not Odido's network** is at KPN, Open Dutch Fiber, 
 another provider. Odido rents lines on the first three, so its customers there can have the same
 fault. Such an incident never turns the Odido status red by itself.
 
-Allestoringen, Storingvandaag.nl, RENDO, and delta.nl block automated access, and Antennekaart.nl forbids it, so they
-aren't read. The page links to
+Allestoringen, Storingvandaag.nl, RENDO, and delta.nl block automated access. Antennekaart.nl and
+Downchecker.net forbid it, and the API of Livestoringen.nl is closed. That's why they aren't read. The page links to
 Allestoringen and to gasenstroomstoringen.nl, which refers to every grid operator. Allestoringen
 only offers its data through the paid Downdetector API. Open Dutch Fiber and Delta have no community
 or outage list of their own that can be read, so other providers on their fiber stand in. The map of

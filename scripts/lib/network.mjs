@@ -47,6 +47,42 @@ function describeProbe(target, groupName) {
   return {isp: group.isp, access, owner, place: place === 'X' ? '' : place};
 }
 
+/** Alerts that mean that a line lost packets or its whole connection. */
+const DROP_KINDS = new Set(['loss', 'down']);
+
+/**
+ * Groups the drops of each line into episodes, so that a flapping line is one
+ * entry with a count.
+ * @param {!Array} alerts Alerts of PingScope.
+ * @param {!Map<number, {isp: string}>} lines The lines that matter, by id.
+ * @return {!Map<number, !Array<{started, ended, count, peak}>>} Newest first.
+ */
+export function groupDrops(alerts, lines, now) {
+  const drops = alerts.filter((alert) => lines.has(alert.target_id) && DROP_KINDS.has(alert.kind) &&
+      alert.peak_loss >= THRESHOLDS.probeLossPct)
+      .map((alert) => ({line: alert.target_id, started: alert.started * 1000,
+        ended: alert.ended ? alert.ended * 1000 : now, peak: alert.peak_loss,
+        isp: lines.get(alert.target_id).isp}))
+      .sort((a, b) => a.started - b.started);
+  const isProbeFault = (drop) => new Set(drops.filter((other) =>
+    Math.abs(other.started - drop.started) < 2 * MINUTE).map(({isp}) => isp)).size >=
+      THRESHOLDS.probeFaultIsps;
+  const episodes = new Map();
+  for (const drop of drops.filter((item) => !isProbeFault(item))) {
+    const list = episodes.get(drop.line) ?? [];
+    episodes.set(drop.line, list);
+    const last = list[0];
+    if (last && drop.started - last.ended < THRESHOLDS.flapGapMs) {
+      last.ended = Math.max(last.ended, drop.ended);
+      last.count++;
+      last.peak = Math.max(last.peak, drop.peak);
+    } else {
+      list.unshift({started: drop.started, ended: drop.ended, count: 1, peak: drop.peak});
+    }
+  }
+  return episodes;
+}
+
 /**
  * Judges the PingScope probes, which ping customer lines every minute.
  * A probe that has been silent for a day is reported as dead, because that is
@@ -100,7 +136,13 @@ export async function collectProbes(state, now) {
     getJson(`${PINGSCOPE}/history?days=7`, options),
   ]);
   state.probeMemory ??= {};
-  return judgeProbes(tree, history, state.probeMemory, now);
+  const probes = judgeProbes(tree, history, state.probeMemory, now);
+  // Lines of other providers only matter on a network that Odido uses too.
+  const lines = new Map(probes.filter(({isp, owner}) => isp === 'Odido' || owner ||
+      isp === 'VodafoneZiggo').map((probe) => [probe.id, probe]));
+  const episodes = groupDrops(history.alerts, lines, now);
+  return probes.map((probe) => (
+    {...probe, drops: probe.isp === 'VodafoneZiggo' ? [] : episodes.get(probe.id) ?? []}));
 }
 
 /**
