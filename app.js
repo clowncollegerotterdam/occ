@@ -12,8 +12,9 @@ import {
   searchProblems,
 } from './problems.js';
 import {
-  RECEPTION, describeRange, describeReach, estimateReach,
+  RECEPTION, describeArea, describeRange, describeReach, estimateReach,
   formatSpeed, readCoverage, summarizeCoverage,
+  towerSpeeds,
 } from './reach.js';
 import {
   CATEGORIES, MINUTE, SERVICES, affects, areasAtRisk, areasOfPlace, categoryOf,
@@ -138,6 +139,8 @@ let places = null;
 let coverage = null;
 /** What each tower sends, loaded when an agent first selects one. */
 let antennas = null;
+/** Whether the agent wants to see the frequencies. Most only need the speed. */
+let showsBands = false;
 /** What fails with the cell towers near past outages, calculated once each. */
 const pastReach = new Map();
 /** The caller's area, if the agent entered one. */
@@ -221,30 +224,22 @@ const elsewhereBadge = (count) => el('span', {className: 'badge other', textCont
 function incidentCard(item, now, {label = '', scope = '', isDetailed = false, isElsewhere = false} = {}) {
   const where = item.place || item.province;
   const category = categoryOf(item);
-  const what = el('span', {className: 'what body-medium'});
-  if (where) what.append(el('b', {textContent: where}), ' ');
+  const badge = (kind, textContent) => el('span', {className: `badge ${kind}`, textContent});
   const levelName = {3: 'Large', 2: 'Attention'}[item.level];
-  if (levelName) {
-    what.append(el('span', {className: `badge level-${item.level}`, textContent: levelName}), ' ');
-  }
-  // Labels go first, because a long title is cut off.
-  if (isElsewhere) {
-    what.append(elsewhereBadge(item.towers.length), ' ');
-  } else if (hasTowerRisk(item)) {
-    what.append(el('span', {className: 'badge risk',
-      textContent: 'Mobile and Klik&Klaar at risk'}), ' ');
-  }
-  what.append(item.title);
-  if (item.network) what.append(el('span', {className: 'badge other',
-    textContent: networkBadge(item.network)}));
-  if (item.customers) what.append(`, ${item.customers} customers`);
   const earlier = findEarlier(item, pastIncidents);
-  if (earlier.items.length) {
-    what.append(' ', el('span', {className: 'badge again',
-      textContent: `${earlier.items.length + 1} times in 30 days`}));
-  }
-  if (isNew(item, now)) what.append(el('span', {className: 'badge', textContent: 'New'}));
-  if (scope) what.append(el('span', {className: 'body-small muted match', textContent: label}));
+  const badges = [
+    levelName && badge(`level-${item.level}`, levelName),
+    isNew(item, now) && badge('', 'New'),
+    isElsewhere ? elsewhereBadge(item.towers.length) :
+      hasTowerRisk(item) && badge('risk', 'Mobile and Klik&Klaar at risk'),
+    item.network && badge('other', networkBadge(item.network)),
+    earlier.items.length && badge('again', `${earlier.items.length + 1} times in 30 days`),
+  ].filter(Boolean);
+  const what = el('span', {className: 'what body-medium'},
+      el('span', {}, where ? el('b', {textContent: where}) : null, where ? ' ' : null, item.title,
+          item.customers ? `, ${item.customers} customers` : null),
+      scope ? el('span', {className: 'body-small muted', textContent: label}) : null,
+      badges.length ? el('span', {className: 'badges'}, ...badges) : null);
   const arrow = svg('svg', {viewBox: '0 0 24 24', class: 'arrow'});
   arrow.append(svg('path', {d: 'm6 9 6 6 6-6'}));
   const summary = el('button', {type: 'button', className: 'summary'},
@@ -400,10 +395,6 @@ function mastAt(event) {
 
 const siteKey = (lat, lon) => `${lat},${lon}`;
 
-/** Names what a tower sends, from the frequencies in the antenna register. */
-const describeBands = (flags) => formatList(['4G', flags & 2 && 'long-range 5G (700\u00a0MHz)',
-  flags & 4 && 'fast 5G (3.5\u00a0GHz)'].filter(Boolean));
-
 /** Describes the selected cell tower or POP, or returns null if there is none. */
 function selectedSite() {
   const [kind, key] = [picked.slice(0, 4), picked.slice(4)];
@@ -415,13 +406,13 @@ function selectedSite() {
     return {key, lat, lon, title: 'Odido cell tower',
       areas: [zip?.slice(0, 4) || places?.describe({lat, lon})?.area].filter(Boolean),
       failed: [{lat, lon, zip: zip ?? ''}], town,
-      facts: [[zip, town].filter(Boolean).join(' '), describeBands(flags)]};
+      flags, facts: [[zip, town].filter(Boolean).join(' ')]};
   }
   const pop = kind === 'pop:' && pops.find(({lat, lon}) => siteKey(lat, lon) === key);
   if (!pop) return null;
-  const {lat, lon, name, operator, notice} = pop;
-  const town = (notice && name.split(', ')[1]) || (places?.describe({lat, lon})?.town ?? '');
-  return {key, lat, lon, operator, town, notice, title: `Fiber POP ${name}`,
+  const {lat, lon, name, operator, notice, isPermit} = pop;
+  const town = (notice && !isPermit && name.split(', ')[1]) || (places?.describe({lat, lon})?.town ?? '');
+  return {key, lat, lon, operator, town, notice, isPermit, title: `Fiber POP ${name}`,
     facts: [operator, name.includes(town) ? '' : town]};
 }
 
@@ -460,7 +451,10 @@ function receptionBlock(areas, point = {}) {
   const sum = single ? null : summarizeCoverage(coverage, areas);
   if (!single && !sum.total) return null;
   if (single) {
+    const {verdict, use, range} = describeArea(single);
     box.append(title(`Reception and speed in ${areas[0]}`),
+        el('p', {className: 'verdict'}, el('b', {textContent: verdict}),
+            range ? `: up to ${range.split('-')[1]}\u00a0Mbit/s. ${use}` : ''),
         el('ul', {}, ...single.networks.map(networkReception)));
   } else {
     const weak = sum.networks[0].weak;
@@ -474,6 +468,7 @@ function receptionBlock(areas, point = {}) {
             weak.slice(0, MAX_WEAK_AREAS).join(', ') + (more > 0 ? `, and ${more} more` : '')) : null));
   }
   box.append(mutedLine(`Calculated by Odido, map of ${formatDate(Date.parse(coverage.published))}. ` +
+      'The speed is for the middle of the area. ' +
       'The caller\'s phone, plan, and building can make it slower.'));
   const at = point.lat ? `?lat=${point.lat}&lng=${point.lon}&zoom=14&providers=odido` : '?providers=odido';
   box.append(el('p', {className: 'actions'},
@@ -546,6 +541,17 @@ function troubleCard(point) {
 
 const COMPASS = ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'];
 
+/** Says in plain words how fast each network of a tower usually is. */
+function towerSpeedBlock(flags) {
+  return el('section', {className: 'reception body-medium'},
+      el('h3', {className: 'title-small', textContent: 'Speed within 500\u00a0m of this tower'}),
+      el('ul', {}, ...towerSpeeds(flags).map(({name, range, reach}) => el('li', {},
+          el('b', {textContent: `${name}: `}),
+          el('b', {className: 'speed', textContent: `${range}\u00a0Mbit/s`}), `. ${reach}`))),
+      mutedLine(flags & 4 ? 'Usual speeds on Odido\'s coverage map near towers like this one.' :
+        'This tower has no fast 5G. Usual speeds on Odido\'s coverage map near towers like this one.'));
+}
+
 /** Lists the frequencies of a tower with their strength, its height, and its directions. */
 function antennaBlock(key) {
   const entry = antennas?.towers?.[key];
@@ -553,8 +559,10 @@ function antennaBlock(key) {
   const [height, directions, bands] = entry;
   const names = [...new Set(directions.map((degrees) => COMPASS[Math.round(degrees / 45) % 8]))];
   const cell = (textContent, scope) => el(scope ? 'th' : 'td', scope ? {textContent, scope} : {textContent});
-  return el('section', {className: 'reception body-medium'},
-      el('h3', {className: 'title-small', textContent: 'Frequencies and strength'}),
+  return el('details', {className: 'reception body-medium', open: showsBands, ontoggle: (event) => {
+    showsBands = event.target.open;
+  }},
+      el('summary', {className: 'title-small', textContent: 'Frequencies and strength'}),
       el('table', {className: 'bands'},
           el('thead', {}, el('tr', {}, ...['Frequency', 'Strength', 'Reach'].map((text) => cell(text, 'col')))),
           el('tbody', {}, ...bands.map(([network, mhz, power]) => el('tr', {},
@@ -598,6 +606,7 @@ function siteCard(site, now) {
       row(item, formatPeriod(item.started, item.eta, now), atSite(item)))) : null,
     site.failed ? el('p', {}, el('b', {textContent: 'If this tower goes down: '}),
         describeReach(reachOf(site.failed))) : null,
+    site.failed ? towerSpeedBlock(site.flags) : null,
     site.failed ? receptionBlock(site.areas, site) : null,
     site.failed ? antennaBlock(site.key) : null,
     el('p', {}, el('b', {textContent: past.length ?
@@ -611,9 +620,11 @@ function siteCard(site, now) {
     mutedLine(site.operator ?
       'This counts power outages within 500\u00a0m, and faults on its network in this town.' :
       'This counts power outages within 500\u00a0m. What happens without the tower is an estimate.'),
-    site.notice ? el('p', {className: 'body-small muted'}, 'The position is approximate, from a ',
-        link(`https://zoek.officielebekendmakingen.nl/${site.notice}.html`, 'municipal notice'),
-        ` of ${site.notice.split('-')[1]}.`) : null,
+    site.notice ? el('p', {className: 'body-small muted'},
+        site.isPermit ? 'The position is from a ' : 'The position is approximate, from a ',
+        link(`https://zoek.officielebekendmakingen.nl/${site.notice}.html`,
+            site.isPermit ? 'building permit' : 'municipal notice'),
+        ` of ${site.notice.split('-')[1]}.${site.isPermit ? ' It might not be built yet.' : ''}`) : null,
   ];
 }
 
@@ -1200,14 +1211,15 @@ function pastZips({zips, place, towns = []}) {
 
 /** Draws a past incident. With a label, it also says how it matches and on which day it was. */
 const pastRow = (item, label = '', isElsewhere = false) => el('li', {className: 'past body-medium'}, categoryIcon(item),
-    el('span', {}, el('b', {textContent: item.place || (item.towns?.length && formatList(item.towns)) || item.province}),
+    el('span', {className: 'what'}, el('span', {},
+        el('b', {textContent: item.place || (item.towns?.length && formatList(item.towns)) || item.province}),
         ` ${item.title}${item.customers ? `, ${item.customers} customers` : ''}`,
         item.note ? el('span', {className: 'muted', textContent: `: ${item.note}`}) : null,
-        !item.towers ? null : isElsewhere ? elsewhereBadge(item.towers) :
-          el('span', {className: 'badge risk', textContent:
-            `${plural(item.towers, 'cell tower')} possibly affected`}),
-        el('span', {className: 'muted', textContent: ` ${pastZips(item)}`}),
-        label ? el('span', {className: 'body-small muted match', textContent: label}) : null),
+        el('span', {className: 'muted', textContent: ` ${pastZips(item)}`})),
+    label ? el('span', {className: 'body-small muted', textContent: label}) : null,
+    item.towers ? el('span', {className: 'badges'}, isElsewhere ? elsewhereBadge(item.towers) :
+      el('span', {className: 'badge risk', textContent:
+        `${plural(item.towers, 'cell tower')} possibly affected`})) : null),
     el('span', {className: 'body-small muted when', textContent: [
       label && formatDay(item.started), formatClock(item.started),
       // Old entries have no end, and a line drop has its own description.

@@ -6,6 +6,8 @@ import {decodeEntities} from './text.mjs';
 
 const POP = /\bpop\b|\bpop'?s\b|pop-|popstation|points? of presence|glasvezelstation|verdeelstation/i;
 const LAND = /opstal|koop|huur|grond/i;
+/** Notices about the land have no position, and are read line by line. */
+const LAND_RIGHT = /opstal|verkoop|verhuur/i;
 /** Price lists, policies, and notices that also sell land to other buyers. */
 const MIXED = /besluitenlijst|bouwkavel|transacties|grondprijs|grondprijzen|leidraad|nota grond/i;
 const MAX_NAME_WORDS = 6;
@@ -91,3 +93,42 @@ export function findLand(lines) {
 /** Tells whether a notice is about land for a POP of one known company. */
 export const isPopNotice = (text) => POP.test(text) && LAND.test(text) && !MIXED.test(text) &&
     Boolean(noticeOperator(text));
+
+/** What a building permit calls the building that the fiber of an area comes together in. */
+const PERMIT_POP = new RegExp('glasvezel ?(?:pop|centrale|station|gebouw)|\\bpop[- ]?(?:station|gebouw)|' +
+    'popstation|points? of presence|wijkcentrale|\\bpop\\b.{0,40}glasvezel|glasvezel.{0,40}\\bpop\\b', 'i');
+const KPN_EXCHANGE = /telefooncentrale|kpn[- ]?centrale/i;
+/** The building never came. */
+const WITHDRAWN = /ingetrokken|intrekk|geweigerd|weiger|buiten behandeling/i;
+/** The building goes away or gets another use. Or it's about a cable next to it. */
+const NO_POP = new RegExp('pop-?up|slopen|sloop|asbest|voormalig|monument|herbestem|herontwikkel|' +
+    'opsplits|transform|appartement|woning|kabel(?:werk|verbind|s\\b)|verbinding|apv|zendmast', 'i');
+/** A larger area than this, in degrees, doesn't say where the building is. */
+const MAX_AREA_DEGREES = 0.006;
+
+/**
+ * Finds the POP in a record of the official gazette that is about a building
+ * permit. The record has the position, so the permit itself isn't needed.
+ * @return {?{operator: string, lat: number, lon: number, isWithdrawn: boolean}}
+ */
+export function permitSite(record) {
+  const field = (name) => decodeEntities(
+      new RegExp(`<dcterms:${name}[^>]*>([^<]+)`).exec(record)?.[1] ?? '');
+  const text = `${field('title')} ${field('abstract')}`;
+  const isExchange = KPN_EXCHANGE.test(text);
+  if (!PERMIT_POP.test(text) && !isExchange) return null;
+  if (NO_POP.test(text) || LAND_RIGHT.test(text)) return null;
+  const shape = /locatiegebied>([^<]+)</.exec(record)?.[1] ?? '';
+  // An area has the longitude first, and a single point has the latitude first.
+  const points = [...shape.matchAll(/(\d+\.\d+)[ ,](\d+\.\d+)/g)]
+      .map(([, x, y]) => [Number(x), Number(y)].sort((a, b) => b - a));
+  if (!points.length) return null;
+  const middle = (i) => {
+    const values = points.map((point) => point[i]);
+    const [low, high] = [Math.min(...values), Math.max(...values)];
+    return high - low > MAX_AREA_DEGREES ? null : Number(((low + high) / 2).toFixed(4));
+  };
+  const [lat, lon] = [middle(0), middle(1)];
+  return lat && lon ? {operator: noticeOperator(text) || (isExchange ? 'KPN' : ''), lat, lon,
+    isWithdrawn: WITHDRAWN.test(text)} : null;
+}

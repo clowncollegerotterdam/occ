@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {test} from 'node:test';
-import {findLand, isPopNotice, noticeLines, noticeOperator} from '../scripts/lib/notices.mjs';
+import {findLand, isPopNotice, noticeLines, noticeOperator, permitSite} from '../scripts/lib/notices.mjs';
 
 /** The most likely street of each piece of land. */
 const first = (text) => findLand(noticeLines(text)).map(({streets: [item]}) =>
@@ -40,4 +40,21 @@ test('has every POP from a notice in the Netherlands, and links to the notice', 
     assert.match(notice, /^gmb-\d{4}-\d+$/);
     assert.ok(operator);
   }
+});
+
+test('finds POPs in building permits, with their position', () => {
+  const record = (title, shape = 'POLYGON((4.7733 51.5928,4.7731 51.5930,4.7733 51.5928))') =>
+    `<record><dcterms:title>${title}</dcterms:title><x:locatiegebied>${shape}</x:locatiegebied></record>`;
+  assert.deepEqual(permitSite(record('Plaatsen van een glasvezel POP station aan Kraanstraat 4 Breda')),
+      {operator: '', lat: 51.5929, lon: 4.7732, isWithdrawn: false});
+  assert.equal(permitSite(record('Het bouwen van een KPN telefooncentrale, Delft', '52.01,4.36')).operator,
+      'KPN');
+  for (const title of ['Pop-Up koor, Centraal Station Breda', 'Slopen van de KPN telefooncentrale',
+    'Recht van opstal voor een PoP-station',
+    'Herontwikkeling KPN Telefooncentrale Den Bosch']) {
+    assert.equal(permitSite(record(title, 'POINT(4.361 52.011)')), null, title);
+  }
+  assert.deepEqual(permitSite(record('Plaatsen point of presence - ingetrokken', '52.198111,4.5047797')),
+      {operator: '', lat: 52.1981, lon: 4.5048, isWithdrawn: true});
+  assert.equal(permitSite(record('PoP-station', 'POLYGON((4.1 51.1,4.9 51.9))')), null);
 });
