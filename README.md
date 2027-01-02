@@ -25,6 +25,9 @@ that there's no outage.
   on a marker opens the incident in the list. Close either one to go back.
 - **Reception and speed**: search for a postcode, a town, or a province, or click a cell tower. The page
   shows the reception on 4G and 5G and the speed class from Odido's coverage map.
+- **Frequencies and strength**: the card of a cell tower lists each frequency with its strength in dBW, and
+  the height and directions of the antennas. A low frequency reaches further and gets indoors, and a
+  high one is faster.
 - **Problems with apps, TV, and internet** are sorted by category, such as **No internet** and
   **Sign-in and linking**. Topics about orders, bills, and replacements, such as a new remote control,
   are left out.
@@ -112,7 +115,7 @@ along with packet loss. Most thresholds compare with what is usual, and are in
 | MeteoAlarm, NL-Alert, Cloudflare, AMS-IX | Possible causes |
 | OpenStreetMap, PeeringDB, municipal notices | Locations of fiber POPs. A municipality has to announce that a fiber company gets a piece of its land for a POP |
 | Odido's coverage map | Reception on 4G and 5G, and the speed class, in every postcode area. Its outage layer isn't used, because Odido last updated it on December 18, 2026 |
-| Antenneregister (RDI) | Cell towers that send on Odido's frequencies. The register doesn't name operators |
+| Antenneregister (RDI) | Cell towers that send on Odido's frequencies, and the frequency, strength, height, and direction of their antennas. The register doesn't name operators |
 
 An incident with the label **Not Odido's network** is at KPN, Open Dutch Fiber, Delta Fiber, or
 another provider. Odido rents lines on the first three, so its customers there can have the same

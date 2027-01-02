@@ -12,7 +12,8 @@ import {
   searchProblems,
 } from './problems.js';
 import {
-  RECEPTION, describeReach, estimateReach, formatSpeed, readCoverage, summarizeCoverage,
+  RECEPTION, describeRange, describeReach, estimateReach,
+  formatSpeed, readCoverage, summarizeCoverage,
 } from './reach.js';
 import {
   CATEGORIES, MINUTE, SERVICES, affects, areasAtRisk, areasOfPlace, categoryOf,
@@ -135,6 +136,8 @@ let masts = [];
 let places = null;
 /** Reception and speed per postcode area, or null if the file didn't load. */
 let coverage = null;
+/** What each tower sends, loaded when an agent first selects one. */
+let antennas = null;
 /** What fails with the cell towers near past outages, calculated once each. */
 const pastReach = new Map();
 /** The caller's area, if the agent entered one. */
@@ -541,6 +544,38 @@ function troubleCard(point) {
     el('p', {className: 'actions'}, more)];
 }
 
+const COMPASS = ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'];
+
+/** Lists the frequencies of a tower with their strength, its height, and its directions. */
+function antennaBlock(key) {
+  const entry = antennas?.towers?.[key];
+  if (!entry) return null;
+  const [height, directions, bands] = entry;
+  const names = [...new Set(directions.map((degrees) => COMPASS[Math.round(degrees / 45) % 8]))];
+  const cell = (textContent, scope) => el(scope ? 'th' : 'td', scope ? {textContent, scope} : {textContent});
+  return el('section', {className: 'reception body-medium'},
+      el('h3', {className: 'title-small', textContent: 'Frequencies and strength'}),
+      el('table', {className: 'bands'},
+          el('thead', {}, el('tr', {}, ...['Frequency', 'Strength', 'Reach'].map((text) => cell(text, 'col')))),
+          el('tbody', {}, ...bands.map(([network, mhz, power]) => el('tr', {},
+              cell(`${network}G ${mhz}\u00a0MHz`, 'row'), cell(`${power}\u00a0dBW`),
+              cell(describeRange(mhz)))))),
+      mutedLine(`${height}\u00a0m high, toward the ${formatList(names)}. This is what the tower is ` +
+          `allowed to send, from the antenna register of ${formatDate(Date.parse(antennas.updated))}.`));
+}
+
+/** Loads what the towers send. Without it, the card only misses that part. */
+async function loadAntennas() {
+  if (antennas) return;
+  antennas = {};
+  try {
+    antennas = await getJson('data/antennas.json');
+    renderMap();
+  } catch (error) {
+    console.error(error);
+  }
+}
+
 /** Describes a cell tower or POP that is selected, and which outages hit it. */
 function siteCard(site, now) {
   const active = findAtSite(site, status.incidents.filter((item) => item.level > 0));
@@ -564,6 +599,7 @@ function siteCard(site, now) {
     site.failed ? el('p', {}, el('b', {textContent: 'If this tower goes down: '}),
         describeReach(reachOf(site.failed))) : null,
     site.failed ? receptionBlock(site.areas, site) : null,
+    site.failed ? antennaBlock(site.key) : null,
     el('p', {}, el('b', {textContent: past.length ?
       `Possibly affected ${count} since ${formatDay(first)}` :
       `Not affected by a known outage since ${formatDay(first)}`})),
@@ -866,6 +902,7 @@ function pickSite(key) {
   picked = key;
   filters.history = 'near';
   render();
+  loadAntennas();
 }
 
 /** Zooms the map by a factor, around a point if there is one. */

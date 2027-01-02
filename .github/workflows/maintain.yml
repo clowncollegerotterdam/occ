@@ -58,8 +58,9 @@ jobs:
             gh issue close "$issue" --comment 'All sources work again.'
           fi
 
+      # Skipped if somebody only wants new data, because it can take 25 minutes.
       - name: Look for new firmware
-        if: always()
+        if: always() && !inputs.refresh_data
         run: |
           set -o pipefail
           node scripts/update-firmware.mjs "$RUNNER_TEMP/status.json" | tee -a "$GITHUB_STEP_SUMMARY"
@@ -79,10 +80,11 @@ jobs:
         if: always()
         run: |
           node --test
-          if git diff --quiet; then exit 0; fi
+          git add data
+          if git diff --cached --quiet; then exit 0; fi
           git config user.name 'odido-monitor-bot'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git commit -qam "Refresh data"
+          git commit -qm "Refresh data"
           auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
           echo "::add-mask::$auth"
           # Somebody can have changed the code while this was reading.

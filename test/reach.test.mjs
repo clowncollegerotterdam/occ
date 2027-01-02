@@ -5,6 +5,7 @@ import {Places} from '../places.js';
 import * as reach from '../reach.js';
 import {buildIncidents} from '../scripts/lib/incidents.mjs';
 import {qualityOf, readSpeeds} from '../scripts/update-coverage.mjs';
+import {describeAntennas} from '../scripts/update-masts.mjs';
 import {matchPlace} from '../view.js';
 
 const NOW = Date.parse('2027-01-02T12:00:00Z');
@@ -67,6 +68,16 @@ test('reads the coverage map', () => {
   assert.deepEqual(readSpeeds({ThroughputInfo: {BestByTechnology:
     {Technology: {LTEA: quality(1), NR: quality(3)}}}}), [1, 3, 1, 3]);
   assert.throws(() => readSpeeds({}), /not recognized/);
+});
+
+test('describes what a tower sends by its strongest antennas', () => {
+  const antenna = (code, mhz, power, direction) => ({SAT_CODE: code, FREQUENTIE: `${mhz} MHz`,
+    ZENDVERMOGEN: power, HOOFDSTRAALRICHTING: direction, HOOGTE: 26.9});
+  assert.deepEqual(describeAntennas([antenna('5G NR', 3600, 21.7, 0), antenna('LTE', 796, 31.6, 240),
+    antenna('LTE', 796, 32, 120), antenna('UMTS', 957.4, 26, 0)]),
+  [27, [0, 120, 240], [[4, 796, 32], [5, 3600, 21.7]]]);
+  assert.match(reach.describeRange(796), /indoors/);
+  assert.match(reach.describeRange(3600), /fast/);
 });
 
 test('finds provinces, and towns with the same name first', () => {

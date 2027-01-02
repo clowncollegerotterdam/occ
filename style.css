@@ -350,6 +350,10 @@ span.marker .icon { width: 1rem; height: 1rem; }
 #site .icon-button { width: 2rem; height: 2rem; }
 #site .marker { width: 1.5rem; height: 1.5rem; }
 .reception { display: grid; gap: .25rem; padding: .5rem .75rem; border-radius: var(--shape-small); background: var(--surface-container-high); }
+.bands { border-collapse: collapse; }
+.bands th, .bands td { padding: .125rem .5rem .125rem 0; text-align: left; font-weight: 400; vertical-align: top; }
+.bands thead th { color: var(--on-surface-variant); font-size: .75rem; }
+.bands tbody th { font-weight: 700; white-space: nowrap; }
 #site .reception li, .reception li { display: block; padding: .125rem 0; border: 0; }
 .reception .actions { margin: 0; }
 #site li { display: flex; gap: .5rem; align-items: center; padding: .375rem 0; border-top: 1px solid var(--outline-variant); }

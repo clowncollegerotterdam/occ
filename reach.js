@@ -22,6 +22,11 @@ const SERVED_KM = 6;
 /** Within this distance, a tower with 5G can take over the 5G of another one. */
 const NEAR_5G_KM = 2;
 const HAS_5G = 6;
+/** What a frequency in MHz is good for, by its upper limit. */
+const RANGES = [[1000, 'far, and indoors'], [2300, 'medium range'], [Infinity, 'short range, fast']];
+
+export const describeRange = (mhz) => RANGES.find(([limit]) => mhz < limit)[1];
+
 /** Areas that are named in a sentence. */
 const MAX_AREAS = 6;
 
