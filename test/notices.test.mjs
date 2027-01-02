@@ -37,7 +37,7 @@ test('has every POP from a notice in the Netherlands, and links to the notice', 
   assert.ok(announced.length > 50);
   for (const {lat, lon, notice, operator} of announced) {
     assert.ok(lat > 50.7 && lat < 53.6 && lon > 3.3 && lon < 7.3);
-    assert.match(notice, /^gmb-\d{4}-\d+$/);
+    assert.match(notice, /^(?:gmb|wsb|prb)-\d{4}-\d+$/);
     assert.ok(operator);
   }
 });
