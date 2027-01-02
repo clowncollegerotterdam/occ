@@ -60,15 +60,19 @@ export async function collectReviews(state, now) {
   }));
 }
 
-/** Gets open major incidents at Cloudflare, which serves odido.nl. */
-export async function collectCloudflare() {
-  const {incidents} = await getJson('https://www.cloudflarestatus.com/api/v2/summary.json');
+/** Gets the large incidents from a status page that runs on Statuspage. */
+async function getMajorIncidents(site) {
+  const {incidents} = await getJson(`${site}/api/v2/summary.json`);
   return incidents.filter((item) => ['major', 'critical'].includes(item.impact))
       .map((item) => ({
         id: item.id, title: clip(item.name, 120), started: Date.parse(item.started_at),
-        url: `https://www.cloudflarestatus.com/incidents/${encodeURIComponent(item.id)}`,
+        url: `${site}/incidents/${encodeURIComponent(item.id)}`,
       }));
 }
+
+export const collectCloudflare = () => getMajorIncidents('https://www.cloudflarestatus.com');
+/** AMS-IX is the exchange in Amsterdam where many Dutch networks meet. */
+export const collectAmsIx = () => getMajorIncidents('https://status.ams-ix.net');
 
 /**
  * Reads Freedom Internet's outage feed. Freedom uses the same KPN, Delta, and

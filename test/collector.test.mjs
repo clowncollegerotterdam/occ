@@ -7,7 +7,8 @@ import {ODIDO_ASNS} from '../scripts/lib/config.mjs';
 import {assertAllowed} from '../scripts/lib/http.mjs';
 import {buildIncidents, corroborate, customerCount, trackChanges} from '../scripts/lib/incidents.mjs';
 import {
-  countGlobalping, judgeBlocks, judgeHomes, judgeProbes, judgeRouting, lineOwner, summarizeAtlas,
+  judgeBlocks, judgeConnections, judgeHomes, judgeLookups, judgeProbes, judgeRouting, lineOwner,
+  summarizeAtlas, toHomePings,
 } from '../scripts/lib/network.mjs';
 import {
   dedupe, parseCoteq, parseEnexisPlace, parseEnexisPlaces, parseLiander, parseStedin,
@@ -210,7 +211,7 @@ test('reads notices, warnings, alerts, and ratings', () => {
   assert.equal(summarizeReviews({feed: {entry: [review('1'), review('5')]}}, NOW).low24h, 1);
 });
 
-test('raises a power outage next to a telecom building', () => {
+test('raises a power outage next to a fiber POP', () => {
   const item = {id: 'Liander:1', operator: 'Liander', planned: false, energy: 'power', place: 'Lisse',
     zips: ['2161 AA'], streets: [], customers: '< 50', started: NOW, eta: NOW + HOUR, status: '', url: ''};
   const geo = {'2161 AA': {lat: 52.26, lon: 4.557, town: 'Lisse', province: 'Zuid-Holland'}};
@@ -219,7 +220,7 @@ test('raises a power outage next to a telecom building', () => {
       pops: sites}, NOW)[0];
   assert.equal(build({}, []).level, 1);
   assert.equal(build({}, pops).level, 2);
-  assert.match(build({}, pops).detail, /^Lisse \(KPN\)/);
+  assert.match(build({}, pops).detail, /^The fiber POP Lisse \(KPN\)/);
   assert.equal(build({eta: NOW - 24 * HOUR}, pops).level, 0);
   assert.equal(build({planned: true}, pops).level, 0);
   assert.equal(customerCount('1.000 - 2.500'), 2500);
@@ -318,11 +319,37 @@ test('compares address blocks with the usual number', () => {
   assert.equal(judgeBlocks([null]), null);
 });
 
-test('counts Globalping homes per town', () => {
-  const probe = (asn, city, tag) => ({location: {country: 'NL', asn, city}, tags: [tag]});
-  assert.deepEqual(countGlobalping([probe(50266, 'Venlo', 'eyeball-network'),
-    probe(50266, 'Venlo', 'eyeball-network'), probe(50266, 'Ede', 'datacenter-network'),
-    probe(9, 'Ede', 'eyeball-network')]), [{asn: 50266, town: 'Venlo', count: 2}]);
+test('groups homes that drop off together, and ignores restarts and broken homes', () => {
+  const at = (minutes) => NOW / 1000 + minutes * 60;
+  const off = (id, from, to, controller = 'a') => [
+    {prb_id: id, timestamp: at(from), event: 'disconnect', controller},
+    {prb_id: id, timestamp: at(to), event: 'connect', controller}];
+  const home = (id, asn, town) => ({id, asn, town, province: 'Limburg'});
+  const homes = [home(1, 50266, 'Venlo'), home(2, 50266, 'Roermond'), home(3, 1136, 'Venlo'),
+    home(4, 15435, 'Venlo'), home(5, 50266, 'Weert')];
+  const {drops, uptime} = judgeConnections([
+    ...off(1, -600, -580), ...off(2, -598, -570), ...off(3, -300, -298),
+    // One Atlas server restarts, and the homes of three providers drop off.
+    ...[1, 3, 4].flatMap((id) => off(id, -200, -190, 'b')),
+    // This home drops off all the time.
+    ...[1, 2, 3, 4, 5].flatMap((i) => off(5, -100 * i, -100 * i + 9)),
+  ], homes);
+  assert.deepEqual(drops.map(({asn, homes: count, towns}) => [asn, count, towns]),
+      [[50266, 2, ['Venlo', 'Roermond']]]);
+  assert.deepEqual(uptime.find(({asn}) => asn === 50266), {asn: 50266, homes: 2, pct: 99.76});
+});
+
+test('reads pings and website lookups of Globalping', () => {
+  const probe = {asn: 50266, latitude: 51.3, longitude: 6.1};
+  const stats = {total: 6, rcv: 5, avg: 7};
+  const pings = toHomePings([{probe, result: {stats}}, {probe, result: {stats}},
+    {probe, result: {status: 'failed'}}], NOW);
+  assert.deepEqual(pings.map(({ping}) => [ping.prb_id, ping.rcvd]),
+      [['50266:51.3,6.1:1', 5], ['50266:51.3,6.1:2', 5]]);
+  const lookup = (statusCodeName, resolver = 'private') => ({result: {statusCodeName, resolver}});
+  const failing = Array.from({length: 3}, () => lookup('SERVFAIL'));
+  assert.equal(judgeLookups([...failing, lookup('NOERROR'), lookup('NOERROR')]).state, 'failing');
+  assert.equal(judgeLookups([...failing, lookup('NOERROR', '1.1.1.1')]).state, 'ok');
 });
 
 test('splits HTML into plain headings, items, and text', () => {

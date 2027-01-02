@@ -15,12 +15,14 @@ import {findVersions} from '../firmware.js';
 import {
   collectStatusThreads, collectTopics, isLive,
 } from './lib/community.mjs';
-import {DAY, HOUR, MAINTENANCE_THREAD, MINUTE, THRESHOLDS, VERSION, WORK_HOURS} from './lib/config.mjs';
+import {
+  DAY, HOUR, MAINTENANCE_THREAD, MINUTE, THRESHOLDS, VERSION, WORK_HOURS,
+} from './lib/config.mjs';
 import {collectDownchecker} from './lib/downchecker.mjs';
 import {resolveLocations} from './lib/geo.mjs';
 import {
-  addPastSites, buildIncidents, neededLookups, pastDrops, pastLookups, pastOnNetworks,
-  trackChanges,
+  addPastSites, buildIncidents, neededLookups, pastDrops, pastHomeDrops, pastLookups,
+  pastOnNetworks, trackChanges,
 } from './lib/incidents.mjs';
 import {
   collectAtlas, collectGlobalping, collectIoda, collectProbes, collectRouting,
@@ -36,8 +38,8 @@ import {
 import {GRID_OPERATORS, dedupe} from './lib/power.mjs';
 import {collectProducts} from './lib/products.mjs';
 import {
-  collectCloudflare, collectFreedom, collectNlAlert, collectReachability, collectReviews,
-  collectWeather,
+  collectAmsIx, collectCloudflare, collectFreedom, collectNlAlert, collectReachability,
+  collectReviews, collectWeather,
 } from './lib/services.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -63,9 +65,9 @@ const SOURCES = [
     site: 'https://www.odido.nl/service/tv/software-update'},
   {id: 'pingscope', name: 'PingScope line probes', collect: collectProbes,
     site: 'https://smokeping.hostio.solutions/'},
-  {id: 'atlas', name: 'RIPE Atlas home pings', collect: collectAtlas,
+  {id: 'atlas', name: 'RIPE Atlas homes', collect: collectAtlas,
     site: 'https://atlas.ripe.net/probes/public?search=50266'},
-  {id: 'globalping', name: 'Globalping homes', collect: collectGlobalping,
+  {id: 'globalping', name: 'Globalping homes', collect: collectGlobalping, every: 20 * MINUTE,
     site: 'https://globalping.io/network-tools/ping-from-as50266'},
   {id: 'routing', name: 'RIPEstat routing', collect: collectRouting,
     site: 'https://stat.ripe.net/AS50266'},
@@ -93,6 +95,7 @@ const SOURCES = [
     every: 20 * MINUTE, site: 'https://storingnu.nl/'},
   {id: 'cloudflare', name: 'Cloudflare status', collect: collectCloudflare,
     site: 'https://www.cloudflarestatus.com/'},
+  {id: 'amsix', name: 'AMS-IX status', collect: collectAmsIx, site: 'https://status.ams-ix.net/'},
   {id: 'weather', name: 'Weather warnings', collect: collectWeather, every: 20 * MINUTE,
     site: 'https://www.knmi.nl/nederland-nu/weer/waarschuwingen'},
   {id: 'nlalert', name: 'NL-Alert', collect: collectNlAlert, site: 'https://crisis.nl/nl-alert'},
@@ -185,7 +188,8 @@ async function main() {
   addPastSites(state.history ?? [], {geo, masts, pops});
   trackChanges(buildIncidents(findings, {geo, pops, masts}, now), state, state.sources, now,
       [...pastOnNetworks(results, state.history ?? [], now),
-        ...pastDrops(results.pingscope ?? [], state.history ?? [], now)]);
+        ...pastDrops(results.pingscope ?? [], state.history ?? [], now),
+        ...pastHomeDrops(results.atlas?.drops ?? [], state.history ?? [], now)]);
 
   const latest = (id) => state.sources[id]?.data;
   const pause = new Map(SOURCES.map(({id, every = 0}) => [id, every]));
@@ -210,7 +214,9 @@ async function main() {
         ({asn, name, online, offline, state: atlasState}) => (
           {asn, name, online, offline: offline.length, state: atlasState})),
     homes: fresh('atlas')?.homes ?? [],
-    globalping: fresh('globalping') ?? [],
+    uptime: fresh('atlas')?.uptime ?? [],
+    globalping: fresh('globalping')?.homes ?? [],
+    lookups: fresh('globalping')?.lookups ?? null,
     blocks: fresh('ioda')?.blocks ?? [],
     routing: fresh('routing') ?? [],
     reach: fresh('reach') ?? [],

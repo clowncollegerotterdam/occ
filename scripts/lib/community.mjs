@@ -262,7 +262,7 @@ export async function collectTopics(state, now) {
 }
 
 /** Average number of fault reports per time window over the past two weeks. */
-export function usualReports(topics, service, now) {
+function usualReports(topics, service, now) {
   const age = (topic) => now - topic.created;
   const past = topics.filter((topic) => topic.fault && topic.service === service &&
       topic.created && age(topic) >= THRESHOLDS.reportWindowMs && age(topic) < 14 * DAY);

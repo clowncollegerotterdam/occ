@@ -78,7 +78,7 @@ function fromPower(item, geo, pops, masts, now) {
   const towers = !isPower || item.planned || overdue ? [] : masts.filter(([lat, lon]) =>
     points.some((spot) => distanceKm(spot, {lat, lon}) <= THRESHOLDS.mastKm));
   const risks = [
-    atRisk && `${nearby.pop.name} (${nearby.pop.operator}) is ${Math.round(nearby.km * 1000)}\u00a0m ` +
+    atRisk && `The fiber POP ${nearby.pop.name} (${nearby.pop.operator}) is ${Math.round(nearby.km * 1000)}\u00a0m ` +
       'away. This might affect internet nearby.',
     towers.length && `Odido has ${towers.length} cell ` +
       `${towers.length === 1 ? 'tower' : 'towers'} within ${THRESHOLDS.mastKm * 1000}\u00a0m. ` +
@@ -310,6 +310,43 @@ function fromHomes({networks, homes}) {
   return incidents;
 }
 
+/** Reports that homes can't find websites, even if their line works. */
+function fromLookups({homes, working, state} = {}) {
+  return state === 'failing' ? [{
+    id: 'lookups:odido', type: 'atlas', service: 'internet', source: 'globalping', level: 2,
+    title: 'Websites can\'t be found from Odido homes (DNS)',
+    detail: `Only ${working} of ${homes} measured homes can look up the address of a website.`,
+    url: 'https://globalping.io/network-tools/dns-from-as50266',
+  }] : [];
+}
+
+/**
+ * Turns the times at which homes were offline into history. One home can have a
+ * fault of its own, so it only counts as a weak signal.
+ */
+export function pastHomeDrops(drops, history, now) {
+  return drops.flatMap(({asn, province, towns, homes, started, ended}) => {
+    const other = OTHER_NETWORKS.find((network) => network.asn === asn);
+    const key = `homes-off:${asn}:${province}:`;
+    const isKnown = history.some((past) => past.id.startsWith(key) &&
+        Math.abs(past.started - started) < THRESHOLDS.homeDropGroupMs);
+    // Odido has no lines on the network of VodafoneZiggo.
+    if (isKnown || other?.name === 'VodafoneZiggo') return [];
+    const name = other?.name ?? 'Odido';
+    const minutes = Math.round((ended - started) / MINUTE);
+    const time = minutes < 90 ? `${minutes}\u00a0min` : `${Math.round(minutes / 60)}\u00a0h`;
+    return [{...toHistory({
+      id: `${key}${started}`, type: 'atlas', service: 'internet', level: 1, province,
+      network: other?.name, place: towns.length === 1 ? towns[0] : '',
+      spots: towns.map((town) => ({town})), started,
+      title: homes === 1 ? `A measured ${name} home was offline` :
+        `${homes} measured ${name} homes went offline together`,
+      url: `https://atlas.ripe.net/probes/public?search=${asn}`}, now), ended,
+    isWeak: homes === 1, note: homes === 1 ? `Offline for ${time}. It can be a fault in the home` :
+      `Offline for up to ${time} in ${formatList(towns)}`}];
+  });
+}
+
 /** Kinds of evidence that don't depend on each other. */
 const EVIDENCE = {official: 'Odido', probe: 'line measurements', atlas: 'home probes',
   reports: 'customer reports', routing: 'internet routing', line: 'another provider',
@@ -479,7 +516,7 @@ function fromMaintenance(nights, now) {
 /** Builds the incidents that are going on according to this run's findings. */
 export function buildIncidents({power = [], probes = [], atlas = {networks: [], homes: []},
   routing = [], ioda = {alerts: [], blocks: []}, threads = [], reach = [], apps = [],
-      cloudflare = [], freedom = [],
+      cloudflare = [], amsix = [], freedom = [], globalping = {homes: []},
   weather = [], nlalert: nlAlert = [], topics = [], providers = [], partners = [], tracker = [],
   maintenance = [], live = [], downchecker = {}}, {geo = {}, pops = [], masts = []}, now) {
   return corroborate([
@@ -515,7 +552,8 @@ export function buildIncidents({power = [], probes = [], atlas = {networks: [], 
     })),
     ...fromProbes(probes, now),
     ...fromFlapping(probes, now),
-    ...fromHomes(atlas),
+    ...fromHomes({...atlas, homes: [...atlas.homes, ...globalping.homes]}),
+    ...fromLookups(globalping.lookups),
     ...fromReports(topics, geo, now),
     ...apps.filter((app) => app.low24h >= THRESHOLDS.lowReviews &&
         app.low24h >= app.lowPerDay * 3).map((app) => ({
@@ -527,6 +565,11 @@ export function buildIncidents({power = [], probes = [], atlas = {networks: [], 
       id: `cloudflare:${item.id}`, type: 'site', service: 'app', source: 'cloudflare', level: 1,
       title: 'Cloudflare has a major incident', started: item.started, url: item.url,
       detail: `${item.title}. Cloudflare serves odido.nl.`,
+    })),
+    ...amsix.map((item) => ({
+      id: `amsix:${item.id}`, type: 'site', service: 'internet', source: 'amsix', level: 1,
+      title: 'AMS-IX has a major incident', started: item.started, url: item.url,
+      detail: `${item.title}. Many networks exchange internet traffic at AMS-IX.`,
     })),
     ...fromNotices([...freedom.map((item) => ({...item, source: 'freedom'})),
       ...providers.map((item) => ({...item, source: 'providers'}))]

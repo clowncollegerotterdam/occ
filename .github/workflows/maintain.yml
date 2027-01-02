@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       refresh_data:
-        description: Refresh the towns, buildings, and cell towers now
+        description: Refresh the towns, fiber POPs, and cell towers now
         type: boolean
         default: false
   schedule:
@@ -64,14 +64,14 @@ jobs:
           set -o pipefail
           node scripts/update-firmware.mjs "$RUNNER_TEMP/status.json" | tee -a "$GITHUB_STEP_SUMMARY"
 
-      - name: Refresh the towns, buildings, and cell towers
+      - name: Refresh the towns, fiber POPs, and cell towers
         if: always()
         env:
           FORCE: ${{ inputs.refresh_data }}
         run: |
           if [ "$FORCE" != true ] && [ "$(date +%-d)" != 1 ]; then exit 0; fi
           # Each script leaves its file alone if the answer looks incomplete.
-          node scripts/update-pops.mjs || echo '::warning::Telecom buildings not refreshed'
+          node scripts/update-pops.mjs || echo '::warning::Fiber POPs not refreshed'
           node scripts/update-masts.mjs || echo '::warning::Cell towers not refreshed'
           node scripts/update-places.mjs || echo '::warning::Towns not refreshed'
 

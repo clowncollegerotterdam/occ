@@ -16,9 +16,13 @@ function separate(items) {
   return items.filter((item, i) => i === 0 || items[i - 1].started - item.started > HOUR_MS);
 }
 
-/** Tells whether a past incident mattered for a service. */
-export const affectedPast = ({type, service = ['power', 'gas'].includes(type) ? 'power' : 'internet',
-  towers}, wanted) => service === wanted || (towers > 0 && (wanted === 'mobile' || wanted === 'fwa'));
+/** Tells whether a past incident mattered for a service. One home isn't enough. */
+export function affectedPast(item, wanted) {
+  const {type, towers, isWeak,
+    service = ['power', 'gas'].includes(type) ? 'power' : 'internet'} = item;
+  return !isWeak &&
+      (service === wanted || (towers > 0 && ['mobile', 'fwa'].includes(wanted)));
+}
 
 const DAY_MS = 24 * HOUR_MS;
 /** A line that dropped this recently can still be flapping, and isn't in the history yet. */
@@ -125,12 +129,13 @@ export function findPastAt({zip, area, town}, history, nearby = []) {
 export function findRecurring(history, incidents) {
   const all = [...incidents.filter((item) => item.level > 0 && item.type !== 'warning')
       .map((item) => (
-        {...item, started: item.started ?? item.seen ?? Date.now(), isOpen: true})), ...history];
+        {...item, started: item.started ?? item.seen ?? Date.now(), isOpen: true})),
+  ...history.filter((item) => !item.isWeak)];
   const groups = new Map();
   for (const item of all) {
     const keys = item.zips?.length ? new Set(item.zips.map(areaOf)) : [item.title];
     for (const key of keys) {
-      const id = `${categoryOf(item)}|${item.place}|${key}`;
+      const id = `${categoryOf(item)}|${item.place || item.province}|${key}`;
       if (!groups.has(id)) groups.set(id, {area: item.zips?.length ? key : '', items: []});
       groups.get(id).items.push(item);
     }

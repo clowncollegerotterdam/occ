@@ -293,13 +293,13 @@ function countProvinces(homes) {
  * follow the question that an agent has: is it Odido, the company behind the
  * line, or everybody?
  */
-export function summarizeNetworks({probes, homes, atlas, routing, globalping, tracker = [],
-  incidents = []}) {
+export function summarizeNetworks({probes, homes, atlas, routing, globalping = [], tracker = [],
+  incidents = [], uptime = []}) {
   // One bad measurement can be chance, so it only counts when it repeats.
   const settle = (list) => list.filter(({state}) => !['dead', 'unknown'].includes(state))
       .map((item) => isBadState(item.state) && !item.confirmed ? {...item, state: 'ok'} : item);
   const live = settle(probes);
-  const settledHomes = settle(homes);
+  const settledHomes = settle([...homes, ...globalping]);
   const median = (values) => values.length ?
     values.toSorted((a, b) => a - b)[Math.floor(values.length / 2)] : null;
   const network = (id, name, test, asns = []) => {
@@ -312,12 +312,11 @@ export function summarizeNetworks({probes, homes, atlas, routing, globalping, tr
     const replying = judged.filter((home) => home.state !== 'loss');
     const delays = [...lines, ...judged].map((item) => item.ms).filter((ms) => ms !== null);
     const reports = tracker.find((item) => item.id === TRACKERS[id]) ?? null;
-    const extra = globalping.filter((item) => asns.includes(item.asn));
     return {
-      id, name, lines, homes: judged, isMeasured: lines.length + judged.length > 0, working: lines.filter((line) => line.state === 'ok').length,
+      id, name, lines, homes: judged, isMeasured: lines.length + judged.length > 0,
+      working: lines.filter((line) => line.state === 'ok').length,
       reports, replying: replying.length, provinces: countProvinces(judged), ms: median(delays),
-      extraTowns: [...new Set(extra.map((item) => item.town))].sort((a, b) => a.localeCompare(b)),
-      extraHomes: extra.reduce((sum, item) => sum + item.count, 0),
+      uptime: uptime.find((item) => asns.includes(item.asn))?.pct ?? null,
       isBad: lines.some((line) => line.state !== 'ok') ||
         incidents.some((item) => item.level > 1 && item.network &&
           item.network === CARD_NETWORKS[id]) ||

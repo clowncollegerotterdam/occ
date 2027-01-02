@@ -8,7 +8,7 @@
  * Kinds of problems. `pattern` matches Dutch and English text, so that an agent
  * can type "subtitles" and find "ondertiteling".
  */
-export const SYMPTOMS = [
+const SYMPTOMS = [
   {id: 'subtitles', name: 'Subtitles', pattern: /ondertitel|subtitle|\bsubs\b/i},
   {id: 'picture', name: 'Picture', pattern: /\bbeeld|bevrie[sz]|haper|pixel|loopt? vast|vastloop|zwart scherm|picture|black screen|fr[eo]+ze?|stutter|buffer/i},
   {id: 'sound', name: 'Sound', pattern: /geluid|volume|audio|\bsound|\bradio\b/i},

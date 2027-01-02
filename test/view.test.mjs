@@ -49,16 +49,16 @@ test('summarizes measurements per network, with their area', () => {
     state: 'ok', ms: 5, confirmed: true, ...fields});
   const home = (asn, province, state = 'ok') => ({asn, town: 'x', province, state, confirmed: true, ms: 9});
   const [odido, owners] = view.summarizeNetworks({routing: [], atlas: [],
-    globalping: [{asn: 50266, town: 'Venlo', count: 2}],
+    globalping: [home(50266, 'Limburg')], uptime: [{asn: 50266, homes: 4, pct: 99.9}],
     homes: [home(50266, 'Utrecht'), home(50266, 'Utrecht'), home(50266, 'Zeeland', 'loss'),
       home(50266, 'Zeeland', 'unknown'), home(1136, 'Drenthe')],
     probes: [probe({}), probe({place: 'Hattem', state: 'loss'}), probe({state: 'dead'}),
       probe({isp: 'Freedom', place: 'Almere'})]});
   const fiber = odido.networks[0];
   assert.deepEqual([fiber.working, fiber.lines.length, fiber.isBad], [1, 2, true]);
-  assert.deepEqual([fiber.replying, fiber.homes.length, fiber.extraHomes], [2, 3, 2]);
+  assert.deepEqual([fiber.replying, fiber.homes.length, fiber.uptime], [3, 4, 99.9]);
   assert.deepEqual(fiber.provinces.map(({name, total, bad}) => [name, total, bad]),
-      [['Zeeland', 1, 1], ['Utrecht', 2, 0]]);
+      [['Zeeland', 1, 1], ['Utrecht', 2, 0], ['Limburg', 1, 0]]);
   assert.equal(owners.networks[0].lines.length, 3);
 });
 

@@ -1,6 +1,6 @@
 /** Sources, limits, and thresholds. Change behavior here, not in the collectors. */
 
-export const VERSION = '15.11';
+export const VERSION = '16.0';
 
 export const MINUTE = 60_000;
 export const HOUR = 60 * MINUTE;
@@ -112,13 +112,22 @@ export const THRESHOLDS = {
   blocksDrop: 0.1,
   /** With fewer blocks than this, the count is mostly noise. */
   blocksMinimum: 100,
+  /** Atlas devices also reconnect by themselves, which takes less time than this. */
+  homeDropMs: 5 * MINUTE,
+  /** A home that drops this often in a week has a fault of its own. */
+  homeDropsOwnFault: 5,
+  /** Homes that drop off within this time of each other count as one event. */
+  homeDropGroupMs: 5 * MINUTE,
+  /** Share of homes that can't look up a website, and the fewest homes to judge by. */
+  lookupFailures: 0.4,
+  lookupHomes: 5,
   atlasWindowMs: 3 * HOUR,
   /** Share of a provider's online Atlas probes that has to be missing. */
   atlasDrop: 0.1,
   /** Share of the address space or of observers that has to disappear. */
   bgpDrop: 0.2,
   lowReviews: 4,
-  /** Distance between a power outage and a telecom building worth mentioning. */
+  /** Distance between a power outage and a fiber POP worth mentioning. */
   popKm: 0.5,
   /** Cell towers this close to a power outage can lose their power too. */
   mastKm: 0.5,

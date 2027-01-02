@@ -71,8 +71,8 @@ along with packet loss. Most thresholds compare with what is usual, and are in
 | Website checks, App Store | Whether odido.nl and Odido TV answer, app versions, release notes, and sudden low ratings |
 | Odido's TV changelog and product threads | Versions, changes, known issues, and workarounds of the TV software |
 | PingScope | Packet loss and delay every minute on Odido fiber, Klik&Klaar (5G internet, FWA), and calling (VoIP), and on lines over KPN (WBA), Open Dutch Fiber (ODF), and Delta Fiber (DFN) |
-| RIPE Atlas | Ping replies every four minutes from about 300 homes of Odido, KPN, Delta Fiber, and VodafoneZiggo customers, by town, and devices that drop off |
-| Globalping | More homes that are online, by town |
+| RIPE Atlas | Ping replies every four minutes from about 300 homes of Odido, KPN, Delta Fiber, and VodafoneZiggo customers, by town, when those homes were offline, and how much of the past week they were online |
+| Globalping | Pings every 20 minutes from about 50 more homes of Odido, KPN, and Delta Fiber customers, and whether Odido homes can look up websites (DNS) |
 | RIPEstat, IODA | Whether these networks are visible on the internet, and how many address blocks answer pings |
 | Posts about equipment on the community | Firmware versions per device, with the date of the first mention. This isn't an official list |
 | Freedom Internet | Faults on the KPN, Delta, and Open Dutch Fiber lines that Odido also uses |
@@ -86,8 +86,8 @@ along with packet loss. Most thresholds compare with what is usual, and are in
 | Downchecker.net | Outages at 39 services, and at Odido, KPN, and Delta. Its terms require written permission, which the owner of this repository has |
 | Storingen.nl, StoringNu | Many reports about a bank, a streaming service, or another online service |
 | Liander, Stedin, Enexis, Coteq, Westland Infra | Power and gas interruptions by postcode |
-| MeteoAlarm, NL-Alert, Cloudflare | Possible causes |
-| OpenStreetMap, PeeringDB | Locations of fiber POPs |
+| MeteoAlarm, NL-Alert, Cloudflare, AMS-IX | Possible causes |
+| OpenStreetMap, PeeringDB, municipal notices | Locations of fiber POPs. A municipality has to announce that a fiber company gets a piece of its land for a POP |
 | Antenneregister (RDI) | Cell towers that send on Odido's frequencies. The register doesn't name operators |
 
 An incident with the label **Not Odido's network** is at KPN, Open Dutch Fiber, Delta Fiber, or
@@ -99,7 +99,8 @@ automated access, or Antennekaart.nl, because it forbids that access. The page l
 and to gasenstroomstoringen.nl, which refers to every grid operator. Allestoringen offers its data
 only through the paid Downdetector API. Open Dutch Fiber and Delta have no community or outage list
 of their own that the collector can read, so other providers on their fiber stand in. The map of
-fiber POPs is incomplete, because OpenStreetMap volunteers maintain it.
+fiber POPs is incomplete, because the companies don't publish their own lists. A POP from a municipal
+notice has an approximate position, and the company might not have built it yet.
 
 ## Layout
 

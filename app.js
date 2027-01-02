@@ -374,9 +374,10 @@ function selectedSite() {
   }
   const pop = kind === 'pop:' && pops.find(({lat, lon}) => siteKey(lat, lon) === key);
   if (!pop) return null;
-  const {lat, lon, name, operator} = pop;
-  const town = places?.describe({lat, lon})?.town ?? '';
-  return {key, lat, lon, operator, town, title: `Fiber POP ${name}`, facts: [operator, town]};
+  const {lat, lon, name, operator, notice} = pop;
+  const town = (notice && name.split(', ')[1]) || (places?.describe({lat, lon})?.town ?? '');
+  return {key, lat, lon, operator, town, notice, title: `Fiber POP ${name}`,
+    facts: [operator, name.includes(town) ? '' : town]};
 }
 
 /** Writes when a past incident began, and how long it took if that is known. */
@@ -415,6 +416,9 @@ function renderSite(now) {
       el('p', {className: 'body-small muted', textContent: site.operator ?
         'This counts power outages within 500\u00a0m, and faults on its network in this town.' :
         'This counts power outages within 500\u00a0m.'}),
+      site.notice ? el('p', {className: 'body-small muted'}, 'The position is approximate, from a ',
+          link(`https://zoek.officielebekendmakingen.nl/${site.notice}.html`, 'municipal notice'),
+          ` of ${site.notice.split('-')[1]}.`) : null,
   ].filter(Boolean));
 }
 
@@ -726,15 +730,23 @@ function showMeasured(network, place, line = null) {
   ].filter(Boolean);
   const drops = lines.flatMap(({id}) => dropsOfLine(id)).sort((a, b) => b.started - a.started);
   const dropIds = new Set(drops.map(({id}) => id).filter(Boolean));
-  const other = findPastAt({town: name}, pastIncidents).filter(({item, label}) =>
+  const past = findPastAt({town: name}, pastIncidents).filter(({item, label}) =>
     label === 'Same town' && !dropIds.has(item.id)).map(({item}) => item);
+  const isHomeDrop = (item) => item.id.startsWith('homes-off:');
+  const homeDrops = past.filter(isHomeDrop);
+  const other = past.filter((item) => !isHomeDrop(item));
   const range = places?.rangeOf(name);
   openDialog(lines.length ? 'line' : 'home', line ? line.label : `${network.name} in ${name}`,
       note([network.name, name, range && `postcodes ${range}`].filter(Boolean).join(' · ')),
       measured.length ? section('Measured now', el('ul', {className: 'body-medium'}, ...measured)) : null,
-      lines.length ? section(`Line drops in 30 days: ${drops.reduce((sum, item) => sum + item.drops, 0)}`, drops.length ?
-        el('ul', {}, ...drops.map((item) => pastRow(item, 'This line'))) :
-        note('This line kept its connection.')) : null,
+      lines.length ? section(
+          `Line drops in 30 days: ${drops.reduce((sum, item) => sum + item.drops, 0)}`,
+          drops.length ? el('ul', {}, ...drops.map((item) => pastRow(item, 'This line'))) :
+            note('This line kept its connection.')) : null,
+      homes.length || homeDrops.length ? section(
+          `Homes offline in 30 days: ${homeDrops.length}`, homeDrops.length ?
+            el('ul', {}, ...homeDrops.map((item) => pastRow(item, 'Same town'))) :
+            note('No measured home was offline for 5\u00a0minutes or more.')) : null,
       section(`Other outages in ${name}: ${other.length}`, other.length ?
         el('ul', {}, ...other.slice(0, MAX_SERVICE_ROWS).map((item) => pastRow(item, 'Same town'))) :
         note('No other outage is known here in the past 30 days.')));
@@ -789,10 +801,7 @@ function networkItem(network) {
         (line.drops ? `, ${plural(line.drops, 'recent drop')}` : ''), line.state,
     () => showMeasured(network, line.place ?? line.town, line.id ? line : null));
     rows.push(pillRow('line', 'Lines', badFirst(lines).map(toPill), Infinity),
-        pillRow('home', 'Homes by town', badFirst(towns).map(toPill), Infinity),
-        network.extraHomes ? pillRow('place', 'Online through Globalping',
-            network.extraTowns.map((town) => pill(town, undefined, 'ok',
-                () => showMeasured(network, town))), Infinity) : null);
+        pillRow('home', 'Homes by town', badFirst(towns).map(toPill), Infinity));
   } else {
     const towns = new Map();
     for (const line of badFirst(lines)) {
@@ -807,7 +816,8 @@ function networkItem(network) {
   const drops = countDrops(network.id, pastIncidents, status.probes, status.at);
   const dropLine = drops && el('p', {className: 'body-small muted', textContent: dropsText(drops)});
   return el('li', {className: `net-card ${network.isBad ? 'bad' : ''} ${isOpen ? 'open' : ''}`},
-      button, dropLine, ...rows);
+      button, dropLine, isOpen && network.uptime && el('p', {className: 'body-small muted', textContent:
+        `Homes were online ${network.uptime}% of the past 7 days`}), ...rows);
 }
 
 function renderNetworks() {
@@ -824,6 +834,10 @@ function renderNetworks() {
       el('p', {className: `body-small ${reduced.length ? 'bad' : 'muted'}`, textContent:
         reduced.length ? `Partly unreachable from the internet: ${formatList(reduced)}.` :
           'All these networks are fully visible on the internet.'}),
+      status.lookups && el('p', {className:
+        `body-small ${status.lookups.state === 'ok' ? 'muted' : 'bad'}`, textContent:
+        `Looking up websites (DNS) works in ${status.lookups.working} of ${
+          status.lookups.homes} measured Odido homes.`}),
       el('p', {className: 'body-small muted', textContent: dead.length ?
         `Broken probes that don't count: ${formatList(dead)}.` : ''}));
   box.scrollTop = scrollTop;
@@ -972,7 +986,7 @@ function renderHistory(now) {
       filterChip('history', 'recurring', `Came back ${recurring.length}`, 'recurring'),
       filterChip('history', 'changes', 'Changes', 'recurring'),
       filterChip('history', 'networks', `KPN, ODF, and Delta ${onNetworks.length}`, 'recurring'),
-      filterChip('history', 'drops', `Line drops ${drops.length}`, 'recurring'),
+      filterChip('history', 'drops', `Connection drops ${drops.length}`, 'recurring'),
       filterChip('history', 'past', `Past 30 days ${pastIncidents.length}`, 'recurring'));
   const draw = {
     recurring: () => recurring.slice(0, MAX_HISTORY).map((group) =>
@@ -1324,10 +1338,10 @@ function renderCaller(now) {
   const reports = problems.filter((entry) => topics.includes(entry.topic));
   const name = [caller.zip || caller.area, caller.town].filter(Boolean).join(' ');
   const isLocal = incidents.some((match) => match.rank < 4);
-  const near = status.homes.filter((home) => home.state !== 'unknown' &&
+  const near = [...status.homes, ...status.globalping].filter((home) => home.state !== 'unknown' &&
       OWN_NETWORKS.includes(home.asn) && distanceKm(home, caller) <= HOMES_NEAR_KM);
   const replying = near.filter((home) => home.state === 'ok').length;
-  const nodes = [el('p', {className: 'title-medium', textContent: incidents.length ?
+  const nodes = [el('h2', {className: 'title-medium', textContent: incidents.length ?
     `${incidents.length} ${incidents.length === 1 ? 'incident' : 'incidents'} for ${name}` +
         (isLocal ? '' : ', none of them local') :
     `No known outage near ${name}`})];

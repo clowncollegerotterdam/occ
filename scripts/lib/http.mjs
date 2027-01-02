@@ -26,6 +26,7 @@ const ALLOWED_HOSTS = new Set([
   'smokeping.hostio.solutions',
   'snllr.nl',
   'stat.ripe.net',
+  'status.ams-ix.net',
   'status.fiber.nl',
   'storingen.nl',
   'storingnu.nl',
@@ -43,7 +44,7 @@ const USER_AGENT = `OdidoOutageMonitor/${VERSION}`;
 const MAX_REDIRECTS = 4;
 const MAX_RETRY_WAIT_MS = 10_000;
 
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Throws unless the URL is HTTPS on an allowed host. */
 export function assertAllowed(url) {
@@ -64,15 +65,20 @@ async function readLimited(response, maxBytes) {
   return Buffer.concat(chunks).toString('utf8');
 }
 
-/** Requests a URL once, and follows redirects to allowed hosts only. */
-export async function request(url, {headers = {}, timeoutMs = LIMITS.requestMs} = {}) {
+/**
+ * Requests a URL once, and follows redirects to allowed hosts only. With `json`,
+ * it sends that object.
+ */
+export async function request(url, {headers = {}, timeoutMs = LIMITS.requestMs, json} = {}) {
   const signal = AbortSignal.timeout(timeoutMs);
   let target = url;
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
     assertAllowed(target);
     const response = await fetch(target, {
       signal, redirect: 'manual',
-      headers: {'user-agent': USER_AGENT, 'accept-language': 'nl', ...headers},
+      headers: {'user-agent': USER_AGENT, 'accept-language': 'nl',
+        ...(json && {'content-type': 'application/json'}), ...headers},
+      ...(json && {method: 'POST', body: JSON.stringify(json)}),
     });
     const location = response.headers.get('location');
     if (response.status < 300 || response.status >= 400 || !location) {

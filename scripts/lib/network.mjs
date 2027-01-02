@@ -1,7 +1,7 @@
 /** Measurements of Odido's network by independent parties. */
-import {HOUR, MINUTE, ODIDO_ASNS, OTHER_NETWORKS, THRESHOLDS} from './config.mjs';
+import {DAY, HOUR, MINUTE, ODIDO_ASNS, OTHER_NETWORKS, THRESHOLDS} from './config.mjs';
 import {loadPlaces} from './geo.mjs';
-import {getJson, mapLimited} from './http.mjs';
+import {getJson, mapLimited, sleep} from './http.mjs';
 import {clip} from './text.mjs';
 
 const PINGSCOPE = 'https://smokeping.hostio.solutions/api';
@@ -214,6 +214,63 @@ export function judgeHomes(probes, results, memory, findTown, now) {
   });
 }
 
+/** Atlas measurement that logs when each device connects and disconnects. */
+const CONNECTION_LOG = 7000;
+const LOG_DAYS = 7;
+
+/**
+ * Finds out when homes were offline, from the connection log of their devices.
+ * Homes of one provider in one province that drop off together are one event.
+ * @param {!Array<{prb_id: number, timestamp: number, event: string, controller: string}>} log
+ * @param {!Array<{id: number, asn: number, town: string, province: string}>} homes
+ * @return {{drops: !Array<{asn, province, towns, homes, started, ended}>,
+ *     uptime: !Array<{asn: number, homes: number, pct: number}>}}
+ */
+export function judgeConnections(log, homes) {
+  const byId = new Map(homes.map((home) => [home.id, home]));
+  const losses = [];
+  for (const [id, events] of Map.groupBy(log.filter((item) => byId.has(item.prb_id)),
+      (item) => item.prb_id)) {
+    events.sort((a, b) => a.timestamp - b.timestamp);
+    events.forEach(({event, timestamp, controller}, i) => {
+      const back = event === 'disconnect' && events.slice(i).find((item) => item.event === 'connect');
+      if (back) {
+        losses.push({...byId.get(id), controller, started: timestamp * 1000,
+          ended: back.timestamp * 1000});
+      }
+    });
+  }
+  // A server of Atlas that restarts drops homes of several providers at once.
+  const isServerFault = (loss) => new Set(losses.filter((other) =>
+    other.controller === loss.controller && Math.abs(other.started - loss.started) < 2 * MINUTE)
+      .map(({asn}) => asn)).size >= THRESHOLDS.probeFaultIsps;
+  const real = losses.filter((loss) => loss.ended - loss.started >= THRESHOLDS.homeDropMs &&
+      !isServerFault(loss));
+  const counts = Map.groupBy(real, ({id}) => id);
+  const isSteady = ({id}) => (counts.get(id)?.length ?? 0) < THRESHOLDS.homeDropsOwnFault;
+
+  const drops = [];
+  for (const loss of real.filter(isSteady).sort((a, b) => a.started - b.started)) {
+    const event = drops.find((drop) => drop.asn === loss.asn && drop.province === loss.province &&
+        loss.started - drop.started < THRESHOLDS.homeDropGroupMs);
+    if (event) {
+      event.homes++;
+      event.ended = Math.max(event.ended, loss.ended);
+      event.towns = [...new Set([...event.towns, loss.town])];
+    } else {
+      drops.push({asn: loss.asn, province: loss.province, towns: [loss.town], homes: 1,
+        started: loss.started, ended: loss.ended});
+    }
+  }
+  const uptime = [...Map.groupBy(homes.filter(isSteady), ({asn}) => asn)].map(([asn, group]) => {
+    const offline = group.flatMap(({id}) => counts.get(id) ?? [])
+        .reduce((sum, {started, ended}) => sum + ended - started, 0);
+    return {asn, homes: group.length,
+      pct: Number((100 - offline / (group.length * LOG_DAYS * DAY) * 100).toFixed(2))};
+  });
+  return {drops, uptime};
+}
+
 export async function collectAtlas(state, now) {
   const previous = new Map((state.atlas ?? []).map((item) => [item.asn, item]));
   const connected = [];
@@ -225,8 +282,12 @@ export async function collectAtlas(state, now) {
     return summarizeAtlas(network, results, previous.get(network.asn), now);
   });
   const ids = connected.map((probe) => probe.id).join(',');
-  const pings = await mapLimited(HOME_PINGS, 3, (id) => getJson(
-      `https://atlas.ripe.net/api/v2/measurements/${id}/latest/?probe_ids=${ids}`));
+  const measurement = 'https://atlas.ripe.net/api/v2/measurements';
+  const since = Math.floor((now - LOG_DAYS * DAY) / 1000);
+  const [log, ...pings] = await mapLimited([
+    `${CONNECTION_LOG}/results/?probe_ids=${ids}&start=${since}&format=json`,
+    ...HOME_PINGS.map((id) => `${id}/latest/?probe_ids=${ids}`),
+  ], 4, (query) => getJson(`${measurement}/${query}`));
   state.homeMemory ??= {};
   const places = await loadPlaces();
   const homes = judgeHomes(connected, pings.flat(), state.homeMemory,
@@ -235,21 +296,83 @@ export async function collectAtlas(state, now) {
   for (const id of Object.keys(state.homeMemory)) {
     if (!current.has(id)) delete state.homeMemory[id];
   }
-  return {networks: state.atlas, homes};
+  const located = connected.filter((probe) => probe.geometry).map(({id, asn, geometry}) => {
+    const [lon, lat] = geometry.coordinates;
+    const {town, province} = places.nearest({lat, lon});
+    return {id, asn, town, province};
+  });
+  return {networks: state.atlas, homes, ...judgeConnections(log, located)};
 }
 
-/** Counts the homes that run a Globalping probe and are online, per town. */
-export function countGlobalping(probes) {
-  const asns = new Set([...ODIDO_ASNS, ...OTHER_NETWORKS].map(({asn}) => asn));
-  const homes = probes.filter(({location, tags}) => location.country === 'NL' &&
-      asns.has(location.asn) && tags.includes('eyeball-network'));
-  return [...Map.groupBy(homes, ({location}) => `${location.asn}|${location.city}`)]
-      .map(([key, group]) => ({asn: Number(key.split('|')[0]), town: key.split('|')[1],
-        count: group.length}));
+const GLOBALPING = 'https://api.globalping.io/v1/measurements';
+const HOME_TAG = 'eyeball-network';
+/** Homes per network. Globalping allows 50 per measurement, and 250 per hour in total. */
+const GLOBALPING_HOMES = {50266: 30, 1136: 10, 15435: 10};
+const LOOKUP_HOMES = 15;
+const PING_PACKETS = 6;
+const RESULT_TRIES = 6;
+const RESULT_WAIT_MS = 3000;
+
+/** Starts a measurement and waits for the result. */
+async function measure(json) {
+  const {id} = await getJson(GLOBALPING, {json});
+  for (let attempt = 1; ; attempt++) {
+    await sleep(RESULT_WAIT_MS);
+    const {status, results} = await getJson(`${GLOBALPING}/${id}`);
+    if (status !== 'in-progress' || attempt === RESULT_TRIES) {
+      return results.filter(({result}) => result.status !== 'in-progress');
+    }
+  }
 }
 
-export async function collectGlobalping() {
-  return countGlobalping(await getJson('https://api.globalping.io/v1/probes'));
+/**
+ * Brings the pings of Globalping into the form of those of RIPE Atlas. Globalping
+ * doesn't number its homes, so the network, the place, and the order identify them.
+ */
+export function toHomePings(results, now) {
+  const seen = new Map();
+  const answered = results.filter(({result}) => result.stats);
+  return answered.map(({probe, result}) => {
+    const place = `${probe.asn}:${probe.latitude},${probe.longitude}`;
+    seen.set(place, (seen.get(place) ?? 0) + 1);
+    const id = `${place}:${seen.get(place)}`;
+    return {
+      probe: {id, asn: probe.asn, geometry: {coordinates: [probe.longitude, probe.latitude]}},
+      ping: {prb_id: id, timestamp: now / 1000, sent: result.stats.total, rcvd: result.stats.rcv,
+        avg: result.stats.avg},
+    };
+  });
+}
+
+/**
+ * Counts the homes whose modem or router can look up a website. Homes that use
+ * the name servers of another company say nothing about the provider.
+ */
+export function judgeLookups(results) {
+  const own = results.filter(({result}) => result.resolver === 'private');
+  const working = own.filter(({result}) => result.statusCodeName === 'NOERROR').length;
+  return {homes: own.length, working, state: own.length >= THRESHOLDS.lookupHomes &&
+      own.length - working >= own.length * THRESHOLDS.lookupFailures ? 'failing' : 'ok'};
+}
+
+/** Pings from homes of three providers, and looks up a website from Odido homes. */
+export async function collectGlobalping(state, now) {
+  const at = (asn, limit) => ({country: 'NL', asn: Number(asn), tags: [HOME_TAG], limit});
+  const [pings, lookups] = await Promise.all([
+    measure({type: 'ping', target: '1.1.1.1', measurementOptions: {packets: PING_PACKETS},
+      locations: Object.entries(GLOBALPING_HOMES).map(([asn, limit]) => at(asn, limit))}),
+    measure({type: 'dns', target: 'www.odido.nl', locations: [at(50266, LOOKUP_HOMES)]}),
+  ]);
+  const places = await loadPlaces();
+  const homes = toHomePings(pings, now);
+  const memory = state.globalpingMemory ?? {};
+  state.globalpingMemory = Object.fromEntries(
+      homes.map(({probe: {id}}) => [id, memory[id] ?? {runs: 0}]));
+  return {
+    homes: judgeHomes(homes.map(({probe}) => probe), homes.map(({ping}) => ping),
+        state.globalpingMemory, (point) => places.nearest(point), now),
+    lookups: judgeLookups(lookups),
+  };
 }
 
 /** Compares how much of the internet sees each Odido network with before. */

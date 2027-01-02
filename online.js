@@ -65,7 +65,7 @@ export const ONLINE_SERVICES = [
 ];
 
 /** Reduces a name to its letters and digits: "Pathé Thuis" becomes "pathethuis". */
-export const toKey = (name) => name.toLowerCase().replace(/\+/g, 'plus').normalize('NFD')
+const toKey = (name) => name.toLowerCase().replace(/\+/g, 'plus').normalize('NFD')
     .replace(/[^a-z0-9]/g, '');
 
 /** Finds the service that a tracker calls by this name. */
