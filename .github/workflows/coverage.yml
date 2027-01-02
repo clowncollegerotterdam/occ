@@ -1,0 +1,46 @@
+name: Coverage
+
+# Reads the reception and the speed in every postcode area from Odido's coverage
+# map, which changes about once a month. It reads slowly, so it takes about 15
+# minutes, and runs apart from the daily maintenance.
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '15 4 3 * *'
+
+permissions: {}
+
+concurrency:
+  group: coverage
+
+jobs:
+  coverage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: write  # Commit the new file.
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Get the code
+        run: git clone -q --depth 1 "https://github.com/$GITHUB_REPOSITORY.git" .
+
+      - name: Read the coverage map
+        run: |
+          set -o pipefail
+          node scripts/update-coverage.mjs 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish changes
+        run: |
+          node --test
+          git add data/coverage.json
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name 'odido-monitor-bot'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -qm "Refresh coverage"
+          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          echo "::add-mask::$auth"
+          # Somebody can have changed the code while this was reading.
+          git pull -q --rebase origin main
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" push -q origin HEAD:main

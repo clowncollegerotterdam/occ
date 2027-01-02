@@ -35,7 +35,7 @@ jobs:
 
       - name: Keep the schedules on
         run: |
-          for file in refresh.yml maintain.yml; do
+          for file in refresh.yml maintain.yml coverage.yml; do
             gh api -X PUT "repos/$GH_REPO/actions/workflows/$file/enable"
           done
 
