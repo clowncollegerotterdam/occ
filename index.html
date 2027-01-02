@@ -14,7 +14,7 @@
 <script type="module" src="app.js"></script>
 </head>
 <body>
-<a class="skip" href="#now">Skip to current incidents</a>
+<a class="skip" href="#left">Skip to current incidents</a>
 <div id="screen">
 <header id="top">
   <div class="brand">
@@ -50,25 +50,20 @@
   </section>
   <div id="services" role="group" aria-label="Known issues per service"></div>
 
-  <div id="left" class="column">
+  <div id="left" class="column" tabindex="-1">
     <p id="check-status" class="sr" role="status"></p>
     <section id="check" class="panel" aria-label="Result for the caller" hidden>
       <div id="check-result" class="scroll" tabindex="0" role="group" aria-label="Result"></div>
     </section>
-    <section id="now" class="panel grow" aria-labelledby="now-title" tabindex="-1">
+    <section id="now" class="panel grow" aria-labelledby="now-title">
       <h2 id="now-title" class="title-medium">Happening now</h2>
       <div id="provinces" class="chips" role="group" aria-label="Filter by province"></div>
       <ol id="incidents" class="scroll"></ol>
     </section>
-    <section class="panel shrink" aria-labelledby="history-title">
-      <h2 id="history-title" class="title-medium">History</h2>
-      <div id="history-filter" class="chips" role="group" aria-label="Show in the history"></div>
-      <ol id="history" class="scroll" tabindex="0" aria-labelledby="history-title"></ol>
-    </section>
   </div>
 
-  <div class="column">
-    <section class="panel" aria-label="Map">
+  <div id="middle" class="column">
+    <section id="map-panel" class="panel" aria-label="Map">
       <p id="map-place" class="label-large">The Netherlands</p>
       <div id="map-box">
         <div id="map-frame">
@@ -93,16 +88,31 @@
         </div>
       </div>
     </section>
-    <section class="panel grow" aria-labelledby="community-title">
-      <h2 id="community-title" class="title-medium">Problems with apps, TV, and internet</h2>
-      <div id="categories" class="chips" role="group" aria-label="Filter by category"></div>
-      <ul id="reports" class="scroll"></ul>
+  </div>
+
+  <div id="reference" class="column">
+    <section class="panel grow" aria-label="Customer problems and history">
+      <div class="tabs" role="tablist" aria-label="Customer problems and history">
+        <button type="button" id="tab-problems" class="tab title-medium" role="tab" aria-controls="problems-panel">Customer problems</button>
+        <button type="button" id="tab-history" class="tab title-medium" role="tab" aria-controls="history-panel">History</button>
+      </div>
+      <div id="problems-panel" class="tab-panel" role="tabpanel" aria-labelledby="tab-problems">
+        <div id="categories" class="chips" role="group" aria-label="Filter by category"></div>
+        <ul id="reports" class="scroll" tabindex="0" aria-labelledby="tab-problems"></ul>
+      </div>
+      <div id="history-panel" class="tab-panel" role="tabpanel" aria-labelledby="tab-history">
+        <div id="history-filter" class="chips" role="group" aria-label="Show in the history"></div>
+        <ol id="history" class="scroll" tabindex="0" aria-labelledby="tab-history"></ol>
+      </div>
     </section>
   </div>
 
-  <div class="column">
+  <div id="right" class="column">
     <section class="panel grow" aria-labelledby="networks-title">
-      <h2 id="networks-title" class="title-medium">Networks and where they are measured</h2>
+      <div class="panel-head">
+        <h2 id="networks-title" class="title-medium">Networks</h2>
+        <p class="body-small muted">Click a network to see its towns.</p>
+      </div>
       <div id="networks" class="scroll"></div>
     </section>
   </div>

@@ -31,7 +31,7 @@ that there's no outage.
 - **Frequencies and strength**: open this on the card of a cell tower for the details. It lists each frequency with its strength in dBW, and
   the height and directions of the antennas. A low frequency reaches further and gets indoors, and a
   high one is faster.
-- **Problems with apps, TV, and internet** are sorted by category, such as **No internet** and
+- **Customer problems** are sorted by category, such as **No internet** and
   **Sign-in and linking**. Topics about orders, bills, and replacements, such as a new remote control,
   are left out.
 - **Search and map together**: a postcode or a town also zooms the map in on the caller's area, and
@@ -44,7 +44,8 @@ that there's no outage.
   what happened there, and separately what happened nearby, with the distance. If cell towers were in a
   past power outage, it says whether those towers serve the caller's area. Don't blame a tower
   with the label **but not for this area**.
-- **History** shows problems that came back at the same place in the past 30 days, recent changes,
+- **History** is the tab next to the customer problems, and opens by itself if you select something on the
+  map. It shows problems that came back at the same place in the past 30 days, recent changes,
   and all past outages. An incident that came back has a label such as **3 times in 30 days**.
 - **The map** always shows Odido's cell towers, and networks only where they have trouble. Click a
   marker to select it and zoom in, and click it again to go back. A click next to the provinces
@@ -139,8 +140,8 @@ notice has an approximate position, and the company might not have built it yet.
 
 ## Layout
 
-On a wide screen, the page has three columns with lists that scroll by themselves. On a low or narrow
-screen, the page scrolls too. The layout follows Ben
+On a wide screen, the status fits on one screen, in four columns with lists that scroll by
+themselves. Only the sources are below it. On a laptop or a phone, the page scrolls. The layout follows Ben
 Shneiderman's order for visual information seeking: overview first, then zoom and filter, then
 details on demand. The service tiles and the status are the overview, the chips and the map filter,
 and a click on an incident or a network shows the details. Each kind of incident has its own color

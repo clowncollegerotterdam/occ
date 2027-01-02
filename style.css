@@ -175,7 +175,7 @@ button {
 }
 
 /*
- * Page layout. On a desktop, there is an overview on top, and below it are three
+ * Page layout. On a desktop, there is an overview on top, and below it are
  * columns whose lists scroll by themselves if they are long.
  */
 .body-small { font-size: .75rem; line-height: 1rem; letter-spacing: .025em; }
@@ -216,7 +216,8 @@ main { display: grid; gap: 1rem; padding: 0 1.5rem 1rem; }
   background: var(--surface-container-low);
 }
 
-.panel > h2 { flex: none; }
+.panel > h2, .panel-head { flex: none; }
+.panel-head { display: flex; flex-wrap: wrap; gap: 0 1rem; align-items: baseline; justify-content: space-between; }
 
 #online { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; grid-column: 1 / -1; padding: .5rem 1rem; border-radius: var(--shape-medium); background: var(--warning-container); color: var(--on-warning-container); }
 #online h2 { display: flex; gap: .5rem; align-items: center; }
@@ -226,6 +227,11 @@ main { display: grid; gap: 1rem; padding: 0 1.5rem 1rem; }
 #services { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: .75rem; }
 
 .icon { flex: none; width: 1.25rem; height: 1.25rem; fill: currentColor; }
+
+.tabs { display: flex; margin-top: -.5rem; flex: none; gap: 1.5rem; border-bottom: 1px solid var(--outline-variant); }
+.tab { min-height: 2.5rem; padding: 0 .25rem; color: var(--on-surface-variant); }
+.tab[aria-selected=true] { box-shadow: inset 0 -3px var(--primary); color: var(--primary); }
+.tab-panel { display: flex; flex: 1; flex-direction: column; gap: .75rem; min-height: 0; }
 
 .tile {
   display: grid;
@@ -345,7 +351,7 @@ span.marker .icon { width: 1rem; height: 1rem; }
 #map-box:has(#site:not([hidden])) #map-side { flex: 0 1 auto; max-width: 24rem; }
 .reception summary { padding: .25rem 0; cursor: pointer; }
 .reception[open] summary { margin-bottom: .5rem; }
-.reception .speed { display: inline-block; }
+.reception .speed { white-space: nowrap; }
 #site header { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: .5rem; align-items: center; }
 #site .product { grid-row: auto; margin: 0; width: 2rem; height: 2rem; }
 #site p { text-wrap: balance; }
@@ -378,7 +384,7 @@ span.marker .icon { width: 1rem; height: 1rem; }
 
 /* Networks: one card each, with pills for the places. */
 .title-small { font-size: .9375rem; line-height: 1.25rem; font-weight: 700; }
-.group { margin: 1.25rem 0 .625rem; color: var(--primary); }
+.group { margin: 1rem 0 .5rem; color: var(--primary); }
 .group:first-child { margin-top: 0; }
 .network-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
 
@@ -386,9 +392,9 @@ span.marker .icon { width: 1rem; height: 1rem; }
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: .75rem;
+  gap: .5rem;
   min-width: 0;
-  padding: 1rem;
+  padding: .75rem 1rem;
   overflow: hidden;
   border: 1px solid var(--outline-variant);
   border-radius: var(--shape-medium);
@@ -474,7 +480,7 @@ button.pill:hover { text-decoration: underline; }
 
 .product-button > :not(.product) { grid-column: 2; }
 .product-button .name { color: var(--on-surface-variant); }
-.issue-count { display: flex; align-items: center; gap: .25rem; color: var(--warning); font-weight: 700; }
+.issue-count { display: inline-flex; margin-left: .5rem; align-items: center; gap: .25rem; color: var(--warning); font-weight: 700; }
 .issue-count .icon { width: 1rem; height: 1rem; }
 
 .product {
@@ -611,27 +617,32 @@ footer p + p { margin-top: .5rem; }
   /* A laptop is too small for everything at once, so there the page scrolls. */
   #screen { display: flex; flex-direction: column; }
   #map-box { flex-direction: column; align-items: stretch; }
-  .legend { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .125rem .5rem; align-items: start; }
+  .legend { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .25rem .5rem; align-items: start; }
   main {
     flex: 1;
     min-height: 0;
-    grid-template: auto auto minmax(0, 1fr) auto / minmax(0, 1fr) minmax(0, 1.05fr) minmax(0, 1.5fr);
+    grid-template:
+        'online online online' auto
+        'services services services' auto
+        'left middle right' auto
+        'left reference right' 1fr
+        'software software software' auto / minmax(0, 1fr) minmax(0, 1.05fr) minmax(0, 1.5fr);
   }
-  #services, #software { grid-column: 1 / -1; }
-  #online { grid-row: 1; }
-  #services { grid-row: 2; }
-  main > .column { grid-row: 3; }
-  #software { grid-row: 4; }
+  #online { grid-area: online; }
+  #services { grid-area: services; }
+  #left { grid-area: left; }
+  #middle { grid-area: middle; }
+  #reference { grid-area: reference; }
+  #right { grid-area: right; }
+  #software { grid-area: software; }
   #products { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   #provinces .chip, #categories .chip, #history-filter .chip { flex: none; padding: 0 .875rem; }
   #provinces, #categories, #history-filter { flex: none; }
   .scroll { min-height: 0; overflow-y: auto; scrollbar-width: thin; }
-  #incidents { max-height: 34rem; }
-  #history { max-height: 26rem; }
-  #reports { max-height: 42rem; }
-  /* While an agent helps a caller, that result matters more than the changes. */
+  #incidents { max-height: 42rem; }
+  #reports, #history { max-height: 30rem; }
+  /* While an agent helps a caller, that result matters more than the rest. */
   #check-result { max-height: none; }
-  #check:not([hidden]) ~ .shrink { display: none; }
   #check:not([hidden]) ~ #now #incidents { max-height: 8.75rem; }
   /* The caller's place is the filter then, unless an agent chose a province. */
   #check:not([hidden]) ~ #now #provinces:not(:has([aria-pressed=true])) { display: none; }
@@ -646,7 +657,7 @@ footer p + p { margin-top: .5rem; }
 
 @media (min-width: 44rem) and (max-width: 68rem) {
   main { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  #services, #left, #software { grid-column: 1 / -1; }
+  #services, #left, #right, #software { grid-column: 1 / -1; }
 }
 
 @media (max-width: 37.5rem) {
@@ -661,30 +672,33 @@ footer p + p { margin-top: .5rem; }
   .scroll { max-height: none; }
 }
 
-@media (max-width: 99.99rem) {
-  /* Two cards next to each other, so the third one gets a row of its own. */
-  .network-cards.three > :last-child { grid-column: 1 / -1; }
-}
-
-@media (min-width: 100rem) {
-  /* On one screen, the card scrolls, so that nothing moves. */
-  #map-side:has(#site:not([hidden])) .legend { display: grid; visibility: hidden; }
-  #map-box:has(#site:not([hidden])) { min-height: 27rem; align-items: stretch; }
-  #map-box:has(#site:not([hidden])) #map { height: 100%; }
-  #map-box:has(#site:not([hidden])) #map-side { flex: none; width: 17rem; }
-  #site { position: absolute; inset: 0; overflow-y: auto; }
-  /* A wide screen shows everything at once. If it is low, the page scrolls a little. */
-  #screen { height: max(100dvh, 78rem); }
-  .grow { flex: 1 1 0; }
-  .shrink { flex: 0 1 21rem; }
-  #check { flex: 1 1 0; }
-  #check:not([hidden]) ~ #now { flex: 0 0 auto; }
-  #incidents, #history, #reports { max-height: none; }
-  #map-box { flex-direction: row; }
-  .legend { grid-template-columns: auto; gap: .375rem; }
+@media (min-width: 108rem) {
+  /*
+   * A wide screen shows everything at once, in four columns of the same height.
+   * Nothing moves if an agent selects something, because each column has its place.
+   */
+  #screen { height: max(100dvh, 58rem); }
+  main {
+    grid-template:
+        'online online online online' auto
+        'services services services services' auto
+        'left middle reference right' minmax(0, 1fr)
+        'software software software software' auto
+        / minmax(0, 1fr) minmax(0, 1.05fr) minmax(0, 1fr) minmax(0, 1.2fr);
+  }
+  .grow, #check, #map-panel { flex: 1 1 0; }
+  #incidents, #reports, #history { max-height: none; }
+  /* The result for a caller starts with the incidents that matter for that caller. */
+  #check:not([hidden]) ~ #now { display: none; }
+  #map-box { flex: 1; }
+  #map-frame { flex: 1 1 0; min-height: 0; }
+  #map { height: 100%; }
+  /* The card of a selected place scrolls below the map. */
+  #map-box:has(#site:not([hidden])) #map-side { flex: 1.5 1 0; min-height: 0; max-width: none; }
+  #site { height: 100%; overflow-y: auto; }
+  /* One row of apps, with the title in front of it. */
+  #software { display: grid; grid-template-columns: 6rem minmax(0, 1fr); align-items: center; padding: 0; background: none; }
   #products { grid-template-columns: repeat(8, minmax(0, 1fr)); }
-  /* Three fiber networks side by side, so that the whole list fits. */
-  .network-cards.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
 /* Donation: a cup in the header, and a question before PayPal opens. */

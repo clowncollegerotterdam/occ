@@ -353,7 +353,7 @@ export function summarizeNetworks({probes, homes, atlas, routing, globalping = [
   return [
     {title: 'Odido', networks: [
       network('fiber', 'Fiber internet', odido('fiber'), [50266, 13127]),
-      network('fwa', 'Klik&Klaar (5G, FWA)', odido('5G')),
+      network('fwa', 'Klik&Klaar (5G)', odido('5G')),
       network('mobile', 'Mobile', none, [31615]),
       network('core', 'Core and calling', (probe) => odido('core')(probe) || odido('VoIP')(probe)),
     ]},

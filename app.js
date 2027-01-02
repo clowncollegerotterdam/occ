@@ -31,9 +31,8 @@ const TIMEOUT_MS = 15_000;
 const MAX_REPORTS = 60;
 /** Matches that are listed when an agent searches for a problem. */
 const MAX_MATCHES = 12;
-/** Pills per row on a network card, until the agent opens the card. */
-const MAX_TOWN_PILLS = 4;
-const MAX_PROVINCE_PILLS = 3;
+/** Places with trouble on a network card, until the agent opens the card. */
+const MAX_BAD_PILLS = 4;
 /** Lines in the history panel. */
 const MAX_HISTORY = 100;
 /** Dates that are listed for a place where a problem came back. */
@@ -110,6 +109,8 @@ const PRODUCT_WORDS = {
 const byId = (id) => document.getElementById(id);
 const filters = {province: '', category: '', history: 'recurring'};
 let showsAllCategories = false;
+/** The tab that an agent chose, or an empty string to let the page choose. */
+let chosenTab = '';
 let showsAllPast = false;
 /** The service whose dialog is open. */
 let openService = '';
@@ -881,6 +882,7 @@ function select(id, positions) {
   const fit = Math.min(PICK_ZOOM, FIT_SHARE / Math.max(east - west, south - north, 0.001));
   picked = id;
   filters.history = 'near';
+  chosenTab = '';
   zoom = {level: positions.length > 1 ? Math.max(1, fit) : Math.max(zoom.level, PICK_ZOOM),
     x: (west + east) / 2, y: (north + south) / 2};
   render();
@@ -917,6 +919,7 @@ function pickSite(key) {
   opened.delete(`incident::${picked}`);
   picked = key;
   filters.history = 'near';
+  chosenTab = '';
   render();
   loadAntennas();
 }
@@ -1042,7 +1045,8 @@ function networkItem(network) {
       lines.length ? metric('line', `${network.working}/${lines.length}`, 'Lines that work') : null,
       homes.length ? metric('home', `${network.replying}/${homes.length}`, 'Homes that reply') : null,
       network.ms === null ? null : metric('timer', formatMs(network.ms), 'Usual delay now'),
-      network.reports && metric('reports', String(network.reports.count),
+      // Without reports, there is nothing to tell.
+      network.reports?.count > 0 && metric('reports', String(network.reports.count),
           `Reports at Storingen.nl in the last hour. Usually ${network.reports.usual} or fewer.`)));
   button.setAttribute('aria-expanded', String(isOpen));
   button.addEventListener('click', () => {
@@ -1065,18 +1069,17 @@ function networkItem(network) {
     rows.push(pillRow('line', 'Lines', badFirst(lines).map(toPill), Infinity),
         pillRow('home', 'Homes by town', badFirst(towns).map(toPill), Infinity));
   } else {
-    const towns = new Map();
-    for (const line of badFirst(lines)) {
-      if (line.place && !towns.has(line.place)) towns.set(line.place, line.state);
-    }
-    rows.push(pillRow('line', 'Towns with a measured line',
-        [...towns].map(([town, state]) => pill(town, undefined, state,
-            () => showMeasured(network, town))), MAX_TOWN_PILLS),
-    pillRow('home', 'Measured homes by province', provinces.map(({name, total, bad}) =>
-      pill(name, bad ? `${total - bad}/${total}` : total, bad ? 'loss' : 'ok')), MAX_PROVINCE_PILLS));
+    // A network that works needs no list. One with trouble says where.
+    const towns = new Map(lines.filter((line) => isBad(line) && line.place)
+        .map((line) => [line.place, line.state]));
+    rows.push(pillRow('line', 'Towns with trouble on a line', [...towns].map(([town, state]) =>
+      pill(town, undefined, state, () => showMeasured(network, town))), MAX_BAD_PILLS),
+    pillRow('home', 'Provinces with trouble in homes', provinces.filter(({bad}) => bad)
+        .map(({name, total, bad}) => pill(name, `${total - bad}/${total}`, 'loss')), MAX_BAD_PILLS));
   }
   const drops = countDrops(network.id, pastIncidents, status.probes, status.at);
-  const dropLine = drops && el('p', {className: 'body-small muted', textContent: dropsText(drops)});
+  const dropLine = drops && el('p', {className: 'body-small muted', textContent:
+    isOpen ? dropsText(drops) : drops.week ? `${plural(drops.week, 'drop')} in 7 days` : 'No drops in 7 days'});
   return el('li', {className: `net-card ${network.isBad ? 'bad' : ''} ${isOpen ? 'open' : ''}`},
       button, dropLine, isOpen && network.uptime && el('p', {className: 'body-small muted', textContent:
         `Homes were online ${network.uptime}% of the past 7 days`}), ...rows);
@@ -1091,7 +1094,7 @@ function renderNetworks() {
   box.replaceChildren(
       ...networkGroups.flatMap(({title, networks}) => [
         el('h3', {className: 'group label-large', textContent: title}),
-        el('ul', {className: `network-cards ${networks.length === 3 ? 'three' : ''}`}, ...networks.map(networkItem)),
+        el('ul', {className: 'network-cards'}, ...networks.map(networkItem)),
       ]),
       el('p', {className: `body-small ${reduced.length ? 'bad' : 'muted'}`, textContent:
         reduced.length ? `Partly unreachable from the internet: ${formatList(reduced)}.` :
@@ -1310,6 +1313,21 @@ function nearRows(matches, focus) {
   });
 }
 
+/**
+ * Shows the customer problems or the history. Somebody who selects something on
+ * the map wants to know what happened there, so then the history shows.
+ */
+function renderTabs() {
+  const active = chosenTab || (picked ? 'history' : 'problems');
+  for (const name of ['problems', 'history']) {
+    const isActive = name === active;
+    const tab = byId(`tab-${name}`);
+    tab.setAttribute('aria-selected', String(isActive));
+    tab.tabIndex = isActive ? 0 : -1;
+    byId(`${name}-panel`).hidden = !isActive;
+  }
+}
+
 /** Shows what happened near a place, what came back, all changes, or all past incidents. */
 function renderHistory(now) {
   const recurring = findRecurring(pastIncidents, status.incidents);
@@ -1384,10 +1402,10 @@ function renderProducts(now) {
             el('span', {className: 'product'}, icon(PRODUCT_ICONS[product.id])),
             el('span', {className: 'name body-small', textContent: product.name}),
             el('span', {}, el('b', {textContent: main?.version ?? 'Unknown'}),
-                newBadge(main?.released, now)),
-            el('b', {textContent: main?.released ? formatDate(main.released) : ''}),
-            issues ? el('span', {className: 'issue-count body-small'}, icon('error'),
-                `${issues} known ${issues === 1 ? 'issue' : 'issues'}`) : null);
+                newBadge(main?.released, now), issues ?
+                  el('span', {className: 'issue-count body-small', title: 'Known issues at Odido'},
+                      icon('error'), plural(issues, 'issue')) : null),
+            el('b', {textContent: main?.released ? formatDate(main.released) : ''}));
         button.dataset.key = `product:${product.id}`;
         button.setAttribute('aria-haspopup', 'dialog');
         button.addEventListener('click', () => openProduct(product));
@@ -1775,6 +1793,7 @@ function drawAll() {
   renderNetworks();
   renderReports(now);
   renderHistory(now);
+  renderTabs();
   renderProducts(now);
   renderSources(now);
   // A known issue must not look open in the dialog after it ended.
@@ -1813,6 +1832,7 @@ function checkCaller() {
     renderCaller(Date.now());
     renderMap();
     renderHistory(Date.now());
+    renderTabs();
   }
 }
 
@@ -1904,6 +1924,17 @@ function bindEvents() {
   byId('zoom-out').append(icon('remove'));
   byId('zoom-out').addEventListener('click', () => zoomMap(0.5));
   document.querySelector('.legend .marker.towers').append(icon('fwa'));
+  for (const [name, other] of [['problems', 'history'], ['history', 'problems']]) {
+    const choose = (id) => {
+      chosenTab = id;
+      renderTabs();
+      byId(`tab-${id}`).focus();
+    };
+    byId(`tab-${name}`).addEventListener('click', () => choose(name));
+    byId(`tab-${name}`).addEventListener('keydown', ({key}) => {
+      if (['ArrowLeft', 'ArrowRight'].includes(key)) choose(other);
+    });
+  }
   const dialog = byId('product');
   byId('product-close').addEventListener('click', () => dialog.close());
   dialog.addEventListener('click', (event) => {
