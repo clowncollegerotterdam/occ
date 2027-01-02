@@ -4,7 +4,7 @@ import {isIrrelevant} from '../../problems.js';
 import {parseMentions} from './firmware.mjs';
 import {getText, mapLimited} from './http.mjs';
 import {TOWNS} from './places.mjs';
-import {clip, decodeEntities, dutchTime, htmlToText} from './text.mjs';
+import {clip, clipSentence, decodeEntities, dutchTime, htmlToText} from './text.mjs';
 
 const FEEDS = [
   `${COMMUNITY}/activity/recent`,
@@ -137,7 +137,7 @@ export function summarize(text, title) {
       .replace(/\b([1-9]\d{3} ?[A-Z]{2}),? \d+\w{0,3}\b/g, '$1')
       .replace(/(?:met vriendelijke groet|vriendelijke groet|groetjes|groeten|m\.?v\.?g)\b.*$/i, '')
       .replace(/^(?:hi|hoi|hey|hallo|beste|dag|goede\w+|l\.?s\.?)\b[^,!.]{0,30}[,!.] ?/i, '').trim();
-  const summary = clip(clean, SUMMARY_LENGTH);
+  const summary = clipSentence(clean, SUMMARY_LENGTH);
   return summary.length < 20 || summary === title ? '' : summary;
 }
 
@@ -186,7 +186,7 @@ export function parseTopic(html) {
       'alle informatie|(needed|your) details|je gegevens', 'i').test(text);
   const replies = html.split(/(?=id="post\d+")/).slice(1);
   const isStaff = /usertitle[^>]*>\s*(?:moderator|community manager|webcare)/i;
-  return {created, answer: isPersonal ? '' : clip(text, 320),
+  return {created, answer: isPersonal ? '' : clipSentence(text, 320),
     hasOdidoReply: replies.some((reply) => isStaff.test(reply))};
 }
 

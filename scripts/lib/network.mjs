@@ -2,7 +2,7 @@
 import {DAY, HOUR, MINUTE, ODIDO_ASNS, OTHER_NETWORKS, THRESHOLDS} from './config.mjs';
 import {loadPlaces} from './geo.mjs';
 import {getJson, mapLimited, sleep} from './http.mjs';
-import {clip} from './text.mjs';
+import {clip, placeName} from './text.mjs';
 
 const PINGSCOPE = 'https://smokeping.hostio.solutions/api';
 const PINGSCOPE_HEADERS = {'x-pingscope': '1'};
@@ -44,7 +44,7 @@ function describeProbe(target, groupName) {
   if (group.isp === 'Other' && !owner) return null;
   const place = name.replace(/\b(FttH|FWA|DOCSIS|DSL|BVVDSL|WEAS)\b.*$/i, '')
       .replace(/^(odido|kpn|ziggo|vodafone|freedom|delta|blackgate)\s*/i, '').trim();
-  return {isp: group.isp, access, owner, place: place === 'X' ? '' : place};
+  return {isp: group.isp, access, owner, place: place === 'X' ? '' : placeName(place)};
 }
 
 /** Alerts that mean that a line lost packets or its whole connection. */

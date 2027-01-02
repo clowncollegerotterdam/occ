@@ -34,6 +34,8 @@ that there's no outage.
 - **Problems with apps, TV, and internet** are sorted by category, such as **No internet** and
   **Sign-in and linking**. Topics about orders, bills, and replacements, such as a new remote control,
   are left out.
+- **Search and map together**: a postcode or a town also zooms the map in on the caller's area, and
+  replaces what was selected for the last caller. Clear the search bar to see the whole country again.
 - **Filter**: click a kind of problem, or a province on the map. Click it again to show
   everything.
 - **See where a network is measured**: click a network to list every line and home, its town, and its
@@ -137,7 +139,8 @@ notice has an approximate position, and the company might not have built it yet.
 
 ## Layout
 
-On a wide screen, the page fits on one screen. On a laptop, it scrolls. It follows Ben
+On a wide screen, the page has three columns with lists that scroll by themselves. On a low or narrow
+screen, the page scrolls too. The layout follows Ben
 Shneiderman's order for visual information seeking: overview first, then zoom and filter, then
 details on demand. The service tiles and the status are the overview, the chips and the map filter,
 and a click on an incident or a network shows the details. Each kind of incident has its own color

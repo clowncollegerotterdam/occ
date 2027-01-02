@@ -56,8 +56,7 @@ h1, h2, h3, h4, p, ul, ol { margin: 0; padding: 0; }
 ul, ol { list-style: none; }
 a { color: var(--primary); }
 
-/* Type scale: headline, title, body, and label. */
-.headline { font-size: 1.75rem; line-height: 2.25rem; font-weight: 400; }
+/* Type scale: title, body, and label. */
 .title-large { font-size: 1.375rem; line-height: 1.75rem; font-weight: 400; }
 .title-medium { font-size: 1rem; line-height: 1.5rem; font-weight: 500; letter-spacing: .01em; }
 .body-medium { font-size: .875rem; line-height: 1.25rem; letter-spacing: .015em; }
@@ -95,16 +94,15 @@ button {
   display: inline-flex;
   align-items: center;
   min-height: 2.5rem;
-  padding: 0 1.5rem;
+  padding: 0 .75rem;
   border-radius: var(--shape-full);
+  color: var(--primary);
   font-size: .875rem;
   font-weight: 500;
   letter-spacing: .006em;
   text-decoration: none;
   white-space: nowrap;
 }
-
-.text-button { padding: 0 .75rem; color: var(--primary); }
 
 /* Filter chips. A chip set replaces a menu, so every choice takes one click. */
 .chips { display: flex; flex-wrap: wrap; gap: .5rem; }
@@ -177,11 +175,11 @@ button {
 }
 
 /*
- * Page layout. On a desktop, everything fits on one screen: an overview on top,
- * and three columns whose lists scroll by themselves if they are long.
+ * Page layout. On a desktop, there is an overview on top, and below it are three
+ * columns whose lists scroll by themselves if they are long.
  */
 .body-small { font-size: .75rem; line-height: 1rem; letter-spacing: .025em; }
-b, strong { font-weight: 700; }
+b { font-weight: 700; }
 
 /* The search bar is in the middle, whatever is next to it. */
 #top {
@@ -192,8 +190,10 @@ b, strong { font-weight: 700; }
   padding: .75rem 1.5rem;
 }
 
-.brand, .tools { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem 1rem; }
+.brand, .tools { display: flex; align-items: center; gap: .25rem 1rem; }
+.brand { flex-wrap: wrap; }
 .tools { justify-content: flex-end; }
+.tools .chip { flex: none; }
 .accent { color: var(--primary); }
 #top .search-bar { height: 3rem; }
 
@@ -269,8 +269,9 @@ main { display: grid; gap: 1rem; padding: 0 1.5rem 1rem; }
 .summary .arrow { width: 1rem; height: 1rem; fill: none; stroke: var(--on-surface-variant); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; transition: transform 150ms; }
 .summary[aria-expanded=true] .arrow { transform: rotate(180deg); }
 .details { display: grid; gap: .5rem; padding: 0 .5rem .75rem 2.75rem; }
-.details .actions { margin-left: -.75rem; }
-.actions { display: flex; flex-wrap: wrap; align-items: center; }
+/* The text of the buttons lines up with the text above it. A label goes on its own line. */
+.actions { display: flex; flex-wrap: wrap; gap: .25rem .5rem; align-items: center; margin-left: -.75rem; }
+.actions > .muted { flex-basis: 100%; padding-left: .75rem; }
 .actions .text-button { min-height: 2rem; }
 
 .badge {
@@ -301,8 +302,7 @@ span.marker { display: inline-grid; flex: none; place-items: center; width: 1.5r
 span.marker .icon { width: 1rem; height: 1rem; }
 .marker.network, .marker.trouble { background: var(--type-network); --fill: var(--type-network); }
 .marker.trouble.other { background: var(--type-partner); --fill: var(--type-partner); }
-.marker.towers { background: var(--type-power); --fill: var(--type-power); color: #1b1b1f; }
-.marker.power { background: var(--type-power); --fill: var(--type-power); color: #1b1b1f; }
+.marker.towers, .marker.power { background: var(--type-power); --fill: var(--type-power); color: #1b1b1f; }
 .marker.gas { background: var(--type-gas); --fill: var(--type-gas); }
 .marker.reports { background: var(--type-reports); --fill: var(--type-reports); }
 .marker.partner { background: var(--type-partner); --fill: var(--type-partner); }
@@ -320,9 +320,8 @@ span.marker .icon { width: 1rem; height: 1rem; }
 .panel:has(#map-place) { container-type: inline-size; }
 #map-place { flex: none; height: 1.25rem; font-size: min(.875rem, 4cqi); line-height: 1.25rem; white-space: nowrap; }
 #map-tip { position: absolute; z-index: 1; width: max-content; max-width: 15rem; padding: .375rem .5rem; border-radius: var(--shape-small); background: var(--on-surface); color: var(--surface); pointer-events: none; }
-#map { display: block; width: 100%; height: clamp(15rem, 28dvh, 22rem); }
-#map { cursor: zoom-in; }
-#map.can-drag { touch-action: none; }
+#map { display: block; width: 100%; height: clamp(15rem, 28dvh, 22rem); cursor: zoom-in; }
+#map.can-drag { cursor: grab; touch-action: none; }
 #map.dragging, #map.dragging * { cursor: grabbing; }
 #map path, #map circle { vector-effect: non-scaling-stroke; }
 #map path { fill: var(--surface-container-highest); stroke: var(--surface-container-low); stroke-width: 1.5; cursor: pointer; }
@@ -336,17 +335,15 @@ span.marker .icon { width: 1rem; height: 1rem; }
 #map .marker .halo { fill: var(--type-network); stroke: none; opacity: .3; animation: pulse 1.2s ease-in-out 4; }
 #map .marker.towers .halo, #map .marker.other .halo { fill: var(--fill); }
 #map .marker.picked circle:not(.halo) { stroke: var(--on-surface); stroke-width: 3; }
-#map circle.pop { pointer-events: none; }
+#map circle.pop { fill: var(--type-site); stroke: var(--surface-container-low); stroke-width: 1; pointer-events: none; }
 #map.is-close circle.pop { cursor: pointer; pointer-events: auto; }
-#map.can-drag { cursor: grab; }
-#map circle.pop { fill: var(--type-site); stroke: var(--surface-container-low); stroke-width: 1; }
 #map circle.here { fill: none; stroke: var(--primary); stroke-width: 2.5; pointer-events: none; }
 /* What is selected takes the place of the legend. */
 #map-side { position: relative; flex: none; }
 #map-side:has(#site:not([hidden])) .legend { display: none; }
 #site { display: grid; align-content: start; gap: .625rem; }
 #map-box:has(#site:not([hidden])) #map-side { flex: 0 1 auto; max-width: 24rem; }
-.reception summary { cursor: pointer; }
+.reception summary { padding: .25rem 0; cursor: pointer; }
 .reception[open] summary { margin-bottom: .5rem; }
 .reception .speed { display: inline-block; }
 #site header { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: .5rem; align-items: center; }
@@ -359,20 +356,17 @@ span.marker .icon { width: 1rem; height: 1rem; }
 .bands th, .bands td { padding: .25rem .5rem .125rem 0; text-align: left; font-weight: 400; vertical-align: top; }
 .bands thead th { color: var(--on-surface-variant); font-size: .75rem; }
 .bands tbody th { font-weight: 700; white-space: nowrap; }
-#site .reception li, .reception li { display: block; padding: .125rem 0; border: 0; }
-.reception .actions { margin: 0; }
+#site .reception li { display: block; padding: .125rem 0; border: 0; }
 #site li { display: flex; gap: .5rem; align-items: center; padding: .375rem 0; border-top: 1px solid var(--outline-variant); }
 #map circle.selected { fill: none; stroke: var(--on-surface); stroke-width: 2.5; pointer-events: none; }
 .legend { display: grid; flex: none; gap: .5rem; justify-items: start; }
 .legend ul { display: grid; gap: .125rem; }
 .legend .marker { width: 1.25rem; height: 1.25rem; }
 .legend .marker .icon { width: .875rem; height: .875rem; }
-.legend li { display: flex; align-items: center; gap: .5rem; color: var(--on-surface-variant); }
+.legend li { display: flex; align-items: center; gap: .5rem; max-width: 14rem; color: var(--on-surface-variant); }
 .legend li.present { color: var(--on-surface); font-weight: 700; }
-.legend .trouble:not(.present) .marker { background: none; box-shadow: inset 0 0 0 2px var(--outline-variant); color: var(--on-surface-variant); }
-.legend .towers:not(.present) .marker { background: none; box-shadow: inset 0 0 0 2px var(--outline-variant); color: var(--on-surface-variant); }
+.legend .trouble:not(.present) .marker, .legend .towers:not(.present) .marker { background: none; box-shadow: inset 0 0 0 2px var(--outline-variant); color: var(--on-surface-variant); }
 .legend .towers.present .marker { box-shadow: 0 0 0 2px var(--error); }
-.legend li { max-width: 14rem; }
 .map-tools { position: absolute; top: 0; left: 0; display: grid; gap: .5rem; }
 .map-tools .icon-button { width: 2rem; height: 2rem; border: 1px solid var(--outline); background: var(--surface-container-low); }
 .map-tools .icon-button:disabled { border-color: var(--outline-variant); color: var(--outline); cursor: default; }
@@ -389,18 +383,19 @@ span.marker .icon { width: 1rem; height: 1rem; }
 .network-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
 
 .net-card {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: .75rem;
   min-width: 0;
   padding: 1rem;
+  overflow: hidden;
   border: 1px solid var(--outline-variant);
   border-radius: var(--shape-medium);
   background: var(--surface-container-lowest);
 }
 
 /* The button covers its whole card, so a click anywhere on the card works. */
-.net-card { position: relative; overflow: hidden; }
 .net-card .network-head { position: static; overflow: visible; }
 .net-card:has(.network-head:focus-visible) { outline: 2px solid var(--primary); outline-offset: 2px; }
 .network-head:focus-visible { outline: none; }
@@ -487,6 +482,7 @@ button.pill:hover { text-decoration: underline; }
   flex: none;
   grid-row: 1 / span 4;
   place-items: center;
+  align-self: start;
   width: 2.5rem;
   height: 2.5rem;
   border-radius: var(--shape-medium);
@@ -512,8 +508,9 @@ dialog[open] { display: flex; }
 dialog::backdrop { background: rgb(0 0 0 / .5); }
 .dialog-head { display: flex; align-items: center; gap: 1rem; padding: 1.5rem 1.5rem 1rem; }
 .dialog-head h2 { flex: 1; }
-#product-body { display: grid; align-content: start; gap: 1.5rem; padding: .375rem 1.5rem 1.5rem; overflow-y: auto; }
-#product-body section, #product-body article, .blocks { display: grid; align-content: start; gap: .5rem; }
+.dialog-head .product, .device .product { align-self: center; }
+#product-body { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 1.5rem; padding: .375rem 1.5rem 1.5rem; overflow-y: auto; }
+#product-body section, #product-body article, .blocks { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: .5rem; }
 #product-body article + article { margin-top: .5rem; }
 .blocks ul { padding-left: 1.25rem; list-style: disc; }
 .blocks li + li { margin-top: .25rem; }
@@ -533,17 +530,25 @@ dialog::backdrop { background: rgb(0 0 0 / .5); }
 .device .product { grid-row: auto; }
 .latest-version { text-align: right; font-variant-numeric: tabular-nums; }
 .device table { width: 100%; margin-top: .5rem; border-collapse: collapse; font-variant-numeric: tabular-nums; }
-.device th, .device td { padding: .375rem 0; border-top: 1px solid var(--outline-variant); text-align: left; font-weight: 500; }
+.device th, .device td { padding: .375rem 0; border-top: 1px solid var(--outline-variant); text-align: left; font-weight: 500; overflow-wrap: anywhere; }
 .device td { padding-left: 1rem; font-weight: 400; text-align: right; white-space: nowrap; }
 
 @media (max-width: 37.5rem) {
   .device-head { grid-template-columns: 2.5rem minmax(0, 1fr); }
   .latest-version { grid-column: 1 / -1; text-align: left; }
+  .device tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; padding: .375rem 0; border-top: 1px solid var(--outline-variant); }
+  .device th { grid-column: 1 / -1; }
+  .device th, .device td { padding: .125rem 0; border: 0; text-align: left; }
 }
 .issues { padding: 1rem; border-radius: var(--shape-medium); background: var(--warning-container); color: var(--on-warning-container); }
 .issues .muted { color: inherit; }
 .versions { display: flex; flex-wrap: wrap; gap: .5rem; }
 .versions li { display: grid; padding: .5rem 1rem; border-radius: var(--shape-medium); background: var(--surface-container-lowest); }
+
+/* A network, a line, or homes, with the state at the end. */
+.measured { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: .75rem; align-items: center; padding: .625rem .5rem; border-top: 1px solid var(--outline-variant); }
+.measured:first-child { border-top: 0; }
+.measured > .icon { color: var(--on-surface-variant); }
 
 /* What is known about a problem, as a label in front of it. */
 .problem { display: grid; gap: .375rem; }
@@ -620,16 +625,16 @@ footer p + p { margin-top: .5rem; }
   #products { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   #provinces .chip, #categories .chip, #history-filter .chip { flex: none; padding: 0 .875rem; }
   #provinces, #categories, #history-filter { flex: none; }
-  .grow { flex: 1 1 auto; }
   .scroll { min-height: 0; overflow-y: auto; scrollbar-width: thin; }
   #incidents { max-height: 34rem; }
   #history { max-height: 26rem; }
   #reports { max-height: 42rem; }
   /* While an agent helps a caller, that result matters more than the changes. */
-  #check { flex: 1 1 0; }
   #check-result { max-height: none; }
   #check:not([hidden]) ~ .shrink { display: none; }
-  #check:not([hidden]) ~ #now { flex: 0 1 11rem; }
+  #check:not([hidden]) ~ #now #incidents { max-height: 8.75rem; }
+  /* The caller's place is the filter then, unless an agent chose a province. */
+  #check:not([hidden]) ~ #now #provinces:not(:has([aria-pressed=true])) { display: none; }
 }
 
 @media (max-width: 68rem) {
@@ -648,24 +653,34 @@ footer p + p { margin-top: .5rem; }
   #top, main { padding-inline: 1rem; }
   #top { grid-template-columns: minmax(0, 1fr); }
   .tools { justify-content: space-between; }
+  #services { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #services > :last-child:nth-child(odd) { grid-column: 1 / -1; }
   #source-box, footer { padding-inline: 1rem; }
   .network-cards { grid-template-columns: minmax(0, 1fr); }
   #map-box { flex-direction: column; align-items: stretch; }
   .scroll { max-height: none; }
 }
 
+@media (max-width: 99.99rem) {
+  /* Two cards next to each other, so the third one gets a row of its own. */
+  .network-cards.three > :last-child { grid-column: 1 / -1; }
+}
+
 @media (min-width: 100rem) {
   /* On one screen, the card scrolls, so that nothing moves. */
   #map-side:has(#site:not([hidden])) .legend { display: grid; visibility: hidden; }
   #map-box:has(#site:not([hidden])) { min-height: 27rem; align-items: stretch; }
+  #map-box:has(#site:not([hidden])) #map { height: 100%; }
   #map-box:has(#site:not([hidden])) #map-side { flex: none; width: 17rem; }
   #site { position: absolute; inset: 0; overflow-y: auto; }
   /* A wide screen shows everything at once. If it is low, the page scrolls a little. */
   #screen { height: max(100dvh, 78rem); }
   .grow { flex: 1 1 0; }
   .shrink { flex: 0 1 21rem; }
+  #check { flex: 1 1 0; }
+  #check:not([hidden]) ~ #now { flex: 0 0 auto; }
   #incidents, #history, #reports { max-height: none; }
-  #map-box { flex-direction: row; align-items: center; }
+  #map-box { flex-direction: row; }
   .legend { grid-template-columns: auto; gap: .375rem; }
   #products { grid-template-columns: repeat(8, minmax(0, 1fr)); }
   /* Three fiber networks side by side, so that the whole list fits. */

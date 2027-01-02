@@ -355,7 +355,7 @@ export function pastHomeDrops(drops, history, now) {
       title: homes === 1 ? `A measured ${name} home was offline` :
         `${homes} measured ${name} homes went offline together`,
       url: `https://atlas.ripe.net/probes/public?search=${asn}`}, now), ended,
-    isWeak: homes === 1, note: homes === 1 ? `Offline for ${time}. It can be a fault in the home` :
+    isWeak: homes === 1, note: homes === 1 ? `Offline for ${time}. It might be a fault in the home` :
       `Offline for up to ${time} in ${formatList(towns)}`}];
   });
 }

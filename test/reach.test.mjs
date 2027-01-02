@@ -63,7 +63,8 @@ test('tells a caller if the towers in an outage are theirs', () => {
 });
 
 test('reads the coverage map', () => {
-  assert.deepEqual([[27, 94, 228, 178], [164, 191, 244, 76], [0, 0, 0, 0]].map(qualityOf), [4, 1, 0]);
+  assert.deepEqual([[27, 94, 228, 178], [164, 191, 244, 76], [0, 0, 0, 0]].map(qualityOf),
+      [4, 1, 0]);
   const quality = (number) => ({Quality: {1: {SpeedClass: number}, 3: {SpeedClass: number}}});
   assert.deepEqual(readSpeeds({ThroughputInfo: {BestByTechnology:
     {Technology: {LTEA: quality(1), NR: quality(3)}}}}), [1, 3, 1, 3]);

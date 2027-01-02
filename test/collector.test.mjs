@@ -15,7 +15,7 @@ import {
   parseWestland,
 } from '../scripts/lib/power.mjs';
 import {parseFreedom, parseNlAlert, parseWeather, summarizeReviews} from '../scripts/lib/services.mjs';
-import {dutchTime, parseDutchTime, placeName} from '../scripts/lib/text.mjs';
+import {clipSentence, dutchTime, parseDutchTime, placeName} from '../scripts/lib/text.mjs';
 import {parseChangelog, parseIssues, toBlocks} from '../scripts/lib/products.mjs';
 import {nextRun} from '../scripts/next-run.mjs';
 import {reportSources} from '../scripts/report-sources.mjs';
@@ -415,4 +415,12 @@ test('does not put an outage of last evening in the future', () => {
   const started = (cause) => parseLiander({outages: [outage(cause)]}, midnight)[0].started;
   assert.equal(started('Kabel'), Date.parse('2027-01-01T22:29:00Z'));
   assert.equal(started('Gepland werk'), Date.parse('2027-01-02T22:29:00Z'));
+});
+
+test('shortens a text after a whole sentence if one fits', () => {
+  assert.equal(clipSentence('Short.', 20), 'Short.');
+  assert.equal(clipSentence('The TV is black. A reset does not help at all.', 30),
+      'The TV is black.');
+  assert.equal(clipSentence('One long sentence without any end in sight', 30),
+      'One long sentence without...');
 });

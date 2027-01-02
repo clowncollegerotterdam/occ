@@ -7,7 +7,7 @@ const NEW_MS = 30 * MINUTE;
 /** The collector runs every 10 minutes and the data is cached for 5. */
 const LATE_MS = 30 * MINUTE;
 
-/** The sources that have to work before a service can be called quiet. */
+/** The services, and the sources that have to work before one can be called quiet. */
 export const SERVICES = [
   {id: 'internet', name: 'Internet', needs: ['threads', 'pingscope']},
   {id: 'fwa', name: 'Klik&Klaar (5G internet)', needs: ['pingscope']},
@@ -77,7 +77,7 @@ export const formatList = (items) => list.format(items);
 export const formatDay = (time) => dayAndMonth.format(time);
 export const formatClock = (time) => clock.format(time);
 
-/** Formats a time as "14:31", or "30 Dec, 14:31" if it is not today. */
+/** Formats a time as "14:31", or "Dec 30, 14:31" if it is not today. */
 export function formatTime(time, now) {
   return formatDay(time) === formatDay(now) ? formatClock(time) :
     `${formatDay(time)}, ${formatClock(time)}`;
@@ -120,7 +120,9 @@ export const translateStatus = (text = '') => STATUS_WORDS.get(text.toLowerCase(
 /** True for a version that came out in the last two weeks. */
 export const isRecentRelease = (time, now) => now - time < 14 * 24 * HOUR && now >= time;
 
-const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
+/** Writes "1 reply" and "2 replies". */
+export const plural = (count, word) =>
+  `${count} ${count === 1 ? word : word.replace(/y$/, 'ie')}${count === 1 ? '' : 's'}`;
 
 export const isNew = (incident, now) => now - incident.seen < NEW_MS;
 

@@ -165,7 +165,7 @@ export function describeProblems(matches, hasLists, now) {
   const recent = matches.filter((entry) => entry.kind === 'report' && now - entry.time < RECENT_MS);
   const open = recent.filter((entry) => !entry.isSolved).length;
   const reports = `${recent.length || 'No'} ${recent.length === 1 ? 'customer' : 'customers'} reported ` +
-      `this in the last 30 days${recent.length && open < recent.length ? `, ${open} unsolved` : ''}`;
+      `this in the past 30 days${recent.length && open < recent.length ? `, ${open} unsolved` : ''}`;
   if (known) {
     return {isKnown: true, text: `Odido lists ${known} similar known ${
       known === 1 ? 'issue' : 'issues'}. ${reports}.`};
@@ -175,7 +175,7 @@ export function describeProblems(matches, hasLists, now) {
       reports}.`};
   }
   return {isKnown: false, text: recent.length ? `This isn't on Odido's list, but ${reports}.` :
-    'Odido lists no such issue, and nobody reported it publicly in the last 30 days.'};
+    'Odido lists no such issue, and nobody reported it publicly in the past 30 days.'};
 }
 
 /** Counts the reports of customers per category, in the order of the page. */

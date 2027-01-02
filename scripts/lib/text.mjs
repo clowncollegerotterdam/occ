@@ -1,4 +1,5 @@
 /** Text and time helpers that the collectors share. */
+export {distanceKm, formatList} from '../../view.js';
 
 const ENTITIES = {amp: '&', lt: '<', gt: '>', quot: '"', apos: '\'', nbsp: ' ',
   euml: 'ë', eacute: 'é', iuml: 'ï', ouml: 'ö', ndash: '–', mdash: '—',
@@ -20,14 +21,18 @@ export function htmlToText(html) {
       .replace(/<[^>]*>/g, ' ')).replace(/\s+/g, ' ').trim();
 }
 
-const list = new Intl.ListFormat('en-US');
-/** Writes "Ede, Goes, and Sneek". */
-export const formatList = (items) => list.format(items);
-
 /** Shortens text at a word boundary. */
 export function clip(text, max) {
   const clean = String(text ?? '').replace(/\s+/g, ' ').trim();
   return clean.length <= max ? clean : `${clean.slice(0, max - 3).replace(/\s+\S*$/, '')}...`;
+}
+
+/** Shortens text after a whole sentence if one fits, so that it doesn't look cut off. */
+export function clipSentence(text, max) {
+  const short = clip(text, max);
+  if (!short.endsWith('...')) return short;
+  const end = Math.max(...['. ', '! ', '? '].map((mark) => short.lastIndexOf(mark)));
+  return end < max / 3 ? short : short.slice(0, end + 1);
 }
 
 /** Writes "AMSTERDAM" and "HOORN NH" as "Amsterdam" and "Hoorn". */
@@ -83,12 +88,4 @@ export function parseDutchTime(text, now = Date.now()) {
   const clock = /\b(\d{1,2})[:.](\d{2})(?:\s*u(?:ur)?)?\b(?![-.]\d)/.exec(
       value.replace(numeric?.[0] ?? '', ' ').replace(named?.[0] ?? '', ' '));
   return clock ? dutchTime(year, month, day, Number(clock[1]), Number(clock[2])) : null;
-}
-
-/** Great-circle distance in kilometers between {lat, lon} points. */
-export function distanceKm(a, b) {
-  const rad = (degrees) => degrees * Math.PI / 180;
-  const h = Math.sin(rad(b.lat - a.lat) / 2) ** 2 + Math.cos(rad(a.lat)) *
-      Math.cos(rad(b.lat)) * Math.sin(rad(b.lon - a.lon) / 2) ** 2;
-  return 2 * 6371.0088 * Math.asin(Math.sqrt(h));
 }
