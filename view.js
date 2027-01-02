@@ -227,31 +227,51 @@ const sameText = (a, b) => Boolean(a && b) &&
 /** True for planned work that began. A caller notices it like any other outage. */
 export const isPlannedNow = (item, now) => Boolean(item.planned && item.started <= now);
 
+/** Tells whether the towers in an outage are the ones that serve a place. */
+export const servesPlace = ({reach}, areas) =>
+  Boolean(reach?.areas.some(([area]) => areas.includes(area)));
+
+/** Lists the postcode areas of a place: one of a postcode, or all of a town. */
+export const areasOfPlace = ({area, areas = []}) => area ? [area] : areas;
+
+/** How an incident matches a caller. The last ones are outside of the caller's area. */
+const MATCH_LABELS = ['This postcode', 'Same postcode area', 'Same town',
+  'Its cell towers serve this area', `Within ${NEAR_KM}\u00a0km, outside the caller's area`, 'Wider area'];
+
 /**
- * Finds what matters for a caller, nearest match first.
+ * Finds what matters for a caller, nearest match first. `isElsewhere` is true if
+ * the cell towers in an outage aren't the ones that serve the caller.
  * @param {{zip: string, area: string, town: string, lat: number, lon: number}} place
  */
 export function matchPlace(place, status, now) {
+  const areas = areasOfPlace(place);
   const rank = (item) => {
-    if (place.zip && item.zips?.includes(place.zip)) return 0;
-    if (place.area && item.zips?.some((zip) => zip.startsWith(place.area))) return 1;
-    if (sameText(item.place, place.town) ||
-        item.spots?.some((spot) => sameText(spot.town, place.town))) return 2;
-    if (place.lat && spotsOf(item).some((spot) => distanceKm(spot, place) <= NEAR_KM)) return 3;
+    if (place.isProvince) {
+      if (item.province === place.province) return 2;
+    } else {
+      if (place.zip && item.zips?.includes(place.zip)) return 0;
+      if (place.area && item.zips?.some((zip) => zip.startsWith(place.area))) return 1;
+      if (sameText(item.place, place.town) ||
+          item.spots?.some((spot) => sameText(spot.town, place.town))) return 2;
+      if (item.level > 0 && servesPlace(item, areas)) return 3;
+      if (place.lat && spotsOf(item).some((spot) => distanceKm(spot, place) <= NEAR_KM)) return 4;
+    }
     const isNational = !item.place && !item.zips?.length &&
       (item.level >= 2 || item.type === 'official');
-    if (isNational && (!item.province || item.province === place.province)) return 4;
+    if (isNational && (!item.province || item.province === place.province)) return 5;
     return null;
   };
-  const labels = ['This postcode', 'Same postcode area', 'Same town',
-    `Within ${NEAR_KM}\u00a0km`, 'Wider area'];
   const incidents = status.incidents.filter((item) => item.level > 0 || isPlannedNow(item, now))
       .map((item) => ({item, rank: rank(item)}))
       .filter((match) => match.rank !== null)
       .sort((a, b) => a.rank - b.rank || b.item.level - a.item.level)
-      .map((match) => ({...match, label: labels[match.rank]}));
-  const topics = status.topics.filter((topic) => topic.live &&
-      ((place.area && topic.zip.startsWith(place.area)) || sameText(topic.town, place.town)));
+      .map((match) => ({...match,
+        label: place.isProvince && match.rank === 2 ? 'In this province' : MATCH_LABELS[match.rank],
+        isElsewhere: hasTowerRisk(match.item) && !place.isProvince && match.rank > 1 &&
+          !servesPlace(match.item, areas)}));
+  const topics = status.topics.filter((topic) => topic.live && (place.isProvince ?
+    topic.province === place.province :
+    (place.area && topic.zip.startsWith(place.area)) || sameText(topic.town, place.town)));
   return {incidents, topics};
 }
 

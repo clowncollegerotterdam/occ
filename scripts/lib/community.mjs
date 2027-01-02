@@ -1,5 +1,6 @@
 /** Finds live fault reports among the topics on community.odido.nl. */
 import {COMMUNITY, DAY, HOUR, LIMITS, STATUS_THREADS, THRESHOLDS} from './config.mjs';
+import {isIrrelevant} from '../../problems.js';
 import {parseMentions} from './firmware.mjs';
 import {getText, mapLimited} from './http.mjs';
 import {TOWNS} from './places.mjs';
@@ -99,7 +100,8 @@ export function classify({title, text = '', board = ''}) {
   const inTitle = FAULT.test(title);
   const other = NOT_A_FAULT.find(({pattern}) => pattern.test(title)) ??
       (inTitle ? null : NOT_A_FAULT.find(({pattern}) => pattern.test(text)));
-  const isFault = !other &&
+  // A broken remote control needs a new one, and says nothing about the service.
+  const isFault = !other && !isIrrelevant(title) &&
       (inTitle || (VAGUE_TITLE.test(title) && FAULT.test(text.slice(0, 300))));
   return {service, fault: isFault, reason: other?.reason ?? ''};
 }

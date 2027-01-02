@@ -6,6 +6,9 @@ name: Refresh status
 #
 #   paced      10 minutes, during work hours
 #   overnight  570 minutes, from 22:00 to 07:30
+#   hourly     60 minutes, if a run ends at another time of the night
+#
+# It runs every day, also on Saturday and Sunday.
 #
 # Work hours are in scripts/lib/config.mjs. Results go to the data branch, which
 # always has one commit, so the repository doesn't grow and Pages doesn't rebuild.
@@ -16,7 +19,7 @@ on:
       wait:
         description: Wait before the run
         type: choice
-        options: [none, paced, overnight]
+        options: [none, paced, overnight, hourly]
         default: none
   schedule:
     - cron: '13 5-19/2 * * *'
@@ -70,6 +73,4 @@ jobs:
         run: |
           wait=$(node scripts/next-run.mjs)
           echo "Next: $wait"
-          if [ "$wait" != stop ]; then
-            gh workflow run refresh.yml --repo "$GITHUB_REPOSITORY" --ref main -f wait="$wait"
-          fi
+          gh workflow run refresh.yml --repo "$GITHUB_REPOSITORY" --ref main -f wait="$wait"

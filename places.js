@@ -7,7 +7,11 @@
 const ALIASES = {
   'den haag': 's gravenhage', 'the hague': 's gravenhage', 'den bosch': 's hertogenbosch',
 };
+/** Other names of provinces. */
+const PROVINCE_ALIASES = {'brabant': 'noord brabant', 'fryslan': 'friesland'};
 const MAX_SUGGESTIONS = 6;
+/** A town with this many postcode areas is a city. */
+const CITY_AREAS = 10;
 const KM_PER_DEGREE = 111;
 /** Further from every town than this is sea, or another country. */
 const MAX_TOWN_KM = 12;
@@ -34,6 +38,7 @@ export class Places {
   /** @param {!Object} data The contents of data/places.json. */
   constructor({provinces, towns, zips}) {
     this.zips = zips;
+    this.provinces = provinces;
     const size = Map.groupBy(Object.values(zips), ([, , town]) => town);
     this.towns = towns.map(([town, province, lat, lon], index) => ({
       town, province: provinces[province], lat, lon, size: size.get(index)?.length ?? 0,
@@ -53,6 +58,31 @@ export class Places {
     if (!entry) return null;
     const {town = '', province = ''} = this.towns[entry[2]] ?? {};
     return {town, province, lat: entry[0], lon: entry[1]};
+  }
+
+  /** Lists the postcode areas of a town, or of a province. */
+  areasOf({town, province}) {
+    return Object.keys(this.zips).filter((area) => {
+      const own = this.towns[this.zips[area][2]];
+      return own && own.province === province && (!town || own.town === town);
+    }).sort();
+  }
+
+  /** Returns the province with this name, such as "Zeeland" or "province Utrecht". */
+  province(text) {
+    const name = normalizeTown(text).replace(/^(?:provincie|province) | (?:province|provincie)$/, '');
+    const key = PROVINCE_ALIASES[name] ?? name;
+    const province = this.provinces.find((item) => normalizeTown(item) === key);
+    return province ? {province, isProvince: true} : null;
+  }
+
+  /**
+   * Returns the town or the province with this name. A province goes before a
+   * village, such as Zeeland, and a city goes before its province.
+   */
+  find(text) {
+    const town = this.town(text);
+    return town?.size >= CITY_AREAS ? town : this.province(text) ?? town;
   }
 
   /** Names the towns whose center is within a distance of a point. */

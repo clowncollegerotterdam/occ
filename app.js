@@ -2,18 +2,24 @@
 import {DEVICES, addMentions, formatVersion, judgeVersion} from './firmware.js';
 import {
   affectedPast, countDrops, findAtSite, findEarlier, findPastAt, findRecurring,
+  labelPast, pastDistance,
 } from './history.js';
 import {ICONS} from './icons.js';
 import {ONLINE_SERVICES, findServices} from './online.js';
 import {Places, findPostcode} from './places.js';
 import {
-  collectProblems, countSymptoms, describeProblems, searchProblems,
+  TOPIC_CATEGORIES, collectProblems, countCategories, describeProblems, isIrrelevant,
+  searchProblems,
 } from './problems.js';
 import {
-  CATEGORIES, MINUTE, SERVICES, affects, areasAtRisk, categoryOf, countMasts, describeFreshness,
+  RECEPTION, describeReach, estimateReach, formatSpeed, readCoverage, summarizeCoverage,
+} from './reach.js';
+import {
+  CATEGORIES, MINUTE, SERVICES, affects, areasAtRisk, areasOfPlace, categoryOf,
+  countMasts, describeFreshness,
   describeOnline, distanceKm, formatAge, formatClock, formatDay, formatDuration, formatList,
   formatPeriod, formatTime, hasTowerRisk, isNew, isOld, isPlannedNow, isRecentRelease, matchPlace,
-  networkBadge, networkNote, onlineText, spotsOf, summarizeAll, summarizeNetworks,
+  networkBadge, networkNote, onlineText, servesPlace, spotsOf, summarizeAll, summarizeNetworks,
   summarizeServices, ticketNote, translateStatus,
 } from './view.js';
 
@@ -43,6 +49,13 @@ const POP_NEAR_KM = 10;
 const HOMES_NEAR_KM = 15;
 const MASTS_NEAR_KM = 2;
 const MAX_ZOOM = 16;
+/** Share of the map that an outage with several places fills. */
+const FIT_SHARE = 0.6;
+/** How far around a selected point the history lists what happened nearby. */
+const SITE_NEAR_KM = 3;
+const MAX_SITE_NEARBY = 5;
+/** Weak postcode areas that are named for a town. */
+const MAX_WEAK_AREAS = 8;
 /** How far the map zooms in on a point that an agent selects. */
 const PICK_ZOOM = 5;
 /** A shorter movement is a click. */
@@ -57,8 +70,8 @@ const AREA_ZOOM = 10;
 const DOT_PX = 8;
 /** Some browsers count a scroll in lines. */
 const LINE_PX = 33;
-/** Kinds of problems that show before an agent asks for more. */
-const MAX_SYMPTOMS = 2;
+/** Categories of problems that show before an agent asks for more. */
+const MAX_CATEGORIES = 2;
 /** Odido's own network numbers. */
 const OWN_NETWORKS = [50266, 31615, 13127];
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -71,7 +84,6 @@ const MANUAL_CHECKS = [
   ['Power and gas', 'https://gasenstroomstoringen.nl/'],
   ['Allestoringen', 'https://allestoringen.nl/storing/odido/'],
   ['Storingvandaag', 'https://storingvandaag.nl/odido-storing/'],
-  ['Cell towers', 'https://antennekaart.nl/kaart/4g'],
   ['Delay graphs', 'https://smokeping.trans-ix.nl/cgi-bin/smokeping.cgi?target=Netherlands.Odido'],
 ];
 
@@ -93,8 +105,8 @@ const PRODUCT_WORDS = {
 };
 
 const byId = (id) => document.getElementById(id);
-const filters = {province: '', symptom: '', history: 'recurring'};
-let showsAllSymptoms = false;
+const filters = {province: '', category: '', history: 'recurring'};
+let showsAllCategories = false;
 let showsAllPast = false;
 /** The service whose dialog is open. */
 let openService = '';
@@ -110,6 +122,8 @@ let status = null;
 let networkGroups = [];
 /** Known issues, reports, and solved problems in one list. */
 let problems = [];
+/** Lines and homes with trouble that are on the map, by key. */
+let troubleSpots = new Map();
 /** Incidents that ended in the past 30 days. */
 let pastIncidents = [];
 /** Firmware versions that customers mentioned, per device. */
@@ -119,6 +133,10 @@ let pops = [];
 /** Odido's cell towers, as [latitude, longitude, flags]. */
 let masts = [];
 let places = null;
+/** Reception and speed per postcode area, or null if the file didn't load. */
+let coverage = null;
+/** What fails with the cell towers near past outages, calculated once each. */
+const pastReach = new Map();
 /** The caller's area, if the agent entered one. */
 let caller = null;
 /** Incidents that the agent opened. They stay open when the data refreshes. */
@@ -187,8 +205,17 @@ function listDates(items) {
   return days.slice(0, MAX_DATES).join(', ') + (more > 0 ? `, and ${more} more days` : '');
 }
 
-/** Creates one line per incident. Its details open below it. */
-function incidentCard(item, now, label = '', isDetailed = false) {
+/** Says that the towers in an outage aren't the ones that serve this area. */
+const elsewhereBadge = (count) => el('span', {className: 'badge other', textContent:
+  `${plural(count, 'cell tower')}, but not for this area`});
+
+/**
+ * Creates one line per incident. Its details open below it. In the main list and
+ * for a caller, that also shows the incident on the map.
+ * @param {{label: string, scope: string, isDetailed: boolean, isElsewhere: boolean}} options
+ *     `isDetailed` is for dialogs, which cover the map and start open.
+ */
+function incidentCard(item, now, {label = '', scope = '', isDetailed = false, isElsewhere = false} = {}) {
   const where = item.place || item.province;
   const category = categoryOf(item);
   const what = el('span', {className: 'what body-medium'});
@@ -198,7 +225,9 @@ function incidentCard(item, now, label = '', isDetailed = false) {
     what.append(el('span', {className: `badge level-${item.level}`, textContent: levelName}), ' ');
   }
   // Labels go first, because a long title is cut off.
-  if (hasTowerRisk(item)) {
+  if (isElsewhere) {
+    what.append(elsewhereBadge(item.towers.length), ' ');
+  } else if (hasTowerRisk(item)) {
     what.append(el('span', {className: 'badge risk',
       textContent: 'Mobile and Klik&Klaar at risk'}), ' ');
   }
@@ -212,6 +241,7 @@ function incidentCard(item, now, label = '', isDetailed = false) {
       textContent: `${earlier.items.length + 1} times in 30 days`}));
   }
   if (isNew(item, now)) what.append(el('span', {className: 'badge', textContent: 'New'}));
+  if (scope) what.append(el('span', {className: 'body-small muted match', textContent: label}));
   const arrow = svg('svg', {viewBox: '0 0 24 24', class: 'arrow'});
   arrow.append(svg('path', {d: 'm6 9 6 6 6-6'}));
   const summary = el('button', {type: 'button', className: 'summary'},
@@ -221,7 +251,7 @@ function incidentCard(item, now, label = '', isDetailed = false) {
       arrow);
 
   const facts = [
-    label, item.province !== where && item.province,
+    !scope && label, item.province !== where && item.province,
     item.zips?.length && item.zips.slice(0, 8).join(', ') +
         (item.zips.length > 8 ? ` and ${item.zips.length - 8} more` : ''),
     item.streets?.slice(0, 3).join(', '),
@@ -242,9 +272,9 @@ function incidentCard(item, now, label = '', isDetailed = false) {
           listDates(earlier.items)) : null,
       el('p', {className: 'actions'}, link(item.url, 'Source', 'text-button'), copyButton));
 
-  // A list starts closed. Only a dialog, and what an agent selects on the map, is open.
-  const key = `incident:${label}:${item.id}`;
-  const isOpen = opened.has(key) !== (isDetailed || (!label && picked === item.id));
+  // A list starts closed. Only a dialog starts open.
+  const key = `incident:${scope || (isDetailed ? 'dialog' : '')}:${item.id}`;
+  const isOpen = opened.has(key) !== isDetailed;
   details.hidden = !isOpen;
   summary.setAttribute('aria-expanded', String(isOpen));
   summary.addEventListener('click', () => {
@@ -252,9 +282,15 @@ function incidentCard(item, now, label = '', isDetailed = false) {
     summary.setAttribute('aria-expanded', String(!details.hidden));
     if (opened.has(key)) opened.delete(key);
     else opened.add(key);
+    if (isDetailed || !map) return;
+    if (!details.hidden && spotsOf(item).length) {
+      select(item.id, spotsOf(item).map(toMapPosition));
+    } else if (details.hidden && picked === item.id) {
+      deselect();
+    }
   });
   summary.dataset.key = key;
-  const card = el('li', {className: `incident ${picked === item.id && !label ? 'picked' : ''}`},
+  const card = el('li', {className: `incident ${picked === item.id && !isDetailed ? 'picked' : ''}`},
       summary, details);
   card.dataset.id = item.id;
   return card;
@@ -361,6 +397,10 @@ function mastAt(event) {
 
 const siteKey = (lat, lon) => `${lat},${lon}`;
 
+/** Names what a tower sends, from the frequencies in the antenna register. */
+const describeBands = (flags) => formatList(['4G', flags & 2 && 'long-range 5G (700\u00a0MHz)',
+  flags & 4 && 'fast 5G (3.5\u00a0GHz)'].filter(Boolean));
+
 /** Describes the selected cell tower or POP, or returns null if there is none. */
 function selectedSite() {
   const [kind, key] = [picked.slice(0, 4), picked.slice(4)];
@@ -370,7 +410,9 @@ function selectedSite() {
     const [lat, lon, flags, zip] = mast;
     const town = places?.describe({lat, lon})?.town ?? '';
     return {key, lat, lon, title: 'Odido cell tower',
-      facts: [[zip, town].filter(Boolean).join(' '), flags & 6 ? '4G and 5G' : '4G']};
+      areas: [zip?.slice(0, 4) || places?.describe({lat, lon})?.area].filter(Boolean),
+      failed: [{lat, lon, zip: zip ?? ''}], town,
+      facts: [[zip, town].filter(Boolean).join(' '), describeBands(flags)]};
   }
   const pop = kind === 'pop:' && pops.find(({lat, lon}) => siteKey(lat, lon) === key);
   if (!pop) return null;
@@ -384,42 +426,159 @@ function selectedSite() {
 const pastPeriod = ({started, ended, isEndGuess}) => `${formatDay(started)}, ${formatClock(started)}` +
     (ended - started > MINUTE ? `, ${isEndGuess ? 'about ' : ''}${formatDuration(ended - started)}` : '');
 
-/** Shows which outages hit the selected cell tower or POP, in place of the legend. */
-function renderSite(now) {
-  const site = selectedSite();
-  const box = byId('site');
-  box.hidden = !site;
-  if (!site) return;
-  const active = findAtSite(site, status.incidents.filter((item) => item.level > 0));
-  const past = findAtSite(site, pastIncidents);
+/** Creates the head of the card on the map, with a button to close it. */
+function cardHead(iconName, title, category = '') {
   const close = el('button', {type: 'button', className: 'icon-button'}, icon('close'));
   close.setAttribute('aria-label', 'Close');
-  close.addEventListener('click', () => pickSite(picked));
-  const row = (item, when) => el('li', {}, categoryIcon(item), el('span', {},
-      el('b', {textContent: when}), el('br'), item.title,
-      item.near?.includes(site.key) ? '' : `, in ${site.town}`));
+  close.addEventListener('click', deselect);
+  return el('header', {}, el('span', {className: category ? `marker ${category}` : 'product'},
+      icon(iconName)), el('h3', {className: 'title-small', textContent: title}), close);
+}
+
+const mutedLine = (text) => text && el('p', {className: 'body-small muted', textContent: text});
+
+/** Writes the reception on one network in one area. */
+function networkReception({name, quality, weak, indoors, outdoors}) {
+  const speed = formatSpeed(indoors || outdoors);
+  return el('li', {}, el('b', {textContent: `${name}: `}), RECEPTION[quality],
+      speed ? el('span', {}, '. Speed: ', el('b', {className: 'speed', textContent: speed}),
+          indoors ? null : ', less certain indoors') : null,
+      weak ? `. Limited or no reception in ${weak}% of the area` : null);
+}
+
+/**
+ * Describes the reception and the speed in a postcode area, a town, or a
+ * province, from Odido's coverage map.
+ */
+function receptionBlock(areas, point = {}) {
+  const box = el('section', {className: 'reception body-medium'});
+  const title = (text) => el('h3', {className: 'title-small', textContent: text});
+  const single = areas.length === 1 && readCoverage(coverage, areas[0]);
+  const sum = single ? null : summarizeCoverage(coverage, areas);
+  if (!single && !sum.total) return null;
+  if (single) {
+    box.append(title(`Reception and speed in ${areas[0]}`),
+        el('ul', {}, ...single.networks.map(networkReception)));
+  } else {
+    const weak = sum.networks[0].weak;
+    const more = weak.length - MAX_WEAK_AREAS;
+    box.append(title(`Reception and speed in ${plural(sum.total, 'postcode area')}`), el('ul', {},
+        ...sum.networks.map(({name, good}) => el('li', {}, el('b', {textContent: `${name}: `}),
+            `good indoors in ${good} of ${sum.total} areas`)),
+        ...sum.speeds.map(({number, count}) => el('li', {},
+            el('b', {textContent: `${formatSpeed(number) || 'No speed known'}: `}), plural(count, 'area'))),
+        weak.length ? el('li', {}, el('b', {textContent: 'Weak 4G: '}),
+            weak.slice(0, MAX_WEAK_AREAS).join(', ') + (more > 0 ? `, and ${more} more` : '')) : null));
+  }
+  box.append(mutedLine(`Calculated by Odido, map of ${formatDate(Date.parse(coverage.published))}. ` +
+      'The caller\'s phone, plan, and building can make it slower.'));
+  const at = point.lat ? `?lat=${point.lat}&lng=${point.lon}&zoom=14&providers=odido` : '?providers=odido';
+  box.append(el('p', {className: 'actions'},
+      link('https://www.odido.nl/netwerk/dekking', 'Odido coverage map', 'text-button'),
+      link(`https://antennekaart.nl/kaart/5g${at}`, 'Antennekaart', 'text-button')));
+  return box;
+}
+
+/** Estimates what happens if cell towers fail. */
+const reachOf = (failed) => estimateReach(failed, {masts, coverage, zips: places?.zips ?? {}});
+
+/** Shows what is selected on the map, in place of the legend. */
+function renderCard(now) {
+  const box = byId('site');
+  const site = selectedSite();
+  const incident = status.incidents.find((item) => item.id === picked);
+  const trouble = troubleSpots.get(picked);
+  const content = site ? siteCard(site, now) : incident ? outageCard(incident, now) :
+    trouble ? troubleCard(trouble) : null;
+  const {scrollTop} = box;
+  const isSame = box.dataset.key === picked;
+  box.hidden = !content;
+  box.dataset.key = picked;
+  box.replaceChildren(...(content ?? []).filter(Boolean));
+  box.scrollTop = isSame ? scrollTop : 0;
+}
+
+/** Describes an incident that is selected: what it is, where, and who notices it. */
+function outageCard(item, now) {
+  const towns = [...new Set(spotsOf(item).map(({town}) => town).filter(Boolean))];
+  const where = item.place || formatList(towns) || item.province;
+  const zips = item.zips ?? [];
+  const more = zips.length - MAX_PAST_ZIPS;
+  const levelName = {3: 'Large', 2: 'Attention'}[item.level];
+  const own = zips.length ? [...new Set(zips.map((zip) => zip.slice(0, 4)))] : [];
+  // The worst affected areas matter more than where the power is out.
+  const areas = [...new Set([...(item.reach?.areas ?? []).map(([area]) => area), ...own])];
+  const worst = (item.reach?.areas ?? []).filter(([, effect]) => effect === item.reach.worst)
+      .map(([area]) => area);
+  const main = worst.find((area) => own.includes(area)) ?? areas[0] ??
+    places?.describe(spotsOf(item)[0])?.area;
+  return [
+    cardHead(CATEGORIES[categoryOf(item)].icon, item.title, categoryOf(item)),
+    el('p', {}, levelName ? el('span', {className: `badge level-${item.level}`, textContent: levelName}) : null,
+        ' ', el('b', {textContent: where})),
+    mutedLine([item.province !== where && item.province, zips.length &&
+      zips.slice(0, MAX_PAST_ZIPS).join(', ') + (more > 0 ? ` and ${more} more` : '')]
+        .filter(Boolean).join(' · ')),
+    el('p', {textContent: [formatPeriod(item.started, item.eta, now),
+      item.customers && `${item.customers} customers`].filter(Boolean).join(' · ')}),
+    item.network ? el('p', {textContent: networkNote(item)}) : null,
+    item.reach ? el('div', {className: 'known-verdict'},
+        el('b', {textContent: `If ${plural(item.towers.length, 'Odido cell tower')} nearby ${
+          item.towers.length === 1 ? 'goes' : 'go'} down`}),
+        el('p', {textContent: describeReach(item.reach)}),
+        mutedLine('An estimate from the distance to other towers, not a measurement.')) : null,
+    receptionBlock([main].filter(Boolean), spotsOf(item)[0]),
+  ];
+}
+
+/** Describes a line or a home with trouble that is selected. */
+function troubleCard(point) {
+  const place = point.place ?? point.town;
+  const more = el('button', {type: 'button', className: 'text-button', textContent: 'Drops and history'});
+  more.addEventListener('click', () => showMeasured(point.card, place, point.id ? point : null));
+  return [cardHead('error', point.text, 'trouble'),
+    el('p', {}, el('b', {textContent: place})), mutedLine(point.network),
+    el('p', {className: 'actions'}, more)];
+}
+
+/** Describes a cell tower or POP that is selected, and which outages hit it. */
+function siteCard(site, now) {
+  const active = findAtSite(site, status.incidents.filter((item) => item.level > 0));
+  const past = findAtSite(site, pastIncidents);
+  const row = (item, when, note = '') => el('li', {}, categoryIcon(item), el('span', {},
+      el('b', {textContent: when}), el('br'), item.title, note));
+  const atSite = (item) => item.near?.includes(site.key) ? '' : `, in ${site.town}`;
   const first = Math.max(now - HISTORY_MS,
       Math.min(now, ...pastIncidents.map((item) => item.started)));
+  const nearby = pastNear(historyFocus()).filter(({item}) => !past.includes(item) &&
+      ['power', 'network'].includes(categoryOf(item)) && !item.isWeak);
+  const what = site.operator ? 'POP' : 'tower';
   // An outage in the area doesn't prove that the tower or POP went down.
   const count = past.length === 1 ? 'once' : `${past.length} times`;
-  box.replaceChildren(...[
-      el('header', {}, el('span', {className: 'product'}, icon(site.operator ? 'line' : 'fwa')),
-          el('h3', {className: 'title-small', textContent: site.title}), close),
-      el('p', {className: 'body-small muted', textContent: site.facts.filter(Boolean).join(' · ')}),
-      active.length ? el('ul', {className: 'known-verdict'}, el('li', {},
-          el('b', {textContent: 'Possibly affected now'})), ...active.map((item) =>
-        row(item, formatPeriod(item.started, item.eta, now)))) : null,
-      el('p', {}, el('b', {textContent: past.length ?
-        `Possibly affected ${count} since ${formatDay(first)}` :
-        `Not affected by a known outage since ${formatDay(first)}`})),
-      past.length ? el('ul', {}, ...past.map((item) => row(item, pastPeriod(item)))) : null,
-      el('p', {className: 'body-small muted', textContent: site.operator ?
-        'This counts power outages within 500\u00a0m, and faults on its network in this town.' :
-        'This counts power outages within 500\u00a0m.'}),
-      site.notice ? el('p', {className: 'body-small muted'}, 'The position is approximate, from a ',
-          link(`https://zoek.officielebekendmakingen.nl/${site.notice}.html`, 'municipal notice'),
-          ` of ${site.notice.split('-')[1]}.`) : null,
-  ].filter(Boolean));
+  return [
+    cardHead(site.operator ? 'line' : 'fwa', site.title),
+    mutedLine(site.facts.filter(Boolean).join(' · ')),
+    active.length ? el('ul', {className: 'known-verdict'}, el('li', {},
+        el('b', {textContent: 'Possibly affected now'})), ...active.map((item) =>
+      row(item, formatPeriod(item.started, item.eta, now), atSite(item)))) : null,
+    site.failed ? el('p', {}, el('b', {textContent: 'If this tower goes down: '}),
+        describeReach(reachOf(site.failed))) : null,
+    site.failed ? receptionBlock(site.areas, site) : null,
+    el('p', {}, el('b', {textContent: past.length ?
+      `Possibly affected ${count} since ${formatDay(first)}` :
+      `Not affected by a known outage since ${formatDay(first)}`})),
+    past.length ? el('ul', {}, ...past.map((item) => row(item, pastPeriod(item), atSite(item)))) : null,
+    nearby.length ? el('p', {}, el('b', {textContent: `Nearby, not at this ${what}: ${nearby.length}`})) : null,
+    nearby.length ? el('ul', {}, ...nearby.slice(0, MAX_SITE_NEARBY).map(({item, km}) =>
+      row(item, pastPeriod(item), ` in ${item.place || item.province}, about ${
+        Math.max(1, Math.round(km))}\u00a0km away`))) : null,
+    mutedLine(site.operator ?
+      'This counts power outages within 500\u00a0m, and faults on its network in this town.' :
+      'This counts power outages within 500\u00a0m. What happens without the tower is an estimate.'),
+    site.notice ? el('p', {className: 'body-small muted'}, 'The position is approximate, from a ',
+        link(`https://zoek.officielebekendmakingen.nl/${site.notice}.html`, 'municipal notice'),
+        ` of ${site.notice.split('-')[1]}.`) : null,
+  ];
 }
 
 /** Names the dot under the pointer: a marker, a cell tower, or a POP. */
@@ -577,8 +736,7 @@ function renderMap() {
   byId('zoom-out').disabled = zoom.level === 1;
   /** Markers keep their size on the screen. */
   const size = (radius) => radius / zoom.level;
-  const position = ({lat, lon}) => ({cx: ((lon - map.west) * map.xScale).toFixed(1),
-    cy: ((map.north - lat) * map.yScale).toFixed(1)});
+  const position = toMapPosition;
   const shapes = map.provinces.map(({name, path}) => {
     const shape = svg('path', {d: path, class: name === filters.province ? 'picked' : ''}, name);
     shape.addEventListener('click', () => {
@@ -629,11 +787,12 @@ function renderMap() {
       for (const point of toPoints(network).filter(isBad)) {
         const key = `${point.text}|${point.lat}|${point.lon}`;
         if (!bad.has(key)) {
-          bad.set(key, {...point, key, network: network.name, isOwn: title === 'Odido'});
+          bad.set(key, {...point, key, network: network.name, card: network, isOwn: title === 'Odido'});
         }
       }
     }
   }
+  troubleSpots = bad;
   const trouble = [...bad.values()].reverse().map((point) => {
     const dot = marker(position(point), size(7), `trouble ${point.isOwn ? '' : 'other'} ${
       picked === point.key ? 'picked' : ''}`, 'error', `${point.network}. ${point.text}`);
@@ -648,26 +807,64 @@ function renderMap() {
   byId('map-towers').parentElement.classList.toggle('present', risky.length > 0);
   const site = selectedSite();
   const selected = site ? [svg('circle', {...position(site), r: size(8), class: 'selected'})] : [];
-  renderSite(Date.now());
-  const here = caller?.lat ? [svg('circle', {...position(caller), r: size(9), class: 'here'})] : [];
+  renderCard(Date.now());
+  const here = caller?.lat && !caller.isProvince ? [svg('circle', {...position(caller), r: size(9), class: 'here'})] : [];
   root.replaceChildren(...shapes, towers, ...buildings, ...towersAtRisk, ...incidents, ...trouble,
       ...selected, ...here);
 }
 
-/** Selects a point on the map and zooms in on it. A second click undoes that. */
-function pick(id, {cx, cy}) {
-  const isSame = picked === id;
-  picked = isSame ? '' : id;
-  opened.delete(`incident::${id}`);
-  zoom = isSame ? {level: 1, x: 0.5, y: 0.5} :
-    {level: Math.max(zoom.level, PICK_ZOOM), x: cx / map.width, y: cy / map.height};
+/** Converts a point to its place on the map. */
+const toMapPosition = ({lat, lon}) => ({cx: ((lon - map.west) * map.xScale).toFixed(1),
+  cy: ((map.north - lat) * map.yScale).toFixed(1)});
+
+/**
+ * Selects an incident or a measured point, zooms in on it, and shows its card.
+ * With several places, the map zooms in until they fill it.
+ */
+function select(id, positions) {
+  const xs = positions.map(({cx}) => cx / map.width);
+  const ys = positions.map(({cy}) => cy / map.height);
+  const [west, east] = [Math.min(...xs), Math.max(...xs)];
+  const [north, south] = [Math.min(...ys), Math.max(...ys)];
+  const fit = Math.min(PICK_ZOOM, FIT_SHARE / Math.max(east - west, south - north, 0.001));
+  picked = id;
+  filters.history = 'near';
+  zoom = {level: positions.length > 1 ? Math.max(1, fit) : Math.max(zoom.level, PICK_ZOOM),
+    x: (west + east) / 2, y: (north + south) / 2};
   render();
+}
+
+/** Clears the selection, closes its details in the lists, and shows the whole map again. */
+function deselect() {
+  const isSite = /^(?:mast|pop:)/.test(picked);
+  for (const scope of ['', 'caller']) opened.delete(`incident:${scope}:${picked}`);
+  picked = '';
+  filters.history = caller ? 'near' : 'recurring';
+  if (!isSite) zoom = {level: 1, x: 0.5, y: 0.5};
+  render();
+}
+
+/** Selects a marker on the map and opens it in the list. A second click undoes that. */
+function pick(id, position) {
+  if (picked === id) {
+    deselect();
+    return;
+  }
+  opened.delete(`incident::${picked}`);
+  opened.add(`incident::${id}`);
+  select(id, [position]);
   document.querySelector('#incidents .picked')?.scrollIntoView({block: 'nearest'});
 }
 
 /** Selects a cell tower or POP, without moving the map. A second click undoes that. */
 function pickSite(key) {
-  picked = picked === key ? '' : key;
+  if (picked === key) {
+    deselect();
+    return;
+  }
+  opened.delete(`incident::${picked}`);
+  picked = key;
+  filters.history = 'near';
   render();
 }
 
@@ -890,47 +1087,50 @@ function partnerItem(topic, now) {
 const problemItem = (entry, now) => entry.topic ? topicItem(entry, now) : odidoItem(entry);
 
 /**
- * Lists the topics on the community, with a filter per kind of problem. Known
- * issues aren't here, because every product already shows its own. Questions and
- * orders are behind a filter, so that they don't bury the problems.
+ * Lists the problems on the community by category. Orders, bills, and requests
+ * for a new remote control or modem are left out, because they aren't faults.
  */
 function renderReports(now) {
   const reports = problems.filter((entry) => entry.topic);
-  const others = status.topics.filter((topic) => !topic.fault).map((topic) => ({topic}));
   const live = reports.filter((entry) => entry.topic.live);
   // Posts on other communities, and posts at Odido that name the network.
-  const onLines = [...status.partners,
+  const onLines = [...status.partners.filter(({title}) => !isIrrelevant(title)),
     ...reports.map(({topic}) => topic).filter((topic) => topic.carrier)];
-  const lists = {'': reports, live, 'other': others};
-  const shown = lists[filters.symptom] ??
-      reports.filter((entry) => entry.symptoms.includes(filters.symptom));
   const chips = [
-    filterChip('symptom', 'live', `Last 48 hours ${live.length}`),
-    filterChip('symptom', 'partners', `KPN, ODF, and Delta ${onLines.length}`),
-    ...countSymptoms(reports).map(({id, name, count}) =>
-      filterChip('symptom', id, `${name} ${count}`)),
-    filterChip('symptom', 'other', `Other topics ${others.length}`)];
+    filterChip('category', 'live', `Last 48 hours ${live.length}`),
+    filterChip('category', 'partners', `KPN, ODF, and Delta ${onLines.length}`),
+    ...countCategories(reports).map(({id, name, count}) =>
+      filterChip('category', id, `${name} ${count}`))];
   const more = el('button', {type: 'button', className: 'chip',
-    textContent: showsAllSymptoms ? 'Fewer' : `More (${chips.length - MAX_SYMPTOMS - 1})`});
-  more.dataset.key = 'symptoms:more';
-  more.setAttribute('aria-expanded', String(showsAllSymptoms));
+    textContent: showsAllCategories ? 'Fewer' : `More (${chips.length - MAX_CATEGORIES - 1})`});
+  more.dataset.key = 'categories:more';
+  more.setAttribute('aria-expanded', String(showsAllCategories));
   more.addEventListener('click', () => {
-    showsAllSymptoms = !showsAllSymptoms;
+    showsAllCategories = !showsAllCategories;
     keepFocus(() => renderReports(Date.now()));
   });
   // The active filter always shows.
-  byId('symptoms').replaceChildren(...chips.filter((chip, i) => showsAllSymptoms ||
-      i <= MAX_SYMPTOMS || chip.getAttribute('aria-pressed') === 'true'), more);
-  if (filters.symptom === 'partners') {
+  byId('categories').replaceChildren(...chips.filter((chip, i) => showsAllCategories ||
+      i <= MAX_CATEGORIES || chip.getAttribute('aria-pressed') === 'true'),
+  ...(chips.length > MAX_CATEGORIES + 1 ? [more] : []));
+  if (filters.category === 'partners') {
     byId('reports').replaceChildren(...(onLines.length ?
       onLines.toSorted((a, b) => b.created - a.created).map((topic) =>
         topic.carrier ? topicItem({topic}, now) : partnerItem(topic, now)) :
       [empty('No fault reports in the past week.')]));
     return;
   }
-  byId('reports').replaceChildren(...(shown.length ?
-    shown.slice(0, MAX_REPORTS).map((entry) => topicItem(entry, now)) :
-    [empty('No topics of this kind.')]));
+  const shown = (filters.category === 'live' ? live : reports).filter(({topic}) =>
+    ['', 'live', topic.category].includes(filters.category)).slice(0, MAX_REPORTS);
+  const groups = Map.groupBy(shown, ({topic}) => topic.category);
+  const hidden = status.topics.length - reports.length;
+  byId('reports').replaceChildren(
+      ...TOPIC_CATEGORIES.filter(({id}) => groups.has(id)).flatMap(({id, name}) => [
+        el('li', {className: 'day label-large', textContent: `${name} (${groups.get(id).length})`}),
+        ...groups.get(id).map((entry) => topicItem(entry, now))]),
+      ...(shown.length ? [] : [empty('No problems of this kind.')]),
+      ...(hidden && !filters.category ? [el('li', {className: 'body-small muted', textContent:
+        `Left out: ${plural(hidden, 'topic')} about orders, bills, replacements, and questions.`})] : []));
 }
 
 const CHANGE_NAMES = {start: 'Started', worse: 'Got worse', end: 'Ended'};
@@ -962,12 +1162,13 @@ function pastZips({zips, place, towns = []}) {
 }
 
 /** Draws a past incident. With a label, it also says how it matches and on which day it was. */
-const pastRow = (item, label = '') => el('li', {className: 'past body-medium'}, categoryIcon(item),
+const pastRow = (item, label = '', isElsewhere = false) => el('li', {className: 'past body-medium'}, categoryIcon(item),
     el('span', {}, el('b', {textContent: item.place || (item.towns?.length && formatList(item.towns)) || item.province}),
         ` ${item.title}${item.customers ? `, ${item.customers} customers` : ''}`,
         item.note ? el('span', {className: 'muted', textContent: `: ${item.note}`}) : null,
-        item.towers ? el('span', {className: 'badge risk', textContent:
-          `${plural(item.towers, 'cell tower')} possibly affected`}) : null,
+        !item.towers ? null : isElsewhere ? elsewhereBadge(item.towers) :
+          el('span', {className: 'badge risk', textContent:
+            `${plural(item.towers, 'cell tower')} possibly affected`}),
         el('span', {className: 'muted', textContent: ` ${pastZips(item)}`}),
         label ? el('span', {className: 'body-small muted match', textContent: label}) : null),
     el('span', {className: 'body-small muted when', textContent: [
@@ -977,18 +1178,87 @@ const pastRow = (item, label = '') => el('li', {className: 'past body-medium'}, 
         `${item.isEndGuess ? 'about ' : ''}${formatDuration(item.ended - item.started)}`]
         .filter(Boolean).join(', ')}));
 
-/** Shows problems that came back, all changes, or all past incidents. */
+/** Names a place as an agent would: a postcode and a town, or a province. */
+const placeName = ({zip, area, town, province, isProvince}) =>
+  isProvince ? province : [zip || area, town].filter(Boolean).join(' ');
+
+/** Returns the place that the history is about: what is selected on the map, or the caller. */
+function historyFocus({isCaller = false} = {}) {
+  if (!picked || isCaller) {
+    return caller && {...caller, name: placeName(caller), here: 'the caller\'s area'};
+  }
+  const incident = status.incidents.find((item) => item.id === picked);
+  const site = selectedSite();
+  const point = site ?? spotsOf(incident ?? {})[0] ?? troubleSpots.get(picked);
+  if (!point?.lat || !places) return null;
+  const {town, province, area} = places.describe(point) ?? {};
+  const name = site ? `this ${site.operator ? 'POP' : 'tower'}` : incident?.place || point.town || town;
+  return {lat: point.lat, lon: point.lon, town: incident?.place || town, province, areas: [area],
+    area: incident?.zips?.[0]?.slice(0, 4) || area, zip: incident?.zips?.[0] ?? '', id: incident?.id,
+    name, here: 'this area', isSite: Boolean(site)};
+}
+
+/** Tells whether the cell towers in a past outage serve a place, or null if that isn't known. */
+function servedByPast(item, areas) {
+  if (!item.near || !masts.length || !places) return null;
+  const key = `${item.id}|${item.started}`;
+  if (!pastReach.has(key)) {
+    const near = new Set(item.near);
+    pastReach.set(key, reachOf(masts.filter(([lat, lon]) => near.has(siteKey(lat, lon)))
+        .map(([lat, lon, , zip]) => ({lat, lon, zip: zip ?? ''}))));
+  }
+  return servesPlace({reach: pastReach.get(key)}, areas);
+}
+
+/**
+ * Lists past incidents at a place and around it, each with a text that says how
+ * far away it was and whether its cell towers matter here.
+ */
+function pastNear(focus) {
+  if (!focus || !places) return [];
+  const around = focus.isProvince ? [] :
+    places.around(focus, focus.isSite ? SITE_NEAR_KM : PAST_NEAR_KM);
+  const areas = areasOfPlace(focus);
+  return findPastAt(focus, pastIncidents, around).filter(({item}) => item.id !== focus.id)
+      .map((match) => {
+        const km = focus.isProvince ? null : pastDistance(focus, match.item, places);
+        const isServing = focus.isProvince || !match.item.towers ? null :
+          servedByPast(match.item, areas);
+        return {...match, km, text: labelPast(match, km, isServing, focus.here),
+          isElsewhere: isServing === false && match.rank > 1};
+      }).filter(({km, rank}) => !focus.isSite || (rank < 4 && km !== null && km <= SITE_NEAR_KM));
+}
+
+/** Draws what happened at a place, and then what happened around it. */
+function nearRows(matches, focus) {
+  const head = (text) => el('li', {className: 'day label-large', textContent: text});
+  const groups = [[`In ${focus.isSite ? 'this town' : focus.name}`, ({rank}) => rank < 3],
+    [`Nearby, outside ${focus.here}`, ({rank}) => rank === 3], ['Whole network', ({rank}) => rank === 4]];
+  return groups.flatMap(([title, test]) => {
+    const items = matches.filter(test);
+    return items.length ? [head(`${title} (${items.length})`), ...items.slice(0, MAX_HISTORY)
+        .map(({item, text, isElsewhere}) => pastRow(item, text, isElsewhere))] : [];
+  });
+}
+
+/** Shows what happened near a place, what came back, all changes, or all past incidents. */
 function renderHistory(now) {
   const recurring = findRecurring(pastIncidents, status.incidents);
   const onNetworks = pastIncidents.filter((item) => item.network || item.owner);
   const drops = pastIncidents.filter((item) => item.note);
-  byId('history-filter').replaceChildren(
+  const focus = historyFocus();
+  const near = focus ? pastNear(focus) : [];
+  const shown = filters.history === 'near' && !focus ? 'recurring' : filters.history;
+  byId('history-filter').replaceChildren(...[
+    focus && filterChip('history', 'near', `Near ${focus.name} ${near.length}`, 'recurring'),
+  ].filter(Boolean),
       filterChip('history', 'recurring', `Came back ${recurring.length}`, 'recurring'),
       filterChip('history', 'changes', 'Changes', 'recurring'),
       filterChip('history', 'networks', `KPN, ODF, and Delta ${onNetworks.length}`, 'recurring'),
       filterChip('history', 'drops', `Connection drops ${drops.length}`, 'recurring'),
       filterChip('history', 'past', `Past 30 days ${pastIncidents.length}`, 'recurring'));
   const draw = {
+    near: () => nearRows(near, focus),
     recurring: () => recurring.slice(0, MAX_HISTORY).map((group) =>
       el('li', {className: 'past body-medium'}, categoryIcon(group),
           el('span', {}, el('b', {textContent: `${group.place} ${group.area}`.trim()}),
@@ -1004,7 +1274,7 @@ function renderHistory(now) {
     networks: () => rowsByDay(onNetworks, (item) => item.started, (item) => pastRow(item), now),
     past: () => rowsByDay(pastIncidents, (item) => item.started, (item) => pastRow(item), now),
   };
-  const rows = draw[filters.history]();
+  const rows = draw[shown]();
   byId('history').replaceChildren(...(rows.length ? rows : [empty('Nothing in the past 30 days.')]));
 }
 
@@ -1114,7 +1384,7 @@ function serviceContent(id, now) {
       el('b', {textContent: `Power is out near Odido cell towers in ${formatList(areas)}. `}),
       'Mobile and Klik&Klaar (5G internet) might be slow or down there.')] : []),
   active.length ? el('ol', {}, ...active.map((item) =>
-    incidentCard(item, now, CATEGORIES[categoryOf(item)].name, true))) : note(`${text}.`));
+    incidentCard(item, now, {label: CATEGORIES[categoryOf(item)].name, isDetailed: true}))) : note(`${text}.`));
   issues.className = active.length ? 'issues' : '';
   const planned = status.incidents.filter((item) => affects(item, id) && item.level === 0 &&
       isPlannedNow(item, now));
@@ -1125,7 +1395,7 @@ function serviceContent(id, now) {
   const past = pastIncidents.filter((item) => affectedPast(item, id));
   return [issues,
     planned.length ? section('Planned work', el('ol', {}, ...planned.map((item) =>
-      incidentCard(item, now, 'Planned', true)))) : null,
+      incidentCard(item, now, {label: 'Planned', isDetailed: true})))) : null,
     networks.length ? section('Measured now', el('ul', {}, ...networks.map((network) => {
       const drops = countDrops(network.id, pastIncidents, status.probes, status.at);
       return el('li', {className: 'problem body-medium'}, el('b', {textContent: network.name}),
@@ -1319,7 +1589,7 @@ function renderUnknownPlace(box, text, now) {
   if (!nodes.length) {
     nodes.push(el('p', {className: 'body-medium', textContent: /^\d{0,3}$/.test(text) ?
       'Type at least four digits.' :
-      'Type a postcode, a town, a problem such as "subtitles", or firmware such as "T56 b10".'}));
+      'Type a postcode, a town, a province, a problem such as "subtitles", or firmware such as "T56 b10".'}));
   }
   box.replaceChildren(...nodes);
 }
@@ -1336,10 +1606,11 @@ function renderCaller(now) {
   }
   const {incidents, topics} = matchPlace(caller, status, now);
   const reports = problems.filter((entry) => topics.includes(entry.topic));
-  const name = [caller.zip || caller.area, caller.town].filter(Boolean).join(' ');
+  const name = placeName(caller);
   const isLocal = incidents.some((match) => match.rank < 4);
   const near = [...status.homes, ...status.globalping].filter((home) => home.state !== 'unknown' &&
-      OWN_NETWORKS.includes(home.asn) && distanceKm(home, caller) <= HOMES_NEAR_KM);
+      OWN_NETWORKS.includes(home.asn) && (caller.isProvince ? home.province === caller.province :
+    distanceKm(home, caller) <= HOMES_NEAR_KM));
   const replying = near.filter((home) => home.state === 'ok').length;
   const nodes = [el('h2', {className: 'title-medium', textContent: incidents.length ?
     `${incidents.length} ${incidents.length === 1 ? 'incident' : 'incidents'} for ${name}` +
@@ -1347,22 +1618,24 @@ function renderCaller(now) {
     `No known outage near ${name}`})];
   if (incidents.length) {
     nodes.push(el('ol', {}, ...incidents.slice(0, 8)
-        .map(({item, label}) => incidentCard(item, now, label))));
+        .map(({item, label, isElsewhere}) =>
+          incidentCard(item, now, {label, isElsewhere, scope: 'caller'}))));
   }
   if (near.length) {
     nodes.push(el('p', {className: `body-medium ${replying < near.length ? 'bad' : ''}`},
         el('b', {textContent: `${replying} of ${near.length}`}),
-        ` measured Odido homes within ${HOMES_NEAR_KM}\u00a0km reply normally: ${
+        ` measured Odido homes ${caller.isProvince ? 'in this province' :
+          `within ${HOMES_NEAR_KM}\u00a0km`} reply normally: ${
           formatList([...new Set(near.map((home) => home.town))])}.`));
   }
+  nodes.push(receptionBlock(areasOfPlace(caller), caller));
   if (reports.length) {
     nodes.push(el('h3', {className: 'title-medium', textContent: 'Open community reports'}),
         el('ul', {}, ...reports.slice(0, 5).map((entry) => problemItem(entry, now))));
   }
-  const past = findPastAt(caller, pastIncidents,
-      caller.lat ? places.around(caller, PAST_NEAR_KM) : []);
+  const past = pastNear(historyFocus({isCaller: true}));
   if (past.length) {
-    const rows = past.map(({item, label}) => pastRow(item, label));
+    const rows = past.map(({item, text, isElsewhere}) => pastRow(item, text, isElsewhere));
     const list = el('ul', {}, ...rows.slice(0, showsAllPast ? Infinity : MAX_PAST));
     nodes.push(el('h3', {className: 'title-medium',
       textContent: `Past 30 days: ${past.length}`}), list);
@@ -1381,14 +1654,14 @@ function renderCaller(now) {
     nodes.push(el('p', {className: 'body-medium muted',
       textContent: 'No past outage is known here in the past 30 days.'}));
   }
-  const nearest = pops.filter((pop) => pop.kind === 'exchange')
+  const nearest = caller.isProvince ? null : pops.filter((pop) => pop.kind === 'exchange')
       .map((pop) => ({pop, km: distanceKm(pop, caller)})).sort((a, b) => a.km - b.km)[0];
   if (nearest?.km <= POP_NEAR_KM) {
     nodes.push(el('p', {className: 'body-medium muted', textContent:
       `Nearest known fiber POP: ${nearest.pop.name} (${nearest.pop.operator}), about ` +
       `${Math.max(1, Math.round(nearest.km))}\u00a0km. The caller's line may use a different one.`}));
   }
-  if (masts.length && caller.lat) {
+  if (masts.length && !caller.isProvince) {
     const {all, with5g} = countMasts(masts, caller, MASTS_NEAR_KM);
     nodes.push(el('p', {className: 'body-medium muted'}, el('b', {textContent: String(all)}),
         ` Odido cell ${all === 1 ? 'tower' : 'towers'} within ${MASTS_NEAR_KM}\u00a0km of the middle of ${
@@ -1397,7 +1670,7 @@ function renderCaller(now) {
   nodes.push(el('p', {className: 'actions'},
       el('span', {className: 'body-medium muted', textContent: 'Check by hand:'}),
       ...MANUAL_CHECKS.map(([label, url]) => link(url, label, 'text-button'))));
-  box.replaceChildren(...nodes);
+  box.replaceChildren(...nodes.filter(Boolean));
 }
 
 /**
@@ -1444,10 +1717,16 @@ function checkCaller() {
   const text = byId('place').value;
   const postcode = findPostcode(text);
   const area = postcode && places?.area(postcode.area);
-  caller = postcode ? area && {...area, ...postcode} : places?.town(text) ?? null;
+  const place = postcode ? area && {...area, ...postcode} :
+    places?.find(text) ?? null;
+  const wasCaller = Boolean(caller);
+  caller = place && {...place, areas: postcode ? [postcode.area] : places.areasOf(place)};
+  // The history follows the caller, and goes back afterward.
+  if (Boolean(caller) !== wasCaller) filters.history = caller || picked ? 'near' : 'recurring';
   if (status) {
     renderCaller(Date.now());
     renderMap();
+    renderHistory(Date.now());
   }
 }
 
@@ -1561,8 +1840,8 @@ async function main() {
   bindEvents();
   const loading = load();
   // If one file fails, the page only misses what that file is for.
-  const [shapes, popList, table, versions, mastList] = (await Promise.allSettled(
-      ['map', 'pops', 'places', 'firmware', 'masts'].map((name) => getJson(`data/${name}.json`))))
+  const [shapes, popList, table, versions, mastList, coverageList] = (await Promise.allSettled(
+      ['map', 'pops', 'places', 'firmware', 'masts', 'coverage'].map((name) => getJson(`data/${name}.json`))))
       .map(({value, reason}) => {
         if (reason) console.error(reason);
         return value;
@@ -1572,6 +1851,7 @@ async function main() {
   places = table ? new Places(table) : null;
   firmware = versions?.devices ?? {};
   masts = mastList?.masts ?? [];
+  coverage = coverageList ?? null;
   await loading;
   // The status can have loaded before the firmware file.
   addMentions(firmware, status?.firmware ?? []);

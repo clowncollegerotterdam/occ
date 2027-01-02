@@ -256,7 +256,12 @@ test('only contacts listed hosts over HTTPS', () => {
 test('plans the next run around work hours', () => {
   assert.equal(nextRun(new Date('2027-01-01T11:00:00Z')), 'paced');
   assert.equal(nextRun(new Date('2027-01-01T05:45:00Z')), 'paced'); // 06:45
-  assert.equal(nextRun(new Date('2027-01-01T03:00:00Z')), 'stop');
+  assert.equal(nextRun(new Date('2027-01-01T03:00:00Z')), 'hourly');
+  assert.equal(nextRun(new Date('2027-01-01T22:30:00Z')), 'hourly'); // 23:30
+  for (const day of ['02', '03']) { // Saturday and Sunday.
+    assert.equal(nextRun(new Date(`2027-01-${day}T09:00:00Z`)), 'paced');
+    assert.equal(nextRun(new Date(`2027-01-${day}T02:51:00Z`)), 'hourly');
+  }
   assert.equal(nextRun(new Date('2027-01-01T21:05:00Z')), 'overnight');
   assert.equal(nextRun(new Date('2027-07-01T20:05:00Z')), 'overnight'); // Summer time.
   // The schedule takes over at 05:13 UTC if nothing waits for the morning.

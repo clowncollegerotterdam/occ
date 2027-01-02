@@ -30,9 +30,9 @@ test('matches a caller from exact postcode to wider area', () => {
   assert.equal(rank({zip: '1012 HX', area: '1012'}), 0);
   assert.equal(rank({zip: '1012 AB', area: '1012'}), 1);
   assert.equal(rank({town: 'amsterdam'}), 2);
-  assert.equal(rank({town: 'Diemen', lat: 52.35, lon: 4.95}), 3);
+  assert.equal(rank({town: 'Diemen', lat: 52.35, lon: 4.95}), 4);
   assert.equal(rank({town: 'Zwolle', lat: 52.5, lon: 6.1}), undefined);
-  assert.equal(rank({town: 'Zwolle'}, {level: 3, title: 'x'}), 4);
+  assert.equal(rank({town: 'Zwolle'}, {level: 3, title: 'x'}), 5);
 });
 
 test('finds the caller without a house number and without a request', () => {

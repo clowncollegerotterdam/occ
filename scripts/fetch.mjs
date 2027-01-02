@@ -170,6 +170,9 @@ async function main() {
 
   const {masts} = await readJson(path.join(ROOT, 'data', 'masts.json'), {masts: []});
 
+  const {zips} = await readJson(path.join(ROOT, 'data', 'places.json'), {zips: {}});
+  const coverage = await readJson(path.join(ROOT, 'data', 'coverage.json'), null);
+
   const results = Object.fromEntries(await Promise.all(SOURCES.map(
       async (source) => [source.id, await runSource(source, state, now)])));
   if (!Object.values(results).some(Boolean)) throw new Error('No source answered');
@@ -186,7 +189,8 @@ async function main() {
   const geo = await resolveLocations(
       [...neededLookups(findings, now), ...pastLookups(state.history ?? [])], state);
   addPastSites(state.history ?? [], {geo, masts, pops});
-  trackChanges(buildIncidents(findings, {geo, pops, masts}, now), state, state.sources, now,
+  const incidents = buildIncidents(findings, {geo, pops, masts, zips, coverage}, now);
+  trackChanges(incidents, state, state.sources, now,
       [...pastOnNetworks(results, state.history ?? [], now),
         ...pastDrops(results.pingscope ?? [], state.history ?? [], now),
         ...pastHomeDrops(results.atlas?.drops ?? [], state.history ?? [], now)]);

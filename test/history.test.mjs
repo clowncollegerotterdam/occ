@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {findEarlier, findPastAt, findRecurring} from '../history.js';
+import {findEarlier, findPastAt, findRecurring, labelPast} from '../history.js';
 
 const HOUR = 3_600_000;
 const outage = (id, zips, hours, fields) => ({id, type: 'power', title: 'Power outage',
@@ -28,7 +28,7 @@ test('finds the past of a caller, the closest first', () => {
     ['b', 'Same postcode area'], ['c', 'Same town']]);
   assert.deepEqual(ids({...amsterdam, zip: ''}).map(([id]) => id), ['d', 'b', 'a', 'c']);
   assert.deepEqual(ids({town: 'Leiden'}), [['e', 'Same town']]);
-  assert.deepEqual(ids({town: 'Voorschoten'}, ['Leiden']), [['e', 'Nearby town']]);
+  assert.deepEqual(ids({town: 'Voorschoten'}, ['Leiden']), [['e', 'Nearby']]);
   assert.deepEqual(ids({town: 'Zwolle', area: '8011'}), []);
   const wide = {id: 'w', title: '135 Delta reports', place: '', province: '', zips: [], level: 3, started: 1};
   assert.equal(findPastAt({town: 'Zwolle'}, [wide])[0].label, 'Whole network');
@@ -51,4 +51,20 @@ test('does not count parts of one outage as a problem that came back', () => {
   const parts = [outage('a', ['1012 HX'], 5), outage('b', ['1012 AB'], 5.5)];
   assert.equal(findRecurring(parts, []).length, 0);
   assert.equal(findEarlier(parts[0], parts).items.length, 0);
+});
+
+test('says that an outage nearby is outside of the area of the caller', () => {
+  const item = {towers: 2};
+  const here = 'the caller\'s area';
+  assert.equal(labelPast({rank: 3, label: 'Nearby', item}, 4.2, false, here),
+      'Nearby, about 4\u00a0km away, outside the caller\'s area, its cell towers don\'t serve the caller\'s area');
+  assert.match(labelPast({rank: 2, label: 'Same town', item}, 2, true, here), /can serve the caller's area/);
+  assert.equal(labelPast({rank: 0, label: 'This postcode', item}, 0.2, true, here), 'This postcode');
+});
+
+test('finds the past of a province', () => {
+  const past = findPastAt({isProvince: true, province: 'Noord-Holland'},
+      [...history, outage('z', ['8011 AA'], 9, {province: 'Overijssel'})]);
+  assert.ok(past.every(({item}) => item.id !== 'z'));
+  assert.equal(past[0].label, 'In this province');
 });

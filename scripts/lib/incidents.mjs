@@ -9,6 +9,7 @@ import {DAY, HOUR, LIMITS, MAINTENANCE_THREAD, MINUTE, ODIDO_ASNS, OTHER_NETWORK
 import {findClusters, isLive} from './community.mjs';
 import {isSpike} from './partners.mjs';
 import {distanceKm, formatList, placeName} from './text.mjs';
+import {describeReach, estimateReach} from '../../reach.js';
 
 /** How long past outages are kept, to recognize problems that come back. */
 const HISTORY_MS = 30 * DAY;
@@ -65,7 +66,16 @@ export function addPastSites(history, {geo, masts, pops}) {
   }
 }
 
-function fromPower(item, geo, pops, masts, now) {
+/** With this many areas that might lose their reception, an outage is large. */
+const LARGE_REACH = 10;
+
+/** Rates an outage by what can happen to the mobile reception around it. */
+function reachLevel({areas}) {
+  const weak = areas.filter(([, effect]) => effect >= 2).length;
+  return weak >= LARGE_REACH ? 3 : weak ? 2 : 1;
+}
+
+function fromPower(item, {geo, pops, masts, zips, coverage}, now) {
   const points = item.zips.map((zip) => geo[zip]).filter(Boolean);
   const nearby = pops
       .map((pop) => ({pop, km: Math.min(...points.map((point) => distanceKm(point, pop)))}))
@@ -77,12 +87,15 @@ function fromPower(item, geo, pops, masts, now) {
   const atRisk = isPower && !item.planned && !overdue && nearby;
   const towers = !isPower || item.planned || overdue ? [] : masts.filter(([lat, lon]) =>
     points.some((spot) => distanceKm(spot, {lat, lon}) <= THRESHOLDS.mastKm));
+  const sites = towers.map(([lat, lon, , zip = '']) => ({lat, lon, zip}));
+  const reach = estimateReach(sites, {masts, zips, coverage});
   const risks = [
     atRisk && `The fiber POP ${nearby.pop.name} (${nearby.pop.operator}) is ${Math.round(nearby.km * 1000)}\u00a0m ` +
       'away. This might affect internet nearby.',
     towers.length && `Odido has ${towers.length} cell ` +
       `${towers.length === 1 ? 'tower' : 'towers'} within ${THRESHOLDS.mastKm * 1000}\u00a0m. ` +
-      'Mobile and Klik&Klaar (5G internet) might become slow or stop there.',
+      `Estimate for mobile and Klik&Klaar (5G internet), if ${towers.length === 1 ? 'it goes' : 'they go'} ` +
+      `down: ${describeReach(reach)}`,
   ];
   const isLarge = customers >= THRESHOLDS.largePowerCut ||
       item.zips.length >= THRESHOLDS.largePowerCutPostcodes;
@@ -90,13 +103,13 @@ function fromPower(item, geo, pops, masts, now) {
     id: item.id, type: isPower ? 'power' : 'gas', service: 'power',
     source: item.operator.toLowerCase(),
     level: item.planned || overdue ? 0 : !isPower ? 1 :
-      customers >= 1000 ? 3 : atRisk || isLarge ? 2 : 1,
+      customers >= 1000 ? 3 : Math.max(reachLevel(reach), atRisk || isLarge ? 2 : 1),
     planned: item.planned, overdue,
     title: item.planned ? `Planned ${item.energy} work` :
       isPower ? 'Power outage' : 'Gas interruption',
     place: item.place || point?.town || '', province: point?.province ?? '',
     lat: point?.lat, lon: point?.lon,
-    towers: towers.slice(0, MAX_TOWERS).map(([lat, lon, , zip = '']) => ({lat, lon, zip})),
+    towers: sites.slice(0, MAX_TOWERS), ...(sites.length && {reach}),
     ...(isPower && !item.planned && {near: sitesNear(points, masts, pops)}),
     zips: item.zips, streets: item.streets, customers: item.customers,
     started: item.started, eta: item.eta, status: item.status, url: item.url,
@@ -518,7 +531,8 @@ export function buildIncidents({power = [], probes = [], atlas = {networks: [], 
   routing = [], ioda = {alerts: [], blocks: []}, threads = [], reach = [], apps = [],
       cloudflare = [], amsix = [], freedom = [], globalping = {homes: []},
   weather = [], nlalert: nlAlert = [], topics = [], providers = [], partners = [], tracker = [],
-  maintenance = [], live = [], downchecker = {}}, {geo = {}, pops = [], masts = []}, now) {
+  maintenance = [], live = [], downchecker = {}},
+{geo = {}, pops = [], masts = [], zips = {}, coverage = null}, now) {
   return corroborate([
     ...threads.filter((thread) => thread.state === 'issue').map((thread) => ({
       id: `thread:${thread.id}`, type: 'official', service: thread.service, source: 'threads',
@@ -594,7 +608,7 @@ export function buildIncidents({power = [], probes = [], atlas = {networks: [], 
     })),
     ...power.filter((item) => !item.planned || (!(item.eta < now) &&
         !(item.started > now + PLANNED_AHEAD_MS)))
-        .map((item) => fromPower(item, geo, pops, masts, now)),
+        .map((item) => fromPower(item, {geo, pops, masts, zips, coverage}, now)),
   ], now);
 }
 

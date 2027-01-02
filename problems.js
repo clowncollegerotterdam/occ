@@ -29,6 +29,60 @@ const SYMPTOMS = [
   {id: 'calling', name: 'Calling', pattern: /\bbellen\b|\bvoip\b|kiestoon|telefonie|\bcalling\b/i},
 ];
 
+/**
+ * Categories for topics on the community, in the order in which they matter for
+ * an agent. The first one that matches the title counts.
+ */
+export const TOPIC_CATEGORIES = [
+  {id: 'down', name: 'No internet'},
+  {id: 'slow', name: 'Slow or unstable'},
+  {id: 'wifi', name: 'Wi-Fi'},
+  {id: 'mobile', name: 'Mobile network'},
+  {id: 'phone', name: 'Landline'},
+  {id: 'picture', name: 'TV picture and sound'},
+  {id: 'tv', name: 'TV app and TV box'},
+  {id: 'account', name: 'Sign-in and linking'},
+  {id: 'app', name: 'Odido app and website'},
+  {id: 'abroad', name: 'Abroad'},
+  {id: 'rest', name: 'Other faults'},
+];
+const CATEGORY_PATTERNS = [
+  ['abroad', /\b(buitenland|abroad|roaming)\b/i],
+  ['account', /koppel|inlog|log ?in\b|sign.?in|wachtwoord|password|\bprofiel\b/i],
+  ['picture', /\bbeeld|geluid|haper|bevrie[sz]|ondertitel|pixel|zwart scherm|audio|\bsound\b|picture/i],
+  ['wifi', /\bwi-?fi\b|\bmesh\b/i],
+  ['slow', /traag|langzaam|snelheid|\bping\b|packet ?loss|pakketverlies|\bdelay\b|jitter|instabiel|valt.{0,12}\b(weg|uit)\b|disconnect|dropping/i],
+];
+const SERVICE_CATEGORIES = {internet: 'down', fwa: 'down', mobile: 'mobile', phone: 'phone', tv: 'tv', app: 'app'};
+
+/** Something that is broken or wanted, so that the answer is a replacement or an order. */
+const EQUIPMENT = '(afstands?-?\\s?bediening|remote|media ?box|tv.?box|kastje|modem|router|zyxel|t-?\\s?5\\d|adapter|kabel|ont|media ?converter)';
+const REPLACEMENT_RE = new RegExp([
+  `\\b${EQUIPMENT}\\b.{0,40}\\b(kapot|defect|stuk|kwijt|verloren|omruil\\w*|vervang\\w*|bestel\\w*|ontvangen)\\b`,
+  `\\b(kapotte|defecte|nieuwe?|new|extra|andere?|eigen|vervang\\w*|omruil\\w*|replace\\w*|bestel\\w*)\\b.{0,30}\\b${EQUIPMENT}`,
+].join('|'), 'i');
+/** Orders, bills, contracts, and chat. None of them is a fault of the service. */
+const NOT_RELEVANT_RE = new RegExp('\\b(factu(ur|ren)|betaal\\w*|betaling\\w*|kosten|korting|tarief|' +
+    'abonnement (loopt|toegevoegd)|contract\\w*|klacht\\w*|bezwaar|compensatie|verhui\\w+|overstap\\w*|' +
+    'bestelling|levering|retour\\w*|nummerbehoud|wensdatum|opzeg\\w*|typ?e?fout|dode link|feestdagen|' +
+    'puk ?code|handleiding|klantvoordeel)\\b', 'i');
+/** An app that fails matters, even if the customer wanted to pay a bill with it. */
+const APP_FAILS_RE = /\b(app|website|mijn odido)\b.{0,30}\b(werkt|laadt|opent|start)\b.{0,8}\bniet\b|\bwerkt niet in (de )?app\b/i;
+/** Problems that the collector doesn't count as an outage. */
+const PROBLEM_RE = /\bping\b|packet ?loss|\bdelay\b|traag|langzaam|geen (netwerk|bereik|internet|beeld|geluid|verbinding)|(werkt|klopt|lukt|kan|doet).{0,40}\b(niet|geen)\b|donkere strook|\bstoring\b/i;
+
+/** True for a topic of which the title is about an order, a bill, or a replacement. */
+export const isIrrelevant = (title) => !APP_FAILS_RE.test(title) &&
+    (REPLACEMENT_RE.test(title) || NOT_RELEVANT_RE.test(title));
+
+/** Returns the category of a topic, or an empty string if it isn't a problem. */
+export function categorizeTopic({title, fault, service}) {
+  if (isIrrelevant(title) || !(fault || PROBLEM_RE.test(title))) return '';
+  if (APP_FAILS_RE.test(title)) return service === 'tv' ? 'tv' : 'app';
+  return CATEGORY_PATTERNS.find(([, pattern]) => pattern.test(title))?.[0] ??
+      SERVICE_CATEGORIES[service] ?? 'rest';
+}
+
 /** Words in a description that don't help to find the problem. */
 const FILLER = new Set(('a an and de den der doet don dont een en er geen het i in is it mijn my niet ' +
     'no not of on op problem problems probleem problemen the to tv van werken werkt with work ' +
@@ -65,8 +119,9 @@ export function collectProblems({products, topics}) {
       }
     }
   }
-  // Questions about orders, bills, or moving aren't problems with the service.
-  for (const topic of topics.filter(({fault}) => fault)) {
+  // Questions about orders, bills, or a new remote control aren't problems with the service.
+  for (const topic of topics.map((item) => ({...item, category: categorizeTopic(item)}))
+      .filter(({category}) => category)) {
     add('report', {text: topic.title, url: topic.url, time: topic.created ?? topic.active,
       isSolved: topic.solved, answer: topic.answer, topic});
   }
@@ -123,9 +178,7 @@ export function describeProblems(matches, hasLists, now) {
     'Odido lists no such issue, and nobody reported it publicly in the last 30 days.'};
 }
 
-/** Counts the reports of customers per kind of problem, the most common first. */
-export function countSymptoms(reports) {
-  return SYMPTOMS.map(({id, name}) => ({id, name,
-    count: reports.filter((entry) => entry.symptoms.includes(id)).length}))
-      .filter(({count}) => count).sort((a, b) => b.count - a.count);
-}
+/** Counts the reports of customers per category, in the order of the page. */
+export const countCategories = (reports) => TOPIC_CATEGORIES.map(({id, name}) => (
+  {id, name, count: reports.filter(({topic}) => topic.category === id).length}))
+    .filter(({count}) => count);

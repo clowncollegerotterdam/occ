@@ -3,7 +3,7 @@
  * Pure functions without DOM access, shared by the page and the tests.
  */
 import {normalizeTown} from './places.js';
-import {categoryOf} from './view.js';
+import {categoryOf, distanceKm} from './view.js';
 
 const HOUR_MS = 3_600_000;
 
@@ -97,19 +97,20 @@ export function findAtSite({key, operator, town}, items) {
       .sort((a, b) => (b.started ?? b.seen) - (a.started ?? a.seen));
 }
 
-/** How well a past incident matches a caller, the closest first. */
-const PAST_LABELS = ['This postcode', 'Same postcode area', 'Same town', 'Nearby town', 'Whole network'];
+/** How well a past incident matches a place, the closest first. */
+const PAST_LABELS = ['This postcode', 'Same postcode area', 'Same town', 'Nearby', 'Whole network'];
 
 /**
- * Finds past incidents for a caller, the closest and then the newest first.
+ * Finds past incidents for a place, the closest and then the newest first.
  * @param {{zip: string, area: string, town: string}} place
- * @param {!Array<string>} nearby Names of the towns around the caller.
+ * @param {!Array<string>} nearby Names of the towns around the place.
  * @return {!Array<{item: !Object, rank: number, label: string}>}
  */
-export function findPastAt({zip, area, town}, history, nearby = []) {
+export function findPastAt({zip, area, town, province, isProvince}, history, nearby = []) {
   const own = town && normalizeTown(town);
   const around = new Set(nearby.map(normalizeTown));
   const rankOf = (past) => {
+    if (isProvince && past.province) return past.province === province ? 2 : null;
     if (zip && past.zips.includes(zip)) return 0;
     if (area && past.zips.some((item) => areaOf(item) === area)) return 1;
     const towns = [past.place, ...(past.towns ?? [])].filter(Boolean).map(normalizeTown);
@@ -119,7 +120,32 @@ export function findPastAt({zip, area, town}, history, nearby = []) {
   };
   return history.map((item) => ({item, rank: rankOf(item)})).filter(({rank}) => rank !== null)
       .sort((a, b) => a.rank - b.rank || b.item.started - a.item.started)
-      .map((match) => ({...match, label: PAST_LABELS[match.rank]}));
+      .map((match) => ({...match,
+        label: isProvince && match.rank === 2 ? 'In this province' : PAST_LABELS[match.rank]}));
+}
+
+/** Measures how far a past incident was: to its closest postcode area, or to its town. */
+export function pastDistance(point, {zips, place, towns = []}, places) {
+  const points = zips.length ? [...new Set(zips.map(areaOf))].map((area) => places.area(area)) :
+    [place, ...towns].map((name) => name && places.town(name));
+  const known = points.filter(Boolean);
+  return known.length ? Math.min(...known.map((spot) => distanceKm(point, spot))) : null;
+}
+
+/**
+ * Says where a past incident was, seen from a place, so that nobody blames a
+ * cell tower in another area.
+ * @param {{rank: number, label: string, item: !Object}} match
+ * @param {?number} km How far away it was.
+ * @param {?boolean} isServing Whether its towers serve the place. Null if unknown.
+ * @param {string} here What the place is called, such as "the caller's area".
+ */
+export function labelPast({rank, label, item}, km, isServing, here) {
+  const far = km !== null && km >= 1 && rank > 1 && rank < 4 ? `about ${Math.round(km)}\u00a0km away` : '';
+  const where = rank === 3 ? [label, far, `outside ${here}`] : [label, far];
+  const towers = item.towers && isServing !== null && rank > 1 && rank < 4 &&
+      (isServing ? `its cell towers can serve ${here} too` : `its cell towers don't serve ${here}`);
+  return [...where, towers].filter(Boolean).join(', ');
 }
 
 /**

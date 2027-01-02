@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  collectProblems, countSymptoms, describeProblems, searchProblems,
+  categorizeTopic, collectProblems, countCategories, describeProblems, searchProblems,
 } from '../problems.js';
 
 const NOW = Date.parse('2027-01-01T12:00:00Z');
@@ -50,8 +50,25 @@ test('tells whether others have the problem', () => {
   assert.match(describeProblems([], false, NOW).text, /did not load/);
 });
 
-test('counts reports of customers', () => {
+test('counts reports of customers per category', () => {
   const reports = problems.filter((entry) => entry.kind === 'report');
-  const counts = Object.fromEntries(countSymptoms(reports).map(({id, count}) => [id, count]));
-  assert.deepEqual([counts.sound, counts.subtitles, counts.remote], [2, undefined, undefined]);
+  const counts = Object.fromEntries(countCategories(reports).map(({id, count}) => [id, count]));
+  assert.deepEqual(counts, {picture: 3, rest: 1});
+});
+
+test('sorts topics, and leaves out what is not a fault', () => {
+  const category = (title, service = 'internet', fault = false) =>
+    categorizeTopic({title, service, fault});
+  for (const title of ['Nieuwe afstandsbediening', 'afstandsbediening is kapot', 'Omruilen T-50',
+    'media box nog van T-mobile is kapot', 'Bezwaar factuur voor niet terugsturen modem',
+    'Verzoek om kosteloze vervanging van mijn Zyxel T-50 modem', 'Verhuizing', 'Pukcode prepaid']) {
+    assert.equal(category(title, 'tv', true), '', title);
+    assert.equal(category(title, 'tv'), '', title);
+  }
+  assert.equal(category('Geen internet sinds vandaag'), 'down');
+  assert.equal(category('Severe packet loss and delay on UDP'), 'slow');
+  assert.equal(category('Abonnement koppelen lukt niet', 'app', true), 'account');
+  assert.equal(category('Afstandsbediening werkt niet na update', 'tv', true), 'tv');
+  assert.equal(category('ik heb geen netwerk in het buitenland', 'mobile'), 'abroad');
+  assert.equal(category('Factuur betalen, link ideal werkt niet in app', 'app'), 'app');
 });
